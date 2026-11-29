@@ -8,6 +8,8 @@ export interface RealtimeConfig {
   baseUrl: string;
   transcribeModel: string;
   defaultLanguage: string;
+  /** Registered STT engine id (src/lib/stt registry) used by the capture pipeline. */
+  backendId: string;
 }
 
 export interface TranscriptMessage {

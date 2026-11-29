@@ -16,6 +16,7 @@ import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import type { ChineseVariant, RealtimeConfig, ActivePanel } from './types';
 import { DEFAULT_REALTIME_CONFIG, DEFAULT_LANGUAGE_SETTINGS } from '@/lib/constants';
+import { DEFAULT_STT_BACKEND_ID } from '@/lib/stt';
 
 interface AppState {
   // Language settings - NOT persisted (meetings/learning can differ)
@@ -46,6 +47,7 @@ const initialState = {
     baseUrl: DEFAULT_REALTIME_CONFIG.baseUrl,
     transcribeModel: DEFAULT_REALTIME_CONFIG.transcribeModel,
     defaultLanguage: DEFAULT_REALTIME_CONFIG.defaultLanguage,
+    backendId: DEFAULT_STT_BACKEND_ID,
   },
 };
 

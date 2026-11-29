@@ -116,6 +116,7 @@ export const API_ROUTES = {
   config: '/api/config',
   translate: '/api/translate',
   summarize: '/api/summarize',
+  sttHealth: '/api/stt/health',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -151,6 +152,10 @@ export const WEBSOCKET_CONFIG = {
   maxRetries: 3,
   // Retry delay in ms
   retryDelay: 1000,
+  // Longest gap between reconnect attempts (ms) — after maxRetries the
+  // capture pipeline stays in a degraded state and keeps probing at this
+  // pace instead of silently killing live capture.
+  maxRetryDelay: 15000,
   // Connection timeout in ms
   connectionTimeout: 10000,
   // Ping interval in ms

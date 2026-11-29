@@ -100,11 +100,14 @@ export default function Home() {
     sendAudioData,
     clearTranscript,
     warmConnection,
+    sttDegraded,
+    sttLastError,
   } = useRealtimeTranscription({
     baseUrl: realtimeConfig.baseUrl,
     model: realtimeConfig.transcribeModel,
     language: sourceLanguage,
     useExternalAudio: isDesktop,
+    backendId: realtimeConfig.backendId,
   });
 
   const {
@@ -168,6 +171,7 @@ export default function Home() {
           baseUrl: data.speachesBaseUrl ?? realtimeConfig.baseUrl,
           transcribeModel: data.speachesTranscribeModel ?? realtimeConfig.transcribeModel,
           defaultLanguage: data.speachesTranscribeLanguage ?? realtimeConfig.defaultLanguage,
+          backendId: data.sttBackend ?? realtimeConfig.backendId,
         });
         // Set initial language from config if available
         if (data.speachesTranscribeLanguage) {
@@ -309,6 +313,8 @@ export default function Home() {
             onStartRecording={handleStartRecording}
             onStopRecording={handleStopRecording}
             onWarmConnection={isDesktop ? warmConnection : undefined}
+            sttDegraded={sttDegraded}
+            sttLastError={sttLastError}
           />
         </section>
 

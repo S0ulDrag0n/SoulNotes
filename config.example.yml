@@ -10,6 +10,12 @@
 # "openai-compatible" supports llama.cpp, LM Studio, vLLM, text-generation-webui, etc.
 llm_provider: "ollama"
 
+# STT (Speech-to-Text) Backend Selection
+# Names the engine the WebSocket capture pipeline drives. Registered backends
+# live in src/lib/stt (registry); today: "speaches". An unknown value falls
+# back to speaches and surfaces a warning on the STT health badge.
+stt_backend: "speaches"
+
 # Speaches (Real-time Transcription) Settings
 speaches_base_url: "http://127.0.0.1:10300"
 speaches_transcribe_model: "Systran/faster-whisper-large-v3"

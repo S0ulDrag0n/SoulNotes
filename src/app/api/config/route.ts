@@ -13,9 +13,11 @@ import {
   LLM_PROVIDERS,
 } from '@/lib/constants';
 import type { LLMProviderKey } from '@/lib/constants';
+import { DEFAULT_STT_BACKEND_ID } from '@/lib/stt';
 
 interface AppConfig {
   llm_provider?: string;
+  stt_backend?: string;
   speaches_base_url?: string;
   speaches_transcribe_model?: string;
   speaches_transcribe_language?: string;
@@ -75,6 +77,7 @@ function loadConfig(): AppConfig {
           // Map YAML keys to config keys
           const keyMapping: Record<string, keyof AppConfig> = {
             'llm_provider': 'llm_provider',
+            'stt_backend': 'stt_backend',
             'speaches_base_url': 'speaches_base_url',
             'speaches_transcribe_model': 'speaches_transcribe_model',
             'speaches_transcribe_language': 'speaches_transcribe_language',
@@ -121,7 +124,10 @@ export async function GET() {
     // LLM provider selection
     llmProvider: process.env.LLM_PROVIDER ?? fileConfig.llm_provider ?? 'ollama',
     llmProviders: LLM_PROVIDERS,
-    
+
+    // STT backend selection (the capture pipeline's engine seam)
+    sttBackend: process.env.STT_BACKEND ?? fileConfig.stt_backend ?? DEFAULT_STT_BACKEND_ID,
+
     // Speaches config - env vars take precedence, then config file, then defaults
     speachesBaseUrl: process.env.SPEACHES_BASE_URL ?? fileConfig.speaches_base_url ?? DEFAULT_REALTIME_CONFIG.baseUrl,
     speachesTranscribeModel: process.env.SPEACHES_TRANSCRIBE_MODEL ?? fileConfig.speaches_transcribe_model ?? DEFAULT_REALTIME_CONFIG.transcribeModel,

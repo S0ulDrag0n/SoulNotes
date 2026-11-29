@@ -2,6 +2,7 @@
 // Refactored to use Zustand stores
 
 import { AudioDeviceSelector } from './AudioDeviceSelector';
+import { SttHealthBadge } from './SttHealthBadge';
 import { useAppState } from '@/stores/appStore';
 import { useTranscribeState } from '@/stores/transcribeStore';
 import type { AudioDevice } from '@/lib/types';
@@ -18,6 +19,10 @@ interface CapturePanelProps {
   onStopRecording: () => void;
   /** Pre-warm the transcription WebSocket (called on Start button hover/focus) */
   onWarmConnection?: () => void;
+  /** Live capture is retrying after a transient STT failure (health badge). */
+  sttDegraded?: boolean;
+  /** Last realtime STT failure message from the capture pipeline. */
+  sttLastError?: string | null;
 }
 
 export function CapturePanel({
@@ -27,6 +32,8 @@ export function CapturePanel({
   onStartRecording,
   onStopRecording,
   onWarmConnection,
+  sttDegraded = false,
+  sttLastError = null,
 }: CapturePanelProps) {
   // Get state from stores
   const { sourceLanguage, chineseVariant, setSourceLanguage } = useAppState();
@@ -47,11 +54,14 @@ export function CapturePanel({
   return (
     <div className="rounded-2xl border border-black/10 bg-white/80 p-6 shadow-[0_20px_60px_-50px_rgba(51,41,25,0.6)] backdrop-blur dark:border-white/10 dark:bg-[#15120d]/85">
       <div className="flex flex-col gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">Capture</h2>
-          <p className="text-sm text-[#6b5a3f] dark:text-[#c8b7a0]">
-            Choose the source language and start recording.
-          </p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">Capture</h2>
+            <p className="text-sm text-[#6b5a3f] dark:text-[#c8b7a0]">
+              Choose the source language and start recording.
+            </p>
+          </div>
+          <SttHealthBadge degraded={sttDegraded} liveError={sttLastError} />
         </div>
         <label className="flex flex-col gap-2 text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
           Source Language

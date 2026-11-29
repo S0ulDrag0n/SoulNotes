@@ -1,9 +1,13 @@
 // Hook for realtime transcription using WebSocket
 
-import { useState, useRef, useCallback, useEffect } from 'react';
-import { floatTo16BitPCM, downsampleBuffer, int16ToBase64 } from '@/utils/audio';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { floatTo16BitPCM, downsampleBuffer } from '@/utils/audio';
 import { generateMessageId } from '@/utils/text';
-import { REALTIME_AUDIO, REALTIME_SESSION_INSTRUCTIONS, SILENCE_RESET, WEBSOCKET_CONFIG } from '@/lib/constants';
+import { REALTIME_AUDIO, SILENCE_RESET, WEBSOCKET_CONFIG } from '@/lib/constants';
+import { selectSttBackend } from '@/lib/stt';
+import type { SttConnection } from '@/lib/stt';
+import { reportSttEvent } from '@/lib/stt/health-client';
+import { nextRetryDelayMs, STT_ERROR_REPORT_THROTTLE_MS } from '@/lib/stt/retry';
 import { useNotifications } from '@/contexts/NotificationContext';
 import type { DebugCategory } from '@/types/notifications';
 import { getVadService, downsample24to16, upsample16to24 } from '@/lib/vad-service';
@@ -29,6 +33,8 @@ export interface UseRealtimeTranscriptionOptions {
   useExternalAudio?: boolean;
   /** Enable VAD (Voice Activity Detection) to filter out silence */
   useVAD?: boolean;
+  /** Registered STT backend id (`stt_backend` in config). Defaults to `speaches`. */
+  backendId?: string;
 }
 
 export interface UseRealtimeTranscriptionReturn {
@@ -44,26 +50,49 @@ export interface UseRealtimeTranscriptionReturn {
   clearTranscript: () => void;
   /** Pre-warm the WebSocket connection so startTranscription can reuse it */
   warmConnection: () => void;
+  /** True while live capture continues but the STT connection is degraded. */
+  sttDegraded: boolean;
+  /** Last STT failure (transport or server), surfaced on the health badge. */
+  sttLastError: string | null;
 }
 
 // ---------------------------------------------------------------------
-// Build WebSocket URL for realtime transcription
+// (STT protocol detail moved into src/lib/stt — the hook drives the
+// connection a backend hands it, so a second engine needs no changes here.)
 // ---------------------------------------------------------------------
-function buildRealtimeUrl(baseUrl: string, model: string, language: string, intent: string): string {
-  const url = new URL('/v1/realtime', baseUrl);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${url}?intent=${encodeURIComponent(intent)}&model=${encodeURIComponent(model)}&language=${encodeURIComponent(language)}`;
-}
 
 export function useRealtimeTranscription(
   options: UseRealtimeTranscriptionOptions
 ): UseRealtimeTranscriptionReturn {
-  const { baseUrl, model, language, intent = 'transcription', useExternalAudio = false, useVAD = true } = options;
+  const {
+    baseUrl,
+    model,
+    language,
+    intent = 'transcription',
+    useExternalAudio = false,
+    useVAD = true,
+    backendId,
+  } = options;
+
+  // ---------------------------------------------------------------------
+  // STT backend seam selection (config-driven; falls back to speaches)
+  // ---------------------------------------------------------------------
+  const backendSelection = useMemo(() => selectSttBackend(backendId), [backendId]);
+  const backend = backendSelection.backend;
 
   const [isRealtime, setIsRealtime] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [transcriptMessages, setTranscriptMessages] = useState<TranscriptMessage[]>([]);
+
+  // STT degraded-state plumbing (surface transient failures, never hide them)
+  const [sttDegraded, setSttDegraded] = useState(false);
+  const [sttLastError, setSttLastError] = useState<string | null>(null);
+  const sttDegradedRef = useRef(false);
+  const lastSttFailureRef = useRef<string | null>(null);
+  const lastHealthReportAtRef = useRef(0);
+  /** Protocol adapter for the current realtime connection (seam). */
+  const sttConnectionRef = useRef<SttConnection | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -113,6 +142,76 @@ export function useRealtimeTranscription(
   const debugNotify = useCallback((title: string, message: string, category: DebugCategory = 'general') => {
     notifyDebug(title, message, category);
   }, [notifyDebug]);
+
+  // Config-selected backend that didn't resolve — degraded by definition
+  useEffect(() => {
+    if (!backendSelection.warning) return;
+    console.warn(`[RealtimeTranscription] ${backendSelection.warning}`);
+    debugNotify('STT backend', backendSelection.warning, 'general');
+  }, [backendSelection, debugNotify]);
+
+  // ---------------------------------------------------------------------
+  // STT degraded-state + health reporting (transient failures surface
+  // on /api/stt/health instead of silently killing live capture)
+  // ---------------------------------------------------------------------
+  const reportSttProblem = useCallback((message: string) => {
+    setSttLastError(message);
+    const now = Date.now();
+    if (now - lastHealthReportAtRef.current < STT_ERROR_REPORT_THROTTLE_MS) return;
+    lastHealthReportAtRef.current = now;
+    void reportSttEvent({ kind: 'error', message: message.slice(0, 500), backend: backend.id });
+  }, [backend]);
+
+  const enterSttDegraded = useCallback((message: string) => {
+    if (!sttDegradedRef.current) {
+      sttDegradedRef.current = true;
+      setSttDegraded(true);
+      debugNotify('Transcription degraded', message, 'general');
+    }
+    reportSttProblem(message);
+  }, [debugNotify, reportSttProblem]);
+
+  const exitSttDegraded = useCallback((detail?: string) => {
+    if (!sttDegradedRef.current) return;
+    sttDegradedRef.current = false;
+    setSttDegraded(false);
+    lastHealthReportAtRef.current = Date.now();
+    debugNotify('Transcription recovered', detail ?? 'Realtime transcription is healthy again.', 'general');
+    void reportSttEvent({ kind: 'recovered', backend: backend.id });
+  }, [backend, debugNotify]);
+
+  // ---------------------------------------------------------------------
+  // Wire helpers — every STT frame goes through the backend seam
+  // ---------------------------------------------------------------------
+  const sendWirePayload = useCallback((ws: WebSocket | null, payload: string | string[]) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const payloads = Array.isArray(payload) ? payload : [payload];
+    for (const single of payloads) {
+      try {
+        ws.send(single);
+      } catch {
+        // Ignore transient send failures — reconnect logic owns recovery
+      }
+    }
+  }, []);
+
+  const sendAudioFrame = useCallback((pcm16: Int16Array) => {
+    const connection = sttConnectionRef.current;
+    if (!connection) return;
+    sendWirePayload(wsRef.current, connection.encodeAudioFrame(pcm16));
+  }, [sendWirePayload]);
+
+  const sendCommit = useCallback(() => {
+    const connection = sttConnectionRef.current;
+    if (!connection) return;
+    sendWirePayload(wsRef.current, connection.commitPayload);
+  }, [sendWirePayload]);
+
+  const sendCommitAndClear = useCallback(() => {
+    const connection = sttConnectionRef.current;
+    if (!connection) return;
+    sendWirePayload(wsRef.current, [connection.commitPayload, connection.clearPayload]);
+  }, [sendWirePayload]);
 
   // ---------------------------------------------------------------------
   // Flush pending streaming update (used by Change B — rAF batching)
@@ -191,77 +290,40 @@ export function useRealtimeTranscription(
   }, [flushStreamingUpdate]);
 
   // ---------------------------------------------------------------------
-  // Parse realtime WebSocket messages
+  // Parse realtime WebSocket messages (via the backend seam)
   // ---------------------------------------------------------------------
-  const parseRealtimeMessage = useCallback((message: string) => {
+  const handleWireMessage = useCallback((raw: string) => {
     // Update last message time for health monitoring
     lastMessageTimeRef.current = Date.now();
 
-    try {
-      const data = JSON.parse(message);
+    const connection = sttConnectionRef.current;
+    const decoded = connection ? connection.parseServerMessage(raw) : null;
+    if (!decoded) return;
 
-      // Handle streaming transcripts (partial/interim results)
-      if (data?.type === 'conversation.item.input_audio_transcription.delta') {
-        const delta = data.delta ?? data.text ?? data.content ?? data?.data?.text;
-        if (typeof delta === 'string' && delta.trim()) {
-          appendTranscript(delta, false);
-        }
-        return;
-      }
-
-      if (typeof data === 'string') {
-        appendTranscript(data, true);
-        return;
-      }
-
-      if (data?.type === 'conversation.item.input_audio_transcription.completed') {
-        const transcription =
-          data.transcript ??
-          data.item?.transcript ??
-          data.item?.content?.[0]?.transcript ??
-          data.item?.payload?.transcriptions?.[0]?.text;
-        if (typeof transcription === 'string') {
-          appendTranscript(transcription, true);
-          return;
-        }
-      }
-
-      const text =
-        data.text ??
-        data.transcript ??
-        data.output_text ??
-        data.delta ??
-        data.content ??
-        data?.data?.text;
-      if (typeof text === 'string') {
-        appendTranscript(text, true);
-      }
-    } catch {
-      appendTranscript(message, true);
-    }
-  }, [appendTranscript]);
-
-  // ---------------------------------------------------------------------
-  // Send session update to WebSocket
-  // ---------------------------------------------------------------------
-  const sendSessionUpdate = useCallback((ws: WebSocket, languageVal: string) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
-
-    let extraInstructions = '';
-    if (languageVal === 'zh') {
-      extraInstructions = ' Respond in Traditional Chinese.';
+    if (decoded.error) {
+      // Server-side problem (e.g. model failed to load): keep capture alive
+      // and surface the degraded state instead of dying silently.
+      console.error('[RealtimeTranscription] STT server error:', decoded.error);
+      enterSttDegraded(`STT server error: ${decoded.error}`);
+      return;
     }
 
-    ws.send(
-      JSON.stringify({
-        type: 'session.update',
-        session: {
-          instructions: `${REALTIME_SESSION_INSTRUCTIONS}${extraInstructions}`,
-          input_audio_transcription: { model },
-        },
-      })
-    );
-  }, [model]);
+    const payload = decoded.transcript;
+    if (payload && typeof payload.text === 'string') {
+      appendTranscript(payload.text, payload.isFinal);
+      // A good frame proves transcription is flowing again.
+      if (sttDegradedRef.current) {
+        exitSttDegraded('Receiving transcripts from the STT backend again.');
+      }
+    }
+  }, [appendTranscript, enterSttDegraded, exitSttDegraded]);
+
+  // ---------------------------------------------------------------------
+  // Send session setup over an opened connection (backend-owned payloads)
+  // ---------------------------------------------------------------------
+  const sendConnectionSetup = useCallback((ws: WebSocket, connection: SttConnection) => {
+    sendWirePayload(ws, connection.setupPayloads);
+  }, [sendWirePayload]);
 
   // ---------------------------------------------------------------------
   // Clear all intervals and timeouts
@@ -318,6 +380,10 @@ export function useRealtimeTranscription(
     isReconnectingRef.current = false;
     isAutoResetRef.current = false;
 
+    // Manual stop clears any degraded state — there is no live capture left to degrade.
+    sttDegradedRef.current = false;
+    setSttDegraded(false);
+
     // Cancel any pending rAF for streaming updates
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
@@ -340,13 +406,7 @@ export function useRealtimeTranscription(
     }
     vadSpeechStateRef.current = false;
 
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      try {
-        wsRef.current.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
+    sendCommit();
 
     if (wsRef.current) {
       wsRef.current.close();
@@ -373,7 +433,7 @@ export function useRealtimeTranscription(
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
-  }, [clearTimers]);
+  }, [clearTimers, sendCommit]);
 
   // ---------------------------------------------------------------------
   // Start keepalive ping interval
@@ -483,10 +543,7 @@ export function useRealtimeTranscription(
       if (!isReconnectingRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
         console.log('[RealtimeTranscription] Auto-reset: max session time reached (safety valve)');
         // Commit and clear any pending audio buffer
-        try {
-          wsRef.current.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
-          wsRef.current.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
-        } catch { /* Ignore errors */ }
+        sendCommitAndClear();
         
         // Close WebSocket but preserve MediaStream
         wsRef.current.close();
@@ -539,10 +596,7 @@ export function useRealtimeTranscription(
       const messageSilenceMs = now - lastMessageTimeRef.current;
       console.log(`[RealtimeTranscription] Auto-reset: audio silence detected (${audioSilenceMs}ms), no server messages for ${messageSilenceMs}ms, session duration ${sessionMs}ms`);
       // Commit and clear any pending audio buffer
-      try {
-        wsRef.current!.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
-        wsRef.current!.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
-      } catch { /* Ignore errors */ }
+      sendCommitAndClear();
       
       // Close WebSocket but preserve MediaStream
       wsRef.current!.close();
@@ -578,7 +632,7 @@ export function useRealtimeTranscription(
       reconnectAttemptsRef.current = 0;
       attemptReconnectRef.current();
     }, 5000); // Check every 5 seconds
-  }, []);
+  }, [sendCommitAndClear]);
 
   // ---------------------------------------------------------------------
   // Setup realtime transcription (with optional existing MediaStream)
@@ -597,8 +651,10 @@ export function useRealtimeTranscription(
       });
     }
 
-    const wsUrl = buildRealtimeUrl(baseUrl, model, language, intent);
-    const ws = new WebSocket(wsUrl);
+    // Backend seam: protocol adapter (URL, setup payloads, frame codec)
+    const connection = backend.openConnection({ baseUrl, model, language, intent });
+    sttConnectionRef.current = connection;
+    const ws = new WebSocket(connection.url);
 
     wsRef.current = ws;
     mediaStreamRef.current = stream;
@@ -608,7 +664,7 @@ export function useRealtimeTranscription(
 
     ws.onmessage = (event) => {
       if (typeof event.data === 'string') {
-        parseRealtimeMessage(event.data);
+        handleWireMessage(event.data);
       }
     };
 
@@ -629,7 +685,8 @@ export function useRealtimeTranscription(
       ws.onerror = () => reject(new Error('Realtime WebSocket error'));
     });
 
-    sendSessionUpdate(ws, language);
+    lastSttFailureRef.current = null;
+    sendConnectionSetup(ws, connection);
 
     // Start keepalive
     startKeepalive();
@@ -643,11 +700,8 @@ export function useRealtimeTranscription(
     const useWorklet = typeof audioContext.audioWorklet !== 'undefined';
 
     const sendPcm16 = (pcm16: Int16Array) => {
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-      const base64 = int16ToBase64(pcm16);
-      wsRef.current.send(
-        JSON.stringify({ type: 'input_audio_buffer.append', audio: base64 }),
-      );
+      // Seam: the backend owns the wire encoding
+      sendAudioFrame(pcm16);
     };
 
     if (useWorklet) {
@@ -727,7 +781,7 @@ export function useRealtimeTranscription(
     setIsRealtime(true);
 
     console.log('[RealtimeTranscription] Using ScriptProcessorNode fallback for audio capture');
-  }, [baseUrl, model, language, intent, parseRealtimeMessage, sendSessionUpdate, startKeepalive, ensureAudioContextRunning]);
+  }, [baseUrl, model, language, intent, backend, handleWireMessage, sendConnectionSetup, sendAudioFrame, startKeepalive, ensureAudioContextRunning]);
 
   // ---------------------------------------------------------------------
   // Attempt to reconnect with exponential backoff
@@ -738,15 +792,17 @@ export function useRealtimeTranscription(
       return;
     }
 
-    // Check max retries
+    // Past the fast-retry budget: surface a degraded state and keep probing
+    // with capped backoff instead of silently killing live capture.
     if (reconnectAttemptsRef.current >= WEBSOCKET_CONFIG.maxRetries) {
-      stopTranscription();
-      return;
+      const reason = lastSttFailureRef.current
+        ?? 'Realtime STT connection is unstable — retrying in the background.';
+      enterSttDegraded(reason);
     }
 
     reconnectAttemptsRef.current += 1;
-    const delay = WEBSOCKET_CONFIG.retryDelay * Math.pow(2, reconnectAttemptsRef.current - 1);
-    
+    const delay = nextRetryDelayMs(reconnectAttemptsRef.current);
+
     const isAutoReset = isAutoResetRef.current;
 
     // Wait with exponential backoff (no delay for auto-reset)
@@ -775,6 +831,8 @@ export function useRealtimeTranscription(
       reconnectAttemptsRef.current = 0;
       isReconnectingRef.current = false;
       isAutoResetRef.current = false;
+      lastSttFailureRef.current = null;
+      exitSttDegraded('Reconnected to the STT backend.');
       
       // Restart all timers after successful reconnection
       startHealthCheckRef.current();
@@ -782,9 +840,10 @@ export function useRealtimeTranscription(
       scheduleAutoResetRef.current();
     } catch (err) {
       // Try again recursively using ref to avoid circular dependency
+      lastSttFailureRef.current = err instanceof Error ? err.message : String(err);
       attemptReconnectRef.current();
     }
-  }, [clearTimers, setupRealtimeTranscription, stopTranscription]);
+  }, [clearTimers, setupRealtimeTranscription, enterSttDegraded, exitSttDegraded]);
 
   // Keep refs updated for callbacks
   useEffect(() => {
@@ -837,11 +896,8 @@ export function useRealtimeTranscription(
           if (preBuffer.length > 0) {
             // Pre-buffer is at 16kHz (VAD sample rate) — upsample to 24kHz for Whisper
             const preBuffer24k = upsample16to24(preBuffer);
-            const preBufferBase64 = int16ToBase64(preBuffer24k);
             if (wsRef.current.readyState === WebSocket.OPEN) {
-              wsRef.current.send(
-                JSON.stringify({ type: 'input_audio_buffer.append', audio: preBufferBase64 })
-              );
+              sendAudioFrame(preBuffer24k);
             }
           }
         }
@@ -856,12 +912,9 @@ export function useRealtimeTranscription(
         // Track that we're sending audio
         lastAudioSentTimeRef.current = Date.now();
         
-        // Convert Int16Array to base64 and send
-        const base64 = int16ToBase64(pcm16);
+        // Send (seam-encoded) when speech is active
         if (wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({ type: 'input_audio_buffer.append', audio: base64 })
-          );
+          sendAudioFrame(pcm16);
         }
         
         // When speech ends: reset debounce counters and commit audio buffer
@@ -874,8 +927,7 @@ export function useRealtimeTranscription(
           // then clear any residual audio to prevent Whisper hallucinations
           // (repeating garbage like "press again" on silence/noise).
           if (wsRef.current.readyState === WebSocket.OPEN) {
-            wsRef.current.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
-            wsRef.current.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
+            sendCommitAndClear();
           }
         }
       } catch (error) {
@@ -883,21 +935,15 @@ export function useRealtimeTranscription(
         // On VAD error, pass audio through (fallback behavior)
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           lastAudioSentTimeRef.current = Date.now();
-          const base64 = int16ToBase64(pcm16);
-          wsRef.current.send(
-            JSON.stringify({ type: 'input_audio_buffer.append', audio: base64 })
-          );
+          sendAudioFrame(pcm16);
         }
       }
     } else {
       // VAD not ready or disabled — send all audio directly (passthrough)
       lastAudioSentTimeRef.current = Date.now();
-      const base64 = int16ToBase64(pcm16);
-      wsRef.current.send(
-        JSON.stringify({ type: 'input_audio_buffer.append', audio: base64 })
-      );
+      sendAudioFrame(pcm16);
     }
-  }, [useVAD]);
+  }, [useVAD, sendAudioFrame, sendCommitAndClear]);
 
   // ---------------------------------------------------------------------
   // Pre-warm WebSocket connection (Change C)
@@ -919,11 +965,11 @@ export function useRealtimeTranscription(
       preWarmedWsRef.current = null;
     }
 
-    const wsUrl = buildRealtimeUrl(baseUrl, model, language, intent);
-    const ws = new WebSocket(wsUrl);
+    const connection = backend.openConnection({ baseUrl, model, language, intent });
+    const ws = new WebSocket(connection.url);
 
     ws.onopen = () => {
-      sendSessionUpdate(ws, language);
+      sendConnectionSetup(ws, connection);
     };
 
     ws.onmessage = () => {
@@ -944,7 +990,7 @@ export function useRealtimeTranscription(
     };
 
     preWarmedWsRef.current = ws;
-  }, [baseUrl, model, language, intent, sendSessionUpdate]);
+  }, [baseUrl, model, language, intent, backend, sendConnectionSetup]);
 
   // ---------------------------------------------------------------------
   // Start transcription
@@ -959,13 +1005,21 @@ export function useRealtimeTranscription(
       isReconnectingRef.current = false;
       isAutoResetRef.current = false;
       lastAudioSentTimeRef.current = 0; // Reset audio sent time
-      
+      sttDegradedRef.current = false;
+      setSttDegraded(false);
+      setSttLastError(null);
+      lastSttFailureRef.current = null;
+
       // Only set up Web Audio API if not using external audio source
       if (!useExternalAudio) {
         await setupRealtimeTranscription();
       } else {
         // For external audio, set up WebSocket — reuse pre-warmed connection if available
         let ws: WebSocket;
+        // Protocol adapter for this session (setup payloads may be re-sent
+        // with current params on a reused pre-warmed socket)
+        const connection = backend.openConnection({ baseUrl, model, language, intent });
+        sttConnectionRef.current = connection;
 
         if (preWarmedWsRef.current) {
           const preWarmed = preWarmedWsRef.current;
@@ -975,7 +1029,7 @@ export function useRealtimeTranscription(
             // Reuse pre-warmed connection — re-send session.update in case
             // the language or model changed since the connection was warmed
             ws = preWarmed;
-            sendSessionUpdate(ws, language);
+            sendConnectionSetup(ws, connection);
           } else if (preWarmed.readyState === WebSocket.CONNECTING) {
             // Wait for the in-flight pre-warm to finish (or fail)
             await new Promise<void>((resolve, reject) => {
@@ -984,22 +1038,22 @@ export function useRealtimeTranscription(
               preWarmed.onerror = () => reject(new Error('Realtime WebSocket error'));
             });
             ws = preWarmed;
-            sendSessionUpdate(ws, language);
+            sendConnectionSetup(ws, connection);
           } else {
             // CLOSING/CLOSED — clean up and fall through to a fresh connection
             if (preWarmed.readyState === WebSocket.CLOSING) {
               preWarmed.close();
             }
-            ws = new WebSocket(buildRealtimeUrl(baseUrl, model, language, intent));
+            ws = new WebSocket(connection.url);
             await new Promise<void>((resolve, reject) => {
               ws.onopen = () => resolve();
               ws.onclose = () => reject(new Error('Realtime WebSocket closed'));
               ws.onerror = () => reject(new Error('Realtime WebSocket error'));
             });
-            sendSessionUpdate(ws, language);
+            sendConnectionSetup(ws, connection);
           }
         } else {
-          ws = new WebSocket(buildRealtimeUrl(baseUrl, model, language, intent));
+          ws = new WebSocket(connection.url);
 
           await new Promise<void>((resolve, reject) => {
             ws.onopen = () => resolve();
@@ -1007,7 +1061,7 @@ export function useRealtimeTranscription(
             ws.onerror = () => reject(new Error('Realtime WebSocket error'));
           });
 
-          sendSessionUpdate(ws, language);
+          sendConnectionSetup(ws, connection);
         }
 
         wsRef.current = ws;
@@ -1017,7 +1071,7 @@ export function useRealtimeTranscription(
 
         ws.onmessage = (event) => {
           if (typeof event.data === 'string') {
-            parseRealtimeMessage(event.data);
+            handleWireMessage(event.data);
           }
         };
 
@@ -1030,6 +1084,7 @@ export function useRealtimeTranscription(
           console.log('[RealtimeTranscription] WebSocket closed:', event.code, event.reason);
         };
 
+        lastSttFailureRef.current = null;
         startKeepalive();
         setIsRealtime(true);
 
@@ -1060,10 +1115,15 @@ export function useRealtimeTranscription(
       // Schedule auto-reset to release server GPU memory
       scheduleAutoReset();
     } catch (err) {
+      // Surface the start failure on the health badge, then rethrow (the
+      // page resets the recording state).
+      const failure = err instanceof Error ? err.message : String(err);
+      lastSttFailureRef.current = failure;
+      reportSttProblem(`Failed to start STT: ${failure}`);
       console.error('Error starting transcription:', err);
       throw err;
     }
-  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, parseRealtimeMessage, sendSessionUpdate, startKeepalive]);
+  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, backend, handleWireMessage, sendConnectionSetup, startKeepalive, reportSttProblem]);
 
   // ---------------------------------------------------------------------
   // Handle visibility change (tab focus/blur)
@@ -1119,5 +1179,7 @@ export function useRealtimeTranscription(
     sendAudioData,
     clearTranscript,
     warmConnection,
+    sttDegraded,
+    sttLastError,
   };
 }

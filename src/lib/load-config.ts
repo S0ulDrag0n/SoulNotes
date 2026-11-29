@@ -26,6 +26,8 @@ export type RawAppConfig = {
   // Prompts
   translate_prompt?: string;
   summarize_prompt?: string;
+  // STT
+  stt_backend?: string;
   // Speaches
   speaches_base_url?: string;
   speaches_transcribe_model?: string;
@@ -48,6 +50,7 @@ const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
   'speaches_base_url': 'speaches_base_url',
   'speaches_transcribe_model': 'speaches_transcribe_model',
   'speaches_transcribe_language': 'speaches_transcribe_language',
+  'stt_backend': 'stt_backend',
 };
 
 /**
