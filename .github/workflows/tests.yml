@@ -43,23 +43,24 @@ jobs:
 
       - name: Commit Cargo.lock when drifted
         if: github.event_name == 'push'
-        working-directory: src-tauri
         run: |
-          if git status --porcelain -- Cargo.lock | grep -q .; then
-            git add Cargo.lock
-            git -c user.name=Andy Huang -c user.email=s0uldrag0n@users.noreply.github.com commit -m "chore: pin Cargo.lock from CI [skip ci]"
-            if git push origin HEAD:master; then
-              echo "Cargo.lock pushed to master"
-            elif git push origin HEAD:refs/heads/ci-pin-lock; then
-              echo "Cargo.lock pushed to side branch ci-pin-lock (master push rejected)"
-            else
-              echo "::warning::Cargo.lock could not be pushed; dumping base64 to summary"
-              echo '## Cargo.lock (base64)' >> "$GITHUB_STEP_SUMMARY"
-              base64 -w0 Cargo.lock >> "$GITHUB_STEP_SUMMARY"
+          # cargo resolves the WORKSPACE lock at the repo root (root Cargo.toml
+          # is a workspace covering src-tauri), so check both locations.
+          for f in Cargo.lock src-tauri/Cargo.lock; do
+            if [ -f "$f" ] && git status --porcelain -- "$f" | grep -q .; then
+              git add "$f"
+              git -c user.name=Andy Huang -c user.email=s0uldrag0n@users.noreply.github.com commit -m "chore: pin $f from CI [skip ci]"
+              if git push origin HEAD:master; then
+                echo "$f pushed to master"
+              elif git push origin HEAD:refs/heads/ci-pin-lock; then
+                echo "$f pushed to side branch ci-pin-lock (master push rejected)"
+              else
+                echo "::warning::$f could not be pushed; dumping base64 to summary"
+                echo "## $f (base64)" >> "$GITHUB_STEP_SUMMARY"
+                base64 -w0 "$f" >> "$GITHUB_STEP_SUMMARY"
+              fi
             fi
-          else
-            echo "Cargo.lock pinned"
-          fi
+          done
 
       - name: Install system dependencies (Tauri)
         run: |
