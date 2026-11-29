@@ -48,6 +48,10 @@ const initialState = {
     transcribeModel: DEFAULT_REALTIME_CONFIG.transcribeModel,
     defaultLanguage: DEFAULT_REALTIME_CONFIG.defaultLanguage,
     backendId: DEFAULT_STT_BACKEND_ID,
+    // Fallback posture stays empty server-default; /api/config resolves the
+    // stt_fallback_* keys on mount.
+    sttFallback: null,
+    sttDegradedUiBanner: true,
   },
 };
 

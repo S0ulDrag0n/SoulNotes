@@ -6,6 +6,13 @@ import { generateMessageId } from '@/utils/text';
 import { REALTIME_AUDIO, SILENCE_RESET, WEBSOCKET_CONFIG } from '@/lib/constants';
 import { selectSttBackend } from '@/lib/stt';
 import type { SttConnection } from '@/lib/stt';
+import {
+  resolveSttEndpoint,
+  shouldFailoverToFallback,
+  STT_FAILOVER_ATTEMPT_THRESHOLD,
+  type SttEndpointSource,
+  type SttFallbackConfig,
+} from '@/lib/stt/failover';
 import { reportSttEvent } from '@/lib/stt/health-client';
 import { nextRetryDelayMs, STT_ERROR_REPORT_THROTTLE_MS } from '@/lib/stt/retry';
 import { useNotifications } from '@/contexts/NotificationContext';
@@ -35,6 +42,11 @@ export interface UseRealtimeTranscriptionOptions {
   useVAD?: boolean;
   /** Registered STT backend id (`stt_backend` in config). Defaults to `speaches`. */
   backendId?: string;
+  /**
+   * GPU-contention fallback posture resolved from the stt_fallback_* config
+   * keys (server-side). Null/undefined = no fallback endpoint configured.
+   */
+  sttFallback?: SttFallbackConfig | null;
 }
 
 export interface UseRealtimeTranscriptionReturn {
@@ -54,6 +66,8 @@ export interface UseRealtimeTranscriptionReturn {
   sttDegraded: boolean;
   /** Last STT failure (transport or server), surfaced on the health badge. */
   sttLastError: string | null;
+  /** True once live capture has failed over to the configured fallback endpoint for this session. */
+  sttOnFallback: boolean;
 }
 
 // ---------------------------------------------------------------------
@@ -72,6 +86,7 @@ export function useRealtimeTranscription(
     useExternalAudio = false,
     useVAD = true,
     backendId,
+    sttFallback,
   } = options;
 
   // ---------------------------------------------------------------------
@@ -93,6 +108,27 @@ export function useRealtimeTranscription(
   const lastHealthReportAtRef = useRef(0);
   /** Protocol adapter for the current realtime connection (seam). */
   const sttConnectionRef = useRef<SttConnection | null>(null);
+
+  // GPU-contention failover posture: the active endpoint for THIS session
+  // ('primary' by default; sessions switch to the fallback only after the
+  // primary has failed through the whole fast retry budget).
+  const sttFallbackRef = useRef<SttFallbackConfig | null | undefined>(sttFallback);
+  useEffect(() => {
+    sttFallbackRef.current = sttFallback;
+  }, [sttFallback]);
+  const activeEndpointRef = useRef<SttEndpointSource>('primary');
+  const [sttOnFallback, setSttOnFallback] = useState(false);
+
+  /** Coordinates for the active endpoint (primary, or failover target). */
+  const activeEndpointCoords = useCallback(
+    () =>
+      resolveSttEndpoint({
+        primary: { baseUrl, model },
+        fallback: sttFallbackRef.current ?? null,
+        active: activeEndpointRef.current,
+      }),
+    [baseUrl, model],
+  );
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -159,7 +195,13 @@ export function useRealtimeTranscription(
     const now = Date.now();
     if (now - lastHealthReportAtRef.current < STT_ERROR_REPORT_THROTTLE_MS) return;
     lastHealthReportAtRef.current = now;
-    void reportSttEvent({ kind: 'error', message: message.slice(0, 500), backend: backend.id });
+    void reportSttEvent({
+      kind: 'error',
+      message: message.slice(0, 500),
+      backend: backend.id,
+      // Attribute the failure to the endpoint capture is actually running on.
+      target: activeEndpointRef.current,
+    });
   }, [backend]);
 
   const enterSttDegraded = useCallback((message: string) => {
@@ -177,7 +219,7 @@ export function useRealtimeTranscription(
     setSttDegraded(false);
     lastHealthReportAtRef.current = Date.now();
     debugNotify('Transcription recovered', detail ?? 'Realtime transcription is healthy again.', 'general');
-    void reportSttEvent({ kind: 'recovered', backend: backend.id });
+    void reportSttEvent({ kind: 'recovered', backend: backend.id, target: activeEndpointRef.current });
   }, [backend, debugNotify]);
 
   // ---------------------------------------------------------------------
@@ -651,8 +693,11 @@ export function useRealtimeTranscription(
       });
     }
 
-    // Backend seam: protocol adapter (URL, setup payloads, frame codec)
-    const connection = backend.openConnection({ baseUrl, model, language, intent });
+    // Backend seam: protocol adapter (URL, setup payloads, frame codec).
+    // The endpoint resolves to the primary — or the failover target once this
+    // session has moved onto the configured fallback.
+    const endpoint = activeEndpointCoords();
+    const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
     sttConnectionRef.current = connection;
     const ws = new WebSocket(connection.url);
 
@@ -781,7 +826,7 @@ export function useRealtimeTranscription(
     setIsRealtime(true);
 
     console.log('[RealtimeTranscription] Using ScriptProcessorNode fallback for audio capture');
-  }, [baseUrl, model, language, intent, backend, handleWireMessage, sendConnectionSetup, sendAudioFrame, startKeepalive, ensureAudioContextRunning]);
+  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, handleWireMessage, sendConnectionSetup, sendAudioFrame, startKeepalive, ensureAudioContextRunning]);
 
   // ---------------------------------------------------------------------
   // Attempt to reconnect with exponential backoff
@@ -798,6 +843,32 @@ export function useRealtimeTranscription(
       const reason = lastSttFailureRef.current
         ?? 'Realtime STT connection is unstable — retrying in the background.';
       enterSttDegraded(reason);
+    }
+
+    // GPU-contention fallback posture: the primary has now failed through the
+    // full fast retry budget, and a fallback server is configured — move this
+    // session onto it (sticky for the session; the next fresh start returns
+    // to the primary).
+    const failoverFallback = sttFallbackRef.current ?? null;
+    if (
+      failoverFallback &&
+      shouldFailoverToFallback({
+        retries: reconnectAttemptsRef.current,
+        activeSource: activeEndpointRef.current,
+        fallback: failoverFallback,
+        threshold: STT_FAILOVER_ATTEMPT_THRESHOLD,
+      })
+    ) {
+      activeEndpointRef.current = 'fallback';
+      setSttOnFallback(true);
+      // Give the fallback endpoint the same fast-retry budget the primary had.
+      reconnectAttemptsRef.current = 0;
+      debugNotify(
+        'STT failover',
+        `Primary STT unavailable (${lastSttFailureRef.current ?? 'repeated failures'}) — switching live capture to the fallback server (${failoverFallback.model}).`,
+        'general',
+      );
+      console.log('[RealtimeTranscription] Failing over to the configured fallback STT server:', failoverFallback.baseUrl);
     }
 
     reconnectAttemptsRef.current += 1;
@@ -843,7 +914,7 @@ export function useRealtimeTranscription(
       lastSttFailureRef.current = err instanceof Error ? err.message : String(err);
       attemptReconnectRef.current();
     }
-  }, [clearTimers, setupRealtimeTranscription, enterSttDegraded, exitSttDegraded]);
+  }, [clearTimers, setupRealtimeTranscription, enterSttDegraded, exitSttDegraded, debugNotify]);
 
   // Keep refs updated for callbacks
   useEffect(() => {
@@ -965,7 +1036,8 @@ export function useRealtimeTranscription(
       preWarmedWsRef.current = null;
     }
 
-    const connection = backend.openConnection({ baseUrl, model, language, intent });
+    const endpoint = activeEndpointCoords();
+    const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
     const ws = new WebSocket(connection.url);
 
     ws.onopen = () => {
@@ -990,7 +1062,7 @@ export function useRealtimeTranscription(
     };
 
     preWarmedWsRef.current = ws;
-  }, [baseUrl, model, language, intent, backend, sendConnectionSetup]);
+  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, sendConnectionSetup]);
 
   // ---------------------------------------------------------------------
   // Start transcription
@@ -1009,6 +1081,10 @@ export function useRealtimeTranscription(
       setSttDegraded(false);
       setSttLastError(null);
       lastSttFailureRef.current = null;
+      // A fresh capture session always starts on the primary endpoint; a
+      // previous session's failover does not carry over (fail-back by restart).
+      activeEndpointRef.current = 'primary';
+      setSttOnFallback(false);
 
       // Only set up Web Audio API if not using external audio source
       if (!useExternalAudio) {
@@ -1017,8 +1093,10 @@ export function useRealtimeTranscription(
         // For external audio, set up WebSocket — reuse pre-warmed connection if available
         let ws: WebSocket;
         // Protocol adapter for this session (setup payloads may be re-sent
-        // with current params on a reused pre-warmed socket)
-        const connection = backend.openConnection({ baseUrl, model, language, intent });
+        // with current params on a reused pre-warmed socket). The endpoint
+        // resolves to the primary — or the failover target once moved over.
+        const endpoint = activeEndpointCoords();
+        const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
         sttConnectionRef.current = connection;
 
         if (preWarmedWsRef.current) {
@@ -1181,5 +1259,6 @@ export function useRealtimeTranscription(
     warmConnection,
     sttDegraded,
     sttLastError,
+    sttOnFallback,
   };
 }

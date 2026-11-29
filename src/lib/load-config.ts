@@ -28,6 +28,12 @@ export type RawAppConfig = {
   summarize_prompt?: string;
   // STT
   stt_backend?: string;
+  // STT GPU-contention fallback posture
+  stt_fallback_backend?: string;
+  stt_fallback_base_url?: string;
+  stt_fallback_model?: string;
+  stt_fallback_on_gpu_failure?: string;
+  stt_degraded_ui_banner?: string;
   // Speaches
   speaches_base_url?: string;
   speaches_transcribe_model?: string;
@@ -51,6 +57,11 @@ const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
   'speaches_transcribe_model': 'speaches_transcribe_model',
   'speaches_transcribe_language': 'speaches_transcribe_language',
   'stt_backend': 'stt_backend',
+  'stt_fallback_backend': 'stt_fallback_backend',
+  'stt_fallback_base_url': 'stt_fallback_base_url',
+  'stt_fallback_model': 'stt_fallback_model',
+  'stt_fallback_on_gpu_failure': 'stt_fallback_on_gpu_failure',
+  'stt_degraded_ui_banner': 'stt_degraded_ui_banner',
 };
 
 /**

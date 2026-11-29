@@ -74,6 +74,9 @@ export const DEFAULT_REALTIME_CONFIG = {
   defaultLanguage: 'zh',
 } as const;
 
+/** Default STT model pin for the CPU fallback sidecar (small keeps RTF low; medium is the quality step-up). */
+export const DEFAULT_STT_FALLBACK_MODEL = 'Systran/faster-whisper-small';
+
 /** Default TTS configuration */
 export const DEFAULT_TTS_CONFIG = {
   model: 'speaches-ai/Kokoro-82M-v1.0-ONNX',
@@ -475,3 +478,4 @@ export const VAD_CONFIG = {
   /** Pre-buffer duration in ms - audio to keep before speech starts */
   preBufferMs: 200,
 } as const;
+

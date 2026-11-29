@@ -1,9 +1,11 @@
 // ---------------------------------------------------------------------------
 // STT health badge — real transcription state for the capture panel
 // ---------------------------------------------------------------------------
-// Polls /api/stt/health (backend probe: reachable / loadable / last error)
-// and folds in the live capture hook's degraded state so a mid-session
-// failure is visible immediately, not on the next poll.
+// Polls /api/stt/health (primary probe: reachable / loadable / last error,
+// plus the configured fallback endpoint's probe) and folds in the live
+// capture hook's degraded state so a mid-session failure is visible
+// immediately, not on the next poll. When live capture has failed over, the
+// badge says so — the primary probe is then only context.
 // ---------------------------------------------------------------------------
 
 "use client";
@@ -27,6 +29,18 @@ interface SttHealthResponse {
     inferenceOk: boolean | null;
     error: string | null;
     detail: string | null;
+  } | null;
+  fallback?: {
+    configured: boolean;
+    enabled: boolean;
+    backend: string | null;
+    backendLabel: string | null;
+    baseUrl: string | null;
+    model: string | null;
+    warning: string | null;
+    status: 'ok' | 'degraded' | 'down' | 'unknown' | null;
+    detail: string | null;
+    probedAt: string | null;
   } | null;
 }
 
@@ -58,11 +72,14 @@ const BADGE_STYLES: Record<SttHealthResponse['status'], { dot: string; label: st
 export function SttHealthBadge({
   degraded = false,
   liveError = null,
+  onFallback = false,
 }: {
   /** Live capture is retrying after a transient failure. */
   degraded?: boolean;
   /** Last realtime failure message from the capture pipeline. */
   liveError?: string | null;
+  /** Live capture is running on the configured fallback STT server this session. */
+  onFallback?: boolean;
 }) {
   const [health, setHealth] = useState<SttHealthResponse | null>(null);
 
@@ -89,40 +106,67 @@ export function SttHealthBadge({
     refresh();
   }, [degraded, refresh]);
 
-  const effectiveStatus: SttHealthResponse['status'] = degraded
+  const fallback = health?.fallback ?? null;
+
+  // While mid-session on the fallback endpoint, capture health comes from the
+  // fallback server, not the (likely still-down) primary — show amber with a
+  // distinct label instead of the primary's "down".
+  let effectiveStatus: SttHealthResponse['status'] = degraded
     ? 'degraded'
     : health?.status ?? 'unknown';
+  if (onFallback && !degraded) {
+    effectiveStatus = 'degraded';
+  }
   const styles = BADGE_STYLES[effectiveStatus];
+  const badgeLabel = onFallback && !degraded ? 'STT on fallback' : styles.label;
 
   // lastError is informational even when status is ok (it says what broke before).
   const errorLine = liveError ?? health?.lastError?.message ?? health?.probe?.error ?? null;
+  const fallbackLine = fallback?.configured
+    ? `Fallback: ${fallback.backendLabel ?? fallback.backend ?? 'unknown'} (model: ${fallback.model ?? 'unknown'}) — ${
+        fallback.enabled
+          ? `probe status: ${fallback.status ?? 'unknown'}`
+          : fallback.warning ?? 'not active'
+      }`
+    : 'No fallback STT server configured (stt_fallback_base_url).';
   const detailParts = [
     health?.backendLabel,
     health?.model,
     health?.probedAt ? `probed ${health.probedAt}` : null,
-    effectiveStatus === 'ok' ? null : errorLine,
+    effectiveStatus === 'ok' && !onFallback ? null : errorLine,
     health?.backendWarning,
+    fallbackLine,
   ].filter(Boolean);
 
-  const title = [
-    `STT backend: ${health?.backendLabel ?? 'unknown'} (model: ${health?.model ?? 'unknown'})`,
-    ...detailParts,
-    errorLine && effectiveStatus === 'ok' ? `Last error: ${errorLine}` : null,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const titleParts: string[] = [];
+  if (onFallback) {
+    titleParts.push(
+      'Live capture is running on the fallback STT server; the primary probe shows:',
+      `${health?.status ?? 'unknown'} — ${health?.detail ?? 'no detail'}`,
+    );
+  } else {
+    titleParts.push(`STT backend: ${health?.backendLabel ?? 'unknown'} (model: ${health?.model ?? 'unknown'})`);
+  }
+  for (const part of detailParts) {
+    if (part) titleParts.push(part);
+  }
+  if (errorLine && effectiveStatus === 'ok') {
+    titleParts.push(`Last error: ${errorLine}`);
+  }
+  const title = titleParts.join('\n');
 
   return (
     <span
       role="status"
-      aria-label={`STT health: ${styles.label}`}
+      aria-label={`STT health: ${badgeLabel}`}
       title={title}
       data-testid="stt-health-badge"
       data-status={effectiveStatus}
+      data-on-fallback={onFallback ? 'true' : undefined}
       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${styles.pill}`}
     >
       <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${styles.dot}`} />
-      <span>{styles.label}</span>
+      <span>{badgeLabel}</span>
     </span>
   );
 }

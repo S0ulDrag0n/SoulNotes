@@ -1,8 +1,10 @@
 // Vitest globals are available - no explicit imports needed
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-// Mock constants module
-vi.mock('../../lib/constants', () => ({
+// Mock constants module (partial real module — failover.ts re-exports
+// WEBSOCKET_CONFIG into the store import chain via src/lib/stt)
+vi.mock('../../lib/constants', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   DEFAULT_LANGUAGE_SETTINGS: {
     realtime: 'en',
     chineseVariant: 'simplified',

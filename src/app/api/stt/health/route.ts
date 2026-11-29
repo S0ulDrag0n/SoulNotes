@@ -1,80 +1,209 @@
 // /api/stt/health — real transcription (STT) state for the UI badge.
 //
-// GET  → runs (or replays a cached) backend probe: is the STT server
-//        reachable, is the pinned model loadable, and (deep probe) does STT
-//        inference actually answer. Merged with the last event the capture
-//        pipeline POSTed ("last error" / recovery).
+// GET  → runs (or replays a cached) backend probe for the primary endpoint,
+//        and for the configured CPU fallback endpoint when the
+//        GPU-contention fallback posture (stt_fallback_*) is active.
+//        Merged with the last event the capture pipeline POSTed on each
+//        target ("last error" / recovery), so the badge reflects live state
+//        between probes.
 // POST → the capture pipeline reports a transient realtime failure or a
-//        recovery, so the badge reflects live state between probes.
+//        recovery, optionally naming the endpoint it runs on
+//        (`target: "primary" | "fallback"`).
 //
 // Query params: ?deep=0 runs the shallow (registry-only) probe;
 //               ?refresh=1 forces a probe past the cache TTL.
 
 export const runtime = 'nodejs';
 
-import { loadConfig } from '@/lib/load-config';
+import { selectSttBackend, mapHealthStatus } from '@/lib/stt';
+import type { SttBackend, SttProbeResult } from '@/lib/stt';
+import { resolveSttRuntimeConfig } from '@/lib/stt/runtime-config';
+import type { SttEndpointSource } from '@/lib/stt/failover';
+import type { SttHealthStatus } from '@/lib/stt/health';
 import {
-  DEFAULT_REALTIME_CONFIG,
-  DEFAULT_LANGUAGE_SETTINGS,
-} from '@/lib/constants';
-import { DEFAULT_STT_BACKEND_ID, selectSttBackend, mapHealthStatus } from '@/lib/stt';
-import type { SttProbeResult } from '@/lib/stt';
-import { getProbeCache, getReportedSttEvent, isProbeCacheFresh, recordSttClientEvent, setProbeCache } from '@/lib/stt/health-store';
+  getProbeCache,
+  getReportedSttEvent,
+  isProbeCacheFresh,
+  probeCacheKey,
+  recordSttClientEvent,
+  setProbeCache,
+} from '@/lib/stt/health-store';
 
-/** Resolve the effective STT settings: env → config.yml (+config.local.yml) → default. */
-function resolveSttRuntimeConfig() {
-  const fileConfig = loadConfig();
+interface ProbeBlock {
+  reachable: boolean;
+  loadable: boolean;
+  inferenceOk: boolean | null;
+  deep: boolean;
+  error: string | null;
+  detail: string | null;
+  availableModels: string[] | null;
+}
+
+function toProbeBlock(probeResult: SttProbeResult, deep: boolean): ProbeBlock {
   return {
-    backendId: process.env.STT_BACKEND ?? fileConfig.stt_backend ?? DEFAULT_STT_BACKEND_ID,
-    baseUrl: process.env.SPEACHES_BASE_URL
-      ?? fileConfig.speaches_base_url
-      ?? DEFAULT_REALTIME_CONFIG.baseUrl,
-    model: process.env.SPEACHES_TRANSCRIBE_MODEL
-      ?? fileConfig.speaches_transcribe_model
-      ?? DEFAULT_REALTIME_CONFIG.transcribeModel,
-    language: process.env.SPEACHES_TRANSCRIBE_LANGUAGE
-      ?? fileConfig.speaches_transcribe_language
-      ?? DEFAULT_LANGUAGE_SETTINGS.realtime,
+    reachable: probeResult.reachable,
+    loadable: probeResult.loadable,
+    inferenceOk: probeResult.inferenceOk ?? null,
+    deep,
+    error: probeResult.error ?? null,
+    detail: probeResult.detail ?? null,
+    availableModels: probeResult.availableModels ?? null,
   };
 }
 
+/** Probe one endpoint (primary or fallback), honoring the per-endpoint cache. */
+async function runCachedProbe(input: {
+  backend: SttBackend;
+  baseUrl: string;
+  model: string;
+  deep: boolean;
+  forceRefresh: boolean;
+  now: number;
+}): Promise<{ result: SttProbeResult; at: number }> {
+  const key = probeCacheKey(input.baseUrl, input.model, input.deep);
+  const cached = getProbeCache(key);
+  if (!input.forceRefresh && cached && isProbeCacheFresh(key, input.now)) {
+    return { result: cached.result, at: cached.at };
+  }
+
+  let probeResult: SttProbeResult;
+  try {
+    probeResult = await input.backend.checkHealth({
+      baseUrl: input.baseUrl,
+      model: input.model,
+      deep: input.deep,
+    });
+  } catch (error) {
+    probeResult = {
+      reachable: false,
+      loadable: false,
+      error: `Health probe crashed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  setProbeCache(key, {
+    baseUrl: input.baseUrl,
+    model: input.model,
+    deep: input.deep,
+    result: probeResult,
+    at: input.now,
+  });
+  return { result: probeResult, at: input.now };
+}
+
+interface FallbackHealthBlock {
+  configured: boolean;
+  enabled: boolean;
+  backend: string | null;
+  backendLabel: string | null;
+  baseUrl: string | null;
+  model: string | null;
+  /** Set when the fallback is configured but inactive (unknown id / flag off). */
+  warning: string | null;
+  status: SttHealthStatus | null;
+  detail: string | null;
+  lastError: { message: string; at: number; source: 'probe' | 'client' } | null;
+  probedAt: string | null;
+  probe: ProbeBlock | null;
+}
+
 export async function GET(request: Request) {
-  const { backendId, baseUrl, model } = resolveSttRuntimeConfig();
-  const selection = selectSttBackend(backendId);
+  const runtime = resolveSttRuntimeConfig();
+  const selection = selectSttBackend(runtime.backendId);
 
   const params = new URL(request.url).searchParams;
   const deep = params.get('deep') !== '0';
   const forceRefresh = params.get('refresh') === '1';
   const now = Date.now();
 
-  // Probe cache keeps UI polling from hammering the STT server; it is keyed
-  // to the resolved settings so config/env changes take effect immediately.
-  let probeResult: SttProbeResult;
-  let probedAt: number;
-  const cached = getProbeCache();
-  if (!forceRefresh && cached && isProbeCacheFresh(baseUrl, model, deep, now)) {
-    probeResult = cached.result;
-    probedAt = cached.at;
-  } else {
-    probedAt = now;
-    try {
-      probeResult = await selection.backend.checkHealth({ baseUrl, model, deep });
-    } catch (error) {
-      probeResult = {
-        reachable: false,
-        loadable: false,
-        error: `Health probe crashed: ${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
-    setProbeCache({ baseUrl, model, deep, result: probeResult, at: now });
-  }
-
-  const mapped = mapHealthStatus({
-    probe: probeResult,
-    probeAt: probedAt,
-    reported: getReportedSttEvent(),
+  const primary = await runCachedProbe({
+    backend: selection.backend,
+    baseUrl: runtime.baseUrl,
+    model: runtime.model,
+    deep,
+    forceRefresh,
     now,
   });
+
+  const mapped = mapHealthStatus({
+    probe: primary.result,
+    probeAt: primary.at,
+    reported: getReportedSttEvent('primary'),
+    now,
+  });
+
+  // Fallback posture: when a sidecar is configured (and the flag is on and
+  // the backend id resolves), probe it too — the badge shows whether the
+  // failover target is actually usable while the primary is degraded.
+  let fallback: FallbackHealthBlock;
+  const fbConfig = runtime.fallback;
+
+  if (fbConfig) {
+    const fbSelection = selectSttBackend(fbConfig.backendId);
+    const active = fbConfig.enabled && !fbSelection.warning;
+    if (active) {
+      const fbProbe = await runCachedProbe({
+        backend: fbSelection.backend,
+        baseUrl: fbConfig.baseUrl,
+        model: fbConfig.model,
+        deep,
+        forceRefresh,
+        now,
+      });
+      const fbMapped = mapHealthStatus({
+        probe: fbProbe.result,
+        probeAt: fbProbe.at,
+        reported: getReportedSttEvent('fallback'),
+        now,
+      });
+      fallback = {
+        configured: true,
+        enabled: true,
+        backend: fbSelection.resolvedId,
+        backendLabel: fbSelection.backend.label,
+        baseUrl: fbConfig.baseUrl,
+        model: fbConfig.model,
+        warning: null,
+        status: fbMapped.status,
+        detail: fbMapped.detail,
+        lastError: fbMapped.lastError,
+        probedAt: new Date(fbProbe.at).toISOString(),
+        probe: toProbeBlock(fbProbe.result, deep),
+      };
+    } else {
+      const flagWarning = fbConfig.enabled
+        ? null
+        : 'Fallback posture is present but stt_fallback_on_gpu_failure is off.';
+      fallback = {
+        configured: true,
+        enabled: false,
+        backend: fbConfig.backendId,
+        backendLabel: fbSelection.backend.label,
+        baseUrl: fbConfig.baseUrl,
+        model: fbConfig.model,
+        warning: fbSelection.warning ?? flagWarning,
+        status: null,
+        detail: 'Configured fallback is not active.',
+        lastError: null,
+        probedAt: null,
+        probe: null,
+      };
+    }
+  } else {
+    fallback = {
+      configured: false,
+      enabled: false,
+      backend: null,
+      backendLabel: null,
+      baseUrl: null,
+      model: null,
+      warning: null,
+      status: null,
+      detail: 'No fallback STT server configured (set stt_fallback_base_url).',
+      lastError: null,
+      probedAt: null,
+      probe: null,
+    };
+  }
 
   return Response.json({
     status: mapped.status,
@@ -82,21 +211,14 @@ export async function GET(request: Request) {
     lastError: mapped.lastError,
     backend: selection.resolvedId,
     backendLabel: selection.backend.label,
-    requestedBackend: backendId || selection.resolvedId,
+    requestedBackend: runtime.backendId || selection.resolvedId,
     backendKnown: !selection.warning,
     backendWarning: selection.warning ?? null,
-    model,
-    baseUrl,
-    probedAt: probedAt ? new Date(probedAt).toISOString() : null,
-    probe: {
-      reachable: probeResult.reachable,
-      loadable: probeResult.loadable,
-      inferenceOk: probeResult.inferenceOk ?? null,
-      deep,
-      error: probeResult.error ?? null,
-      detail: probeResult.detail ?? null,
-      availableModels: probeResult.availableModels ?? null,
-    },
+    model: runtime.model,
+    baseUrl: runtime.baseUrl,
+    probedAt: primary.at ? new Date(primary.at).toISOString() : null,
+    probe: toProbeBlock(primary.result, deep),
+    fallback,
   });
 }
 
@@ -108,10 +230,11 @@ export async function POST(request: Request) {
     return Response.json({ recorded: false, error: 'Body must be JSON' }, { status: 400 });
   }
 
-  const { kind, message, backend } = (body ?? {}) as {
+  const { kind, message, backend, target } = (body ?? {}) as {
     kind?: unknown;
     message?: unknown;
     backend?: unknown;
+    target?: unknown;
   };
 
   if (kind !== 'error' && kind !== 'recovered') {
@@ -120,15 +243,24 @@ export async function POST(request: Request) {
   if (kind === 'error' && (typeof message !== 'string' || !message.trim())) {
     return Response.json({ recorded: false, error: 'error events require a non-empty message' }, { status: 400 });
   }
+  if (target !== undefined && target !== 'primary' && target !== 'fallback') {
+    return Response.json(
+      { recorded: false, error: 'target must be "primary" or "fallback"' },
+      { status: 400 },
+    );
+  }
 
+  const targetKey: SttEndpointSource = target === 'fallback' ? 'fallback' : 'primary';
   const recorded = recordSttClientEvent({
     kind,
     message: typeof message === 'string' ? message.trim().slice(0, 500) : undefined,
+    target: targetKey,
   });
 
   return Response.json({
     recorded: true,
     status: kind === 'recovered' ? ('ok' as const) : ('degraded' as const),
+    target: targetKey,
     reported: { kind: recorded.kind, message: recorded.message ?? null, at: new Date(recorded.at).toISOString() },
     backend: typeof backend === 'string' && backend.trim() ? backend.trim() : null,
   });

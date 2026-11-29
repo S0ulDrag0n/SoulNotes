@@ -102,12 +102,14 @@ export default function Home() {
     warmConnection,
     sttDegraded,
     sttLastError,
+    sttOnFallback,
   } = useRealtimeTranscription({
     baseUrl: realtimeConfig.baseUrl,
     model: realtimeConfig.transcribeModel,
     language: sourceLanguage,
     useExternalAudio: isDesktop,
     backendId: realtimeConfig.backendId,
+    sttFallback: realtimeConfig.sttFallback,
   });
 
   const {
@@ -172,6 +174,9 @@ export default function Home() {
           transcribeModel: data.speachesTranscribeModel ?? realtimeConfig.transcribeModel,
           defaultLanguage: data.speachesTranscribeLanguage ?? realtimeConfig.defaultLanguage,
           backendId: data.sttBackend ?? realtimeConfig.backendId,
+          // GPU-contention fallback posture + banner gate (server-resolved)
+          sttFallback: data.sttFallback ?? realtimeConfig.sttFallback,
+          sttDegradedUiBanner: data.sttDegradedUiBanner ?? realtimeConfig.sttDegradedUiBanner,
         });
         // Set initial language from config if available
         if (data.speachesTranscribeLanguage) {
@@ -315,6 +320,9 @@ export default function Home() {
             onWarmConnection={isDesktop ? warmConnection : undefined}
             sttDegraded={sttDegraded}
             sttLastError={sttLastError}
+            sttOnFallback={sttOnFallback}
+            sttFallback={realtimeConfig.sttFallback}
+            sttShowDegradedBanner={realtimeConfig.sttDegradedUiBanner}
           />
         </section>
 

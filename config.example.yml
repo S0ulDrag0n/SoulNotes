@@ -16,10 +16,34 @@ llm_provider: "ollama"
 # back to speaches and surfaces a warning on the STT health badge.
 stt_backend: "speaches"
 
-# Speaches (Real-time Transcription) Settings
+# Speaches primary settings — the GPU instance (STT + Kokoro TTS colocated)
 speaches_base_url: "http://127.0.0.1:10300"
 speaches_transcribe_model: "Systran/faster-whisper-large-v3"
 speaches_transcribe_language: "zh"
+
+# STT GPU-contention fallback posture
+# When the primary STT server is down — or another GPU workload (e.g. Strata
+# holding the graphics card) makes STT inference fail — the capture panel
+# says so (amber badge + banner), live capture keeps retrying in the
+# background, and, with a fallback server configured, moves onto the CPU
+# sidecar after the fast retry budget (3 attempts) is exhausted.
+#
+# Recommended sidecar (STT backend survey 2026-11-29): a second Speaches
+# instance on the official CPU image — ghcr.io/speaches-ai/speaches:latest-cpu
+# with a small or medium multilingual whisper model. It speaks the same
+# /v1/realtime WebSocket API, so only these keys change.
+#
+# Capture sessions always start on the primary; a session that exhausts the
+# fast retry budget switches to the fallback until you stop and restart
+# recording (fresh sessions try the primary again).
+#
+# Env mirrors: STT_FALLBACK_BACKEND, STT_FALLBACK_BASE_URL, STT_FALLBACK_MODEL,
+# STT_FALLBACK_ON_GPU_FAILURE, STT_DEGRADED_UI_BANNER.
+stt_fallback_on_gpu_failure: true    # auto-failover when the primary keeps failing (default true)
+stt_fallback_base_url: null          # CPU sidecar origin, e.g. "http://127.0.0.1:10301"
+stt_fallback_backend: "speaches"     # any registered backend id; defaults to stt_backend
+stt_fallback_model: "Systran/faster-whisper-small"  # sidecar runs small/medium
+stt_degraded_ui_banner: true         # capture panel banner while degraded / on fallback
 
 # Ollama (Translation & Summarization) Settings
 # Used when llm_provider is "ollama"

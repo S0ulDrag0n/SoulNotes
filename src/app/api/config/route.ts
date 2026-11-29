@@ -3,24 +3,18 @@ export const runtime = 'nodejs';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import {
-  DEFAULT_REALTIME_CONFIG,
   DEFAULT_OLLAMA_CONFIG,
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
-  DEFAULT_LANGUAGE_SETTINGS,
   DEFAULT_TRANSLATE_PROMPT,
   DEFAULT_SUMMARIZE_PROMPT,
   CONFIG_PATHS,
   LLM_PROVIDERS,
 } from '@/lib/constants';
 import type { LLMProviderKey } from '@/lib/constants';
-import { DEFAULT_STT_BACKEND_ID } from '@/lib/stt';
+import { resolveSttRuntimeConfig } from '@/lib/stt/runtime-config';
 
 interface AppConfig {
   llm_provider?: string;
-  stt_backend?: string;
-  speaches_base_url?: string;
-  speaches_transcribe_model?: string;
-  speaches_transcribe_language?: string;
   ollama_base_url?: string;
   ollama_api_token?: string;
   ollama_translate_model?: string;
@@ -77,10 +71,6 @@ function loadConfig(): AppConfig {
           // Map YAML keys to config keys
           const keyMapping: Record<string, keyof AppConfig> = {
             'llm_provider': 'llm_provider',
-            'stt_backend': 'stt_backend',
-            'speaches_base_url': 'speaches_base_url',
-            'speaches_transcribe_model': 'speaches_transcribe_model',
-            'speaches_transcribe_language': 'speaches_transcribe_language',
             'ollama_base_url': 'ollama_base_url',
             'ollama_api_token': 'ollama_api_token',
             'ollama_translate_model': 'ollama_translate_model',
@@ -119,20 +109,25 @@ function loadConfig(): AppConfig {
 
 export async function GET() {
   const fileConfig = loadConfig();
-  
+  const stt = resolveSttRuntimeConfig();
+
   return Response.json({
     // LLM provider selection
     llmProvider: process.env.LLM_PROVIDER ?? fileConfig.llm_provider ?? 'ollama',
     llmProviders: LLM_PROVIDERS,
 
-    // STT backend selection (the capture pipeline's engine seam)
-    sttBackend: process.env.STT_BACKEND ?? fileConfig.stt_backend ?? DEFAULT_STT_BACKEND_ID,
+    // STT backend selection (the capture pipeline's engine seam), resolved
+    // through the shared runtime config so /api/config and /api/stt/health
+    // agree on the endpoint set (primary + fallback posture).
+    sttBackend: stt.backendId,
+    speachesBaseUrl: stt.baseUrl,
+    speachesTranscribeModel: stt.model,
+    speachesTranscribeLanguage: stt.language,
+    // GPU-contention fallback posture (stt_fallback_* keys); null when no
+    // fallback server is configured.
+    sttFallback: stt.fallback,
+    sttDegradedUiBanner: stt.degradedUiBanner,
 
-    // Speaches config - env vars take precedence, then config file, then defaults
-    speachesBaseUrl: process.env.SPEACHES_BASE_URL ?? fileConfig.speaches_base_url ?? DEFAULT_REALTIME_CONFIG.baseUrl,
-    speachesTranscribeModel: process.env.SPEACHES_TRANSCRIBE_MODEL ?? fileConfig.speaches_transcribe_model ?? DEFAULT_REALTIME_CONFIG.transcribeModel,
-    speachesTranscribeLanguage: process.env.SPEACHES_TRANSCRIBE_LANGUAGE ?? fileConfig.speaches_transcribe_language ?? DEFAULT_LANGUAGE_SETTINGS.realtime,
-    
     // Ollama config
     ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? fileConfig.ollama_base_url ?? DEFAULT_OLLAMA_CONFIG.baseUrl,
     ollamaTranslateModel: process.env.OLLAMA_TRANSLATE_MODEL ?? fileConfig.ollama_translate_model ?? DEFAULT_OLLAMA_CONFIG.translateModel,

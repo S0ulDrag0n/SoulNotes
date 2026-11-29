@@ -8,6 +8,7 @@ import {
   getReportedSttEvent,
   getProbeCache,
   isProbeCacheFresh,
+  probeCacheKey,
   setProbeCache,
   resetHealthStore,
 } from '../health-store';
@@ -177,27 +178,64 @@ describe('health probe cache (health-store)', () => {
     expect(getReportedSttEvent()?.kind).toBe('recovered');
   });
 
+  it('keeps client events per endpoint target (primary capture vs failover capture)', () => {
+    const primaryError = recordSttClientEvent({
+      kind: 'error',
+      message: 'primary dropped',
+      now: NOW,
+      target: 'primary',
+    });
+    const fallbackRecovered = recordSttClientEvent({
+      kind: 'recovered',
+      now: NOW + 1,
+      target: 'fallback',
+    });
+
+    expect(getReportedSttEvent('primary')).toEqual(primaryError);
+    expect(getReportedSttEvent('fallback')).toEqual(fallbackRecovered);
+    expect(getReportedSttEvent()?.kind).toBe('error'); // default target = primary
+
+    // A recovery on the fallback endpoint must not clear the primary's error.
+    recordSttClientEvent({ kind: 'recovered', now: NOW + 2, target: 'fallback' });
+    expect(getReportedSttEvent('primary')?.kind).toBe('error');
+    expect(getReportedSttEvent('fallback')?.kind).toBe('recovered');
+  });
+
   it('freshness expires after the TTL', () => {
     const probe = { reachable: true, loadable: true } as SttProbeResult;
-    setProbeCache({ baseUrl: 'http://a', model: 'm', deep: true, result: probe, at: NOW });
+    const key = probeCacheKey('http://a', 'm', true);
+    setProbeCache(key, { baseUrl: 'http://a', model: 'm', deep: true, result: probe, at: NOW });
 
-    expect(getProbeCache()?.result).toBe(probe);
+    expect(getProbeCache(key)?.result).toBe(probe);
     expect(STT_HEALTH_PROBE_TTL_MS).toBe(15_000);
-    expect(isProbeCacheFresh('http://a', 'm', true, NOW + STT_HEALTH_PROBE_TTL_MS - 1)).toBe(true);
-    expect(isProbeCacheFresh('http://a', 'm', true, NOW + STT_HEALTH_PROBE_TTL_MS)).toBe(false);
+    expect(isProbeCacheFresh(key, NOW + STT_HEALTH_PROBE_TTL_MS - 1)).toBe(true);
+    expect(isProbeCacheFresh(key, NOW + STT_HEALTH_PROBE_TTL_MS)).toBe(false);
+  });
+
+  it('caches primary and fallback probes in independent slots', () => {
+    const keyA = probeCacheKey('http://a', 'm1', true);
+    const keyB = probeCacheKey('http://b:10301', 'm2', true);
+    setProbeCache(keyA, { baseUrl: 'http://a', model: 'm1', deep: true, result: { reachable: true, loadable: true }, at: NOW });
+    setProbeCache(keyB, { baseUrl: 'http://b:10301', model: 'm2', deep: true, result: { reachable: false, loadable: false }, at: NOW });
+
+    expect(getProbeCache(keyA)?.result.reachable).toBe(true);
+    expect(getProbeCache(keyB)?.result.reachable).toBe(false);
   });
 
   it('invalidates the cache when the resolved settings change', () => {
-    setProbeCache({ baseUrl: 'http://a', model: 'm1', deep: true, result: { reachable: true, loadable: true }, at: NOW });
+    setProbeCache(
+      probeCacheKey('http://a', 'm1', true),
+      { baseUrl: 'http://a', model: 'm1', deep: true, result: { reachable: true, loadable: true }, at: NOW },
+    );
 
-    expect(isProbeCacheFresh('http://other', 'm1', true, NOW + 1)).toBe(false);
-    expect(isProbeCacheFresh('http://a', 'm2', true, NOW + 1)).toBe(false);
-    expect(isProbeCacheFresh('http://a', 'm1', false, NOW + 1)).toBe(false);
-    expect(isProbeCacheFresh('http://a', 'm1', true, NOW + 1)).toBe(true);
+    expect(isProbeCacheFresh(probeCacheKey('http://other', 'm1', true), NOW + 1)).toBe(false);
+    expect(isProbeCacheFresh(probeCacheKey('http://a', 'm2', true), NOW + 1)).toBe(false);
+    expect(isProbeCacheFresh(probeCacheKey('http://a', 'm1', false), NOW + 1)).toBe(false);
+    expect(isProbeCacheFresh(probeCacheKey('http://a', 'm1', true), NOW + 1)).toBe(true);
   });
 
   it('returns false when nothing is cached', () => {
-    expect(isProbeCacheFresh('http://a', 'm', true, NOW)).toBe(false);
+    expect(isProbeCacheFresh(probeCacheKey('http://a', 'm', true), NOW)).toBe(false);
   });
 });
 
@@ -294,5 +332,101 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
     expect(body.backendWarning).toContain('does-not-exist');
     expect(body.backend).toBe('speaches');
     expect(body.requestedBackend).toBe('does-not-exist');
+  }, 15_000);
+
+  it('probes the configured fallback alongside an unreachable primary', async () => {
+    // Primary (:59999) refuses connections; the CPU sidecar (:59998) answers
+    // its model registry + a real inference probe.
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : (input as { url?: string })?.url ?? '';
+      if (url.includes(':59999')) throw new Error('ECONNREFUSED');
+      if (url.includes('/v1/audio/transcriptions')) {
+        return new Response(JSON.stringify({ text: '' }), { status: 200 });
+      }
+      if (url.includes('/v1/models')) {
+        return new Response(JSON.stringify({ data: [{ id: 'Systran/faster-whisper-small' }] }), { status: 200 });
+      }
+      throw new Error(`unexpected probe URL: ${url}`);
+    }));
+    vi.stubEnv('STT_BACKEND', 'speaches');
+    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('SPEACHES_TRANSCRIBE_MODEL', 'Systran/faster-whisper-large-v3');
+    vi.stubEnv('STT_FALLBACK_BASE_URL', 'http://127.0.0.1:59998');
+    vi.stubEnv('STT_FALLBACK_MODEL', 'Systran/faster-whisper-small');
+    // Flag unset → defaults to true (researcher posture).
+
+    const { GET } = await import('../../../app/api/stt/health/route');
+    const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
+    const body = await response.json();
+
+    expect(body.status).toBe('down'); // primary is genuinely unreachable
+    expect(body.baseUrl).toBe('http://127.0.0.1:59999');
+
+    expect(body.fallback.configured).toBe(true);
+    expect(body.fallback.enabled).toBe(true);
+    expect(body.fallback.backend).toBe('speaches');
+    expect(body.fallback.baseUrl).toBe('http://127.0.0.1:59998');
+    expect(body.fallback.model).toBe('Systran/faster-whisper-small');
+    expect(body.fallback.status).toBe('ok');
+    expect(body.fallback.probe.inferenceOk).toBe(true);
+  }, 15_000);
+
+  it('reports a configured-but-disabled fallback without probing it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : (input as { url?: string })?.url ?? '';
+      if (url.includes(':59999')) throw new Error('ECONNREFUSED');
+      throw new Error(`fallback must not be probed: ${url}`);
+    }));
+    vi.stubEnv('STT_BACKEND', 'speaches');
+    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_FALLBACK_BASE_URL', 'http://127.0.0.1:59998');
+    vi.stubEnv('STT_FALLBACK_ON_GPU_FAILURE', 'false');
+
+    const { GET } = await import('../../../app/api/stt/health/route');
+    const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
+    const body = await response.json();
+    expect(body.fallback.configured).toBe(true);
+    expect(body.fallback.enabled).toBe(false);
+    expect(body.fallback.status).toBeNull();
+    expect(body.fallback.warning).toContain('stt_fallback_on_gpu_failure');
+  }, 15_000);
+
+  it('reports an unconfigured fallback as configured: false', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
+    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
+
+    const { GET } = await import('../../../app/api/stt/health/route');
+    const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
+    const body = await response.json();
+    expect(body.fallback.configured).toBe(false);
+    expect(body.fallback.enabled).toBe(false);
+  }, 15_000);
+
+  it('rejects an invalid POST target', async () => {
+    const { POST } = await import('../../../app/api/stt/health/route');
+    const response = await POST(new Request('http://x', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'error', message: 'x', target: 'tertiary' }),
+    }));
+    expect(response.status).toBe(400);
+  }, 15_000);
+
+  it('records POST events against their target endpoint', async () => {
+    const { POST } = await import('../../../app/api/stt/health/route');
+
+    await POST(new Request('http://x', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'error', message: 'fallback also dropped', target: 'fallback' }),
+    }));
+    expect(getReportedSttEvent('fallback')?.message).toBe('fallback also dropped');
+    expect(getReportedSttEvent('primary')).toBeNull();
   }, 15_000);
 });

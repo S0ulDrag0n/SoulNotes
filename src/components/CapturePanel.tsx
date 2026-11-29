@@ -5,6 +5,7 @@ import { AudioDeviceSelector } from './AudioDeviceSelector';
 import { SttHealthBadge } from './SttHealthBadge';
 import { useAppState } from '@/stores/appStore';
 import { useTranscribeState } from '@/stores/transcribeStore';
+import type { SttFallbackConfig } from '@/lib/stt/failover';
 import type { AudioDevice } from '@/lib/types';
 
 export type ChineseVariant = 'simplified' | 'traditional';
@@ -23,6 +24,12 @@ interface CapturePanelProps {
   sttDegraded?: boolean;
   /** Last realtime STT failure message from the capture pipeline. */
   sttLastError?: string | null;
+  /** Live capture is running on the configured fallback STT server this session. */
+  sttOnFallback?: boolean;
+  /** The configured fallback posture (for the banner fallback model line). */
+  sttFallback?: SttFallbackConfig | null;
+  /** Banner gate (stt_degraded_ui_banner). */
+  sttShowDegradedBanner?: boolean;
 }
 
 export function CapturePanel({
@@ -34,6 +41,9 @@ export function CapturePanel({
   onWarmConnection,
   sttDegraded = false,
   sttLastError = null,
+  sttOnFallback = false,
+  sttFallback = null,
+  sttShowDegradedBanner = true,
 }: CapturePanelProps) {
   // Get state from stores
   const { sourceLanguage, chineseVariant, setSourceLanguage } = useAppState();
@@ -51,6 +61,9 @@ export function CapturePanel({
   const selectedLanguage =
     sourceLanguage === 'zh' ? `zh-${chineseVariant}` : sourceLanguage;
 
+  const showDegradedBanner =
+    sttShowDegradedBanner && (sttOnFallback || sttDegraded);
+
   return (
     <div className="rounded-2xl border border-black/10 bg-white/80 p-6 shadow-[0_20px_60px_-50px_rgba(51,41,25,0.6)] backdrop-blur dark:border-white/10 dark:bg-[#15120d]/85">
       <div className="flex flex-col gap-4">
@@ -61,8 +74,28 @@ export function CapturePanel({
               Choose the source language and start recording.
             </p>
           </div>
-          <SttHealthBadge degraded={sttDegraded} liveError={sttLastError} />
+          <SttHealthBadge
+            degraded={sttDegraded}
+            liveError={sttLastError}
+            onFallback={sttOnFallback}
+          />
         </div>
+        {showDegradedBanner && (
+          <div
+            data-testid="stt-degraded-banner"
+            role="status"
+            className="rounded-xl border border-[#c98a1e]/40 bg-[#c98a1e]/10 px-4 py-3 text-sm dark:border-[#c98a1e]/30 dark:bg-[#c98a1e]/10"
+          >
+            <p className="font-medium text-[#6b4a10] dark:text-[#e8c98c]">
+              {sttOnFallback ? 'Running on the STT fallback server' : 'Transcription is degraded'}
+            </p>
+            <p className="mt-0.5 text-xs text-[#6b4a10]/90 dark:text-[#e8c98c]/90">
+              {sttOnFallback
+                ? `Live capture moved to the configured fallback STT server${sttFallback?.model ? ` (model: ${sttFallback.model})` : ''} after repeated primary failures. Transcription keeps working at reduced quality; stopping and restarting recording tries the primary again.`
+                : 'The STT server is unhealthy, so live capture keeps retrying in the background. If a fallback STT server is configured, capture switches to it after the retry budget.'}
+            </p>
+          </div>
+        )}
         <label className="flex flex-col gap-2 text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
           Source Language
           <select
