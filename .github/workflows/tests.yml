@@ -28,11 +28,32 @@ jobs:
   desktop-tests:
     name: Desktop (Rust)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Generate Cargo.lock (freeze resolve)
+        if: github.event_name == 'push'
+        working-directory: src-tauri
+        run: cargo generate-lockfile
+
+      - name: Commit Cargo.lock when drifted
+        if: github.event_name == 'push'
+        working-directory: src-tauri
+        run: |
+          if git status --porcelain -- Cargo.lock | grep -q .; then
+            git add Cargo.lock
+            git -c user.name=Andy Huang -c user.email=s0uldrag0n@users.noreply.github.com commit -m "chore: pin Cargo.lock from CI [skip ci]"
+            git push origin HEAD:master || echo "::warning::Cargo.lock push rejected by branch rules"
+            echo '## Cargo.lock drifted' >> "$GITHUB_STEP_SUMMARY"
+            cat Cargo.lock >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Cargo.lock pinned"
+          fi
 
       - name: Install system dependencies (Tauri)
         run: |
