@@ -49,7 +49,7 @@ export function mapHealthStatus(input: {
   reported: ReportedSttEvent | null;
   now: number;
 }): MappedSttHealth {
-  const { probe, probeAt, reported, now } = input;
+  const { probe, probeAt, reported } = input;
 
   const lastErrorFromReported = (event: ReportedSttEvent) => ({
     message: event.message ?? 'Unknown STT error reported by the capture pipeline',
@@ -72,7 +72,6 @@ export function mapHealthStatus(input: {
     return { status: 'unknown', detail: 'STT health has not been probed yet.', lastError: null };
   }
 
-  const probeAgeMs = Math.max(0, now - probeAt);
   const errorSeen = probe.error ?? (!probe.reachable ? 'STT server unreachable' : undefined);
   const clientErrorNewer = reported && reported.kind === 'error' && reported.at > probeAt;
   const clientRecoveredNewer = reported && reported.kind === 'recovered' && reported.at > probeAt;
@@ -84,9 +83,7 @@ export function mapHealthStatus(input: {
     status = 'down';
     detail = errorSeen ?? 'STT server unreachable.';
   } else if (!probe.loadable) {
-    status = reported && reported.kind === 'recovered' && reported.at > probeAt - probeAgeMs && clientRecoveredNewer
-      ? 'ok'
-      : 'degraded';
+    status = clientRecoveredNewer ? 'ok' : 'degraded';
     detail = errorSeen ?? 'STT model could not be loaded.';
     if (clientRecoveredNewer && status === 'ok') detail = RECOVER_DETAIL;
   } else if (clientErrorNewer) {

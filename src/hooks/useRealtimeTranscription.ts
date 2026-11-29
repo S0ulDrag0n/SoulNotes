@@ -118,6 +118,12 @@ export function useRealtimeTranscription(
   }, [sttFallback]);
   const activeEndpointRef = useRef<SttEndpointSource>('primary');
   const [sttOnFallback, setSttOnFallback] = useState(false);
+  // Consecutive STT server-error frames on the active endpoint — the signal
+  // the STT-broken-but-socket-alive mode (Speaches 500s on an open session)
+  // gives, where socket reopens keep "succeeding" and the WS-open retry
+  // counter never trips. Resets on a good transcript frame, on a successful
+  // reconnect, and when a failover switch happens.
+  const errorStreakRef = useRef<number>(0);
 
   /** Coordinates for the active endpoint (primary, or failover target). */
   const activeEndpointCoords = useCallback(
@@ -221,6 +227,39 @@ export function useRealtimeTranscription(
     debugNotify('Transcription recovered', detail ?? 'Realtime transcription is healthy again.', 'general');
     void reportSttEvent({ kind: 'recovered', backend: backend.id, target: activeEndpointRef.current });
   }, [backend, debugNotify]);
+
+  // ---------------------------------------------------------------------
+  // GPU-contention failover switch — shared by the reconnect loop (failed
+  // WS-open attempts) and the STT-error streak path (server-error frames on
+  // an otherwise-open connection). Sticky for the session; the fresh
+  // fallback connection gets the same fast-retry budget the primary had.
+  // ---------------------------------------------------------------------
+  const performSttFailover = useCallback(
+    (retries: number, buildReason: (fallback: SttFallbackConfig) => string): boolean => {
+      const failoverFallback = sttFallbackRef.current ?? null;
+      if (
+        !failoverFallback ||
+        !shouldFailoverToFallback({
+          retries,
+          activeSource: activeEndpointRef.current,
+          fallback: failoverFallback,
+          threshold: STT_FAILOVER_ATTEMPT_THRESHOLD,
+        })
+      ) {
+        return false;
+      }
+      activeEndpointRef.current = 'fallback';
+      setSttOnFallback(true);
+      // Fresh retry budget against the fallback; the error streak restarts
+      // for the new endpoint.
+      reconnectAttemptsRef.current = 0;
+      errorStreakRef.current = 0;
+      debugNotify('STT failover', buildReason(failoverFallback), 'general');
+      console.log('[RealtimeTranscription] Failing over to the configured fallback STT server:', failoverFallback.baseUrl);
+      return true;
+    },
+    [debugNotify],
+  );
 
   // ---------------------------------------------------------------------
   // Wire helpers — every STT frame goes through the backend seam
@@ -347,18 +386,39 @@ export function useRealtimeTranscription(
       // and surface the degraded state instead of dying silently.
       console.error('[RealtimeTranscription] STT server error:', decoded.error);
       enterSttDegraded(`STT server error: ${decoded.error}`);
+      // The primary can accept WebSocket connections while STT itself is
+      // broken (Speaches 500s): reopens keep succeeding, so the WS-open
+      // retry counter never trips and these frames are the only signal
+      // such sessions give. Consecutive error frames feed the same
+      // shouldFailoverToFallback budget the reconnect loop uses; a
+      // reconnect already in flight owns the decision until it lands
+      // (flipping mid-flight could strand the session on the primary).
+      errorStreakRef.current += 1;
+      if (
+        !isReconnectingRef.current &&
+        performSttFailover(
+          errorStreakRef.current,
+          (fallback) =>
+            `STT inference keeps failing on the primary (${decoded.error}) — switching live capture to the fallback server (${fallback.model}).`,
+        )
+      ) {
+        // Throw the reconnect loop at the new endpoint right away.
+        isReconnectingRef.current = true;
+        void attemptReconnectRef.current();
+      }
       return;
     }
 
     const payload = decoded.transcript;
     if (payload && typeof payload.text === 'string') {
+      errorStreakRef.current = 0;
       appendTranscript(payload.text, payload.isFinal);
       // A good frame proves transcription is flowing again.
       if (sttDegradedRef.current) {
         exitSttDegraded('Receiving transcripts from the STT backend again.');
       }
     }
-  }, [appendTranscript, enterSttDegraded, exitSttDegraded]);
+  }, [appendTranscript, enterSttDegraded, exitSttDegraded, performSttFailover]);
 
   // ---------------------------------------------------------------------
   // Send session setup over an opened connection (backend-owned payloads)
@@ -425,6 +485,9 @@ export function useRealtimeTranscription(
     // Manual stop clears any degraded state — there is no live capture left to degrade.
     sttDegradedRef.current = false;
     setSttDegraded(false);
+    // Session-scoped too: with no live capture left there is no fallback
+    // session to show, and the next Start always tries the primary first.
+    setSttOnFallback(false);
 
     // Cancel any pending rAF for streaming updates
     if (rafIdRef.current !== null) {
@@ -846,30 +909,14 @@ export function useRealtimeTranscription(
     }
 
     // GPU-contention fallback posture: the primary has now failed through the
-    // full fast retry budget, and a fallback server is configured — move this
-    // session onto it (sticky for the session; the next fresh start returns
-    // to the primary).
-    const failoverFallback = sttFallbackRef.current ?? null;
-    if (
-      failoverFallback &&
-      shouldFailoverToFallback({
-        retries: reconnectAttemptsRef.current,
-        activeSource: activeEndpointRef.current,
-        fallback: failoverFallback,
-        threshold: STT_FAILOVER_ATTEMPT_THRESHOLD,
-      })
-    ) {
-      activeEndpointRef.current = 'fallback';
-      setSttOnFallback(true);
-      // Give the fallback endpoint the same fast-retry budget the primary had.
-      reconnectAttemptsRef.current = 0;
-      debugNotify(
-        'STT failover',
-        `Primary STT unavailable (${lastSttFailureRef.current ?? 'repeated failures'}) — switching live capture to the fallback server (${failoverFallback.model}).`,
-        'general',
-      );
-      console.log('[RealtimeTranscription] Failing over to the configured fallback STT server:', failoverFallback.baseUrl);
-    }
+    // full fast retry budget (repeated failed WS-open attempts), and a
+    // fallback server is configured — move this session onto it (sticky for
+    // the session; the next fresh start returns to the primary).
+    performSttFailover(
+      reconnectAttemptsRef.current,
+      (fallback) =>
+        `Primary STT unavailable (${lastSttFailureRef.current ?? 'repeated failures'}) — switching live capture to the fallback server (${fallback.model}).`,
+    );
 
     reconnectAttemptsRef.current += 1;
     const delay = nextRetryDelayMs(reconnectAttemptsRef.current);
@@ -900,6 +947,7 @@ export function useRealtimeTranscription(
       const existingStream = isAutoReset ? mediaStreamRef.current : undefined;
       await setupRealtimeTranscription(existingStream ?? undefined);
       reconnectAttemptsRef.current = 0;
+      errorStreakRef.current = 0;
       isReconnectingRef.current = false;
       isAutoResetRef.current = false;
       lastSttFailureRef.current = null;
@@ -914,7 +962,7 @@ export function useRealtimeTranscription(
       lastSttFailureRef.current = err instanceof Error ? err.message : String(err);
       attemptReconnectRef.current();
     }
-  }, [clearTimers, setupRealtimeTranscription, enterSttDegraded, exitSttDegraded, debugNotify]);
+  }, [clearTimers, setupRealtimeTranscription, enterSttDegraded, exitSttDegraded, performSttFailover]);
 
   // Keep refs updated for callbacks
   useEffect(() => {
@@ -1074,6 +1122,7 @@ export function useRealtimeTranscription(
       setIsTranscribing(true);
       setIsRealtime(false);
       reconnectAttemptsRef.current = 0;
+      errorStreakRef.current = 0;
       isReconnectingRef.current = false;
       isAutoResetRef.current = false;
       lastAudioSentTimeRef.current = 0; // Reset audio sent time
@@ -1201,7 +1250,7 @@ export function useRealtimeTranscription(
       console.error('Error starting transcription:', err);
       throw err;
     }
-  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, backend, handleWireMessage, sendConnectionSetup, startKeepalive, reportSttProblem]);
+  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, backend, handleWireMessage, sendConnectionSetup, startKeepalive, reportSttProblem, activeEndpointCoords, useVAD]);
 
   // ---------------------------------------------------------------------
   // Handle visibility change (tab focus/blur)

@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Failover posture tests — pure decision matrix (server + client share it)
 // ---------------------------------------------------------------------------
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   buildSttFallbackConfig,
   parseConfigBoolean,
@@ -173,5 +173,87 @@ describe('shouldFailoverToFallback (switch decision matrix)', () => {
   it('honors an explicit threshold (keeps the retry budget in one place)', () => {
     expect(shouldFailoverToFallback({ retries: 1, activeSource: 'primary', fallback: cfg, threshold: 1 })).toBe(true);
     expect(shouldFailoverToFallback({ retries: 1, activeSource: 'primary', fallback: cfg, threshold: 2 })).toBe(false);
+  });
+});
+
+describe('shouldFailoverToFallback under the STT-error streak (socket-alive, STT-broken primary)', () => {
+  // Mirrors the hook contract for the deployed failure mode (Speaches up,
+  // STT 500s on an open session): socket reopens keep "succeeding", so the
+  // WS-open retry counter never trips and consecutive server-error frames
+  // feed this same predicate instead. The capture hook keeps the streak as
+  // a ref, resets it on a good transcript frame / successful reconnect /
+  // failover switch, and passes it as `retries` with the same threshold.
+  const cfg = fallback();
+
+  let streak = 0;
+  const serverErrorFrame = () => {
+    streak += 1;
+    return shouldFailoverToFallback({
+      retries: streak,
+      activeSource: 'primary',
+      fallback: cfg,
+      threshold: STT_FAILOVER_ATTEMPT_THRESHOLD,
+    });
+  };
+  const goodTranscriptFrame = () => {
+    streak = 0;
+  };
+  const reconnectSucceeded = () => {
+    streak = 0;
+  };
+
+  afterEach(() => {
+    streak = 0;
+  });
+
+  it('flips on the frame that exhausts the budget, not on earlier frames', () => {
+    expect(serverErrorFrame()).toBe(false); // streak 1
+    expect(serverErrorFrame()).toBe(false); // streak 2
+    expect(serverErrorFrame()).toBe(true); // streak 3 — STT_FAILOVER_ATTEMPT_THRESHOLD
+    expect(serverErrorFrame()).toBe(true); // stays flipped-on while the session is still on primary
+  });
+
+  it('a good transcript frame clears the streak — a fresh full streak is required again', () => {
+    serverErrorFrame();
+    serverErrorFrame();
+    goodTranscriptFrame();
+    expect(serverErrorFrame()).toBe(false);
+    expect(serverErrorFrame()).toBe(false);
+    expect(serverErrorFrame()).toBe(true);
+  });
+
+  it('a successful reconnect resets the streak, so the budget must refill', () => {
+    serverErrorFrame();
+    serverErrorFrame();
+    reconnectSucceeded();
+    expect(serverErrorFrame()).toBe(false);
+    expect(serverErrorFrame()).toBe(false);
+    expect(serverErrorFrame()).toBe(true);
+  });
+
+  it('error frames on an already-failed-over endpoint never re-trigger the switch', () => {
+    for (let streakOnFallback = 1; streakOnFallback <= STT_FAILOVER_ATTEMPT_THRESHOLD + 2; streakOnFallback++) {
+      expect(
+        shouldFailoverToFallback({
+          retries: streakOnFallback,
+          activeSource: 'fallback',
+          fallback: cfg,
+          threshold: STT_FAILOVER_ATTEMPT_THRESHOLD,
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it('streak frames never trip the switch without a configured fallback', () => {
+    for (let streak = 1; streak <= STT_FAILOVER_ATTEMPT_THRESHOLD + 2; streak++) {
+      expect(
+        shouldFailoverToFallback({
+          retries: streak,
+          activeSource: 'primary',
+          fallback: null,
+          threshold: STT_FAILOVER_ATTEMPT_THRESHOLD,
+        }),
+      ).toBe(false);
+    }
   });
 });

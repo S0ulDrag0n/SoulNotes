@@ -115,14 +115,38 @@ export async function GET(request: Request) {
   const forceRefresh = params.get('refresh') === '1';
   const now = Date.now();
 
-  const primary = await runCachedProbe({
-    backend: selection.backend,
-    baseUrl: runtime.baseUrl,
-    model: runtime.model,
-    deep,
-    forceRefresh,
-    now,
-  });
+  // Fallback posture: when a sidecar is configured (and the flag is on and
+  // the backend id resolves), probe it too — the badge shows whether the
+  // failover target is actually usable while the primary is degraded. Both
+  // probes run concurrently: a deep probe is bounded by a 5s registry call
+  // + 20s inference, so serial probing would double the worst-case badge
+  // latency.
+  const fbConfig = runtime.fallback;
+  const fbSelection = fbConfig ? selectSttBackend(fbConfig.backendId) : null;
+  const fbActive = Boolean(fbConfig && fbSelection && fbConfig.enabled && !fbSelection.warning);
+  const fbProbePromise: Promise<{ result: SttProbeResult; at: number } | null> =
+    fbConfig && fbSelection && fbActive
+      ? runCachedProbe({
+          backend: fbSelection.backend,
+          baseUrl: fbConfig.baseUrl,
+          model: fbConfig.model,
+          deep,
+          forceRefresh,
+          now,
+        })
+      : Promise.resolve(null);
+
+  const [primary, fbProbe] = await Promise.all([
+    runCachedProbe({
+      backend: selection.backend,
+      baseUrl: runtime.baseUrl,
+      model: runtime.model,
+      deep,
+      forceRefresh,
+      now,
+    }),
+    fbProbePromise,
+  ]);
 
   const mapped = mapHealthStatus({
     probe: primary.result,
@@ -131,24 +155,10 @@ export async function GET(request: Request) {
     now,
   });
 
-  // Fallback posture: when a sidecar is configured (and the flag is on and
-  // the backend id resolves), probe it too — the badge shows whether the
-  // failover target is actually usable while the primary is degraded.
   let fallback: FallbackHealthBlock;
-  const fbConfig = runtime.fallback;
 
-  if (fbConfig) {
-    const fbSelection = selectSttBackend(fbConfig.backendId);
-    const active = fbConfig.enabled && !fbSelection.warning;
-    if (active) {
-      const fbProbe = await runCachedProbe({
-        backend: fbSelection.backend,
-        baseUrl: fbConfig.baseUrl,
-        model: fbConfig.model,
-        deep,
-        forceRefresh,
-        now,
-      });
+  if (fbConfig && fbSelection) {
+    if (fbActive && fbProbe) {
       const fbMapped = mapHealthStatus({
         probe: fbProbe.result,
         probeAt: fbProbe.at,

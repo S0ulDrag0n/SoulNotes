@@ -26,7 +26,10 @@ speaches_transcribe_language: "zh"
 # holding the graphics card) makes STT inference fail — the capture panel
 # says so (amber badge + banner), live capture keeps retrying in the
 # background, and, with a fallback server configured, moves onto the CPU
-# sidecar after the fast retry budget (3 attempts) is exhausted.
+# sidecar after the fast retry budget (3 consecutive failures) is
+# exhausted — counting both failed reconnect attempts and consecutive STT
+# server-error frames on an open connection (Speaches can keep accepting
+# sockets while inference 500s).
 #
 # Recommended sidecar (STT backend survey 2026-11-29): a second Speaches
 # instance on the official CPU image — ghcr.io/speaches-ai/speaches:latest-cpu

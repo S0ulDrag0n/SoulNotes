@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import { int16ToBase64 } from '@/utils/audio';
-import { DEFAULT_REALTIME_CONFIG, REALTIME_SESSION_INSTRUCTIONS } from '@/lib/constants';
+import { REALTIME_SESSION_INSTRUCTIONS } from '@/lib/constants';
 import type {
   SttBackend,
   SttCheckHealthParams,

@@ -10,9 +10,12 @@
 // When the primary server is down — or another GPU workload (e.g. Strata
 // holding the card) makes STT inference 500 — live capture degrades
 // gracefully (badge + banner, background retry) and moves to the fallback
-// after the fast retry budget is exhausted. Pure functions only: the server
-// routes (config resolution) and the browser capture pipeline (endpoint
-// switching) share this module.
+// after the fast retry budget is exhausted. The budget counts both ways a
+// degraded primary shows up: failed reconnect attempts, and consecutive
+// STT server-error frames streaming on an otherwise-open connection (a
+// primary can keep accepting sockets while inference 500s). Pure functions
+// only: the server routes (config resolution) and the browser capture
+// pipeline (endpoint switching) share this module.
 // ---------------------------------------------------------------------------
 
 import { WEBSOCKET_CONFIG } from '@/lib/constants';
@@ -115,9 +118,13 @@ export function resolveSttEndpoint(input: {
 }
 
 /**
- * Should this reconnect attempt switch from the primary to the fallback?
- * True only when the fallback is enabled, the session is still on the
- * primary, and the fast retry budget has been exhausted in a row.
+ * Should this reconnect attempt (or STT server-error streak) switch from the
+ * primary to the fallback? True only when the fallback is enabled, the
+ * session is still on the primary, and the fast retry budget has been
+ * exhausted in a row. `retries` is the caller's consecutive-failure counter
+ * — failed reconnect attempts in the reconnect loop, consecutive STT
+ * server-error frames in the open-socket capture path; both share this
+ * threshold and the same sticky-on-fallback semantics.
  */
 export function shouldFailoverToFallback(input: {
   retries: number;

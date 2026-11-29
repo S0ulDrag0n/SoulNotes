@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Seam selection + connection contract tests
 // ---------------------------------------------------------------------------
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { selectSttBackend, STT_BACKENDS, DEFAULT_STT_BACKEND_ID } from '../registry';
 import { SPEACHES_BACKEND, buildSilenceWavBytes, isModelPinned } from '../speaches';
 import { int16ToBase64 } from '@/utils/audio';
