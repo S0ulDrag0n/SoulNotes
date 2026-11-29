@@ -147,6 +147,17 @@ export const REALTIME_AUDIO = {
    */
   sampleRate: 24000,
   processorBufferSize: 4096,
+  /**
+   * Audio is coalesced to ~this many samples before hitting the realtime
+   * wire. The AudioWorklet quantum produces 128-sample (5.3ms) frames, and
+   * the deployed Speaches realtime pipeline stalls on that cadence: verified
+   * live against 10.61.46.95:10300 (2026-11-29), 5.3ms-paced frames produced
+   * zero transcription.completed events in 38s, while the same clip at
+   * 100ms cadence completed 1.5–1.7s after speech end and the QA drills all
+   * ran ≤1.2s. The 24kHz PCM16 → base64 wire format is unchanged — only the
+   * per-send chunk size is. 2400 samples = 100ms.
+   */
+  sendBatchSamples: 2400,
 } as const;
 
 /** WebSocket connection settings */

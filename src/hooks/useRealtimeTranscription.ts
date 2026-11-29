@@ -6,6 +6,8 @@ import { generateMessageId } from '@/utils/text';
 import { REALTIME_AUDIO, SILENCE_RESET, WEBSOCKET_CONFIG } from '@/lib/constants';
 import { selectSttBackend } from '@/lib/stt';
 import type { SttConnection } from '@/lib/stt';
+import { createTranscriptDeduper, type TranscriptDeduper } from '@/lib/stt/dedupe';
+import { createPcm16FrameBatcher, type Pcm16FrameBatcher } from '@/lib/stt/audio-batcher';
 import {
   resolveSttEndpoint,
   shouldFailoverToFallback,
@@ -108,6 +110,32 @@ export function useRealtimeTranscription(
   const lastHealthReportAtRef = useRef(0);
   /** Protocol adapter for the current realtime connection (seam). */
   const sttConnectionRef = useRef<SttConnection | null>(null);
+  /**
+   * Echo suppression for finalized transcripts: several engines re-deliver a
+   * finalized segment (Speaches echoed one `completed` event 4× in live QA —
+   * duplicate panel items + an extra /api/translate per copy). Rebuilt per
+   * wire session, see activateWireSession below.
+   */
+  const transcriptDeduperRef = useRef<TranscriptDeduper>(createTranscriptDeduper());
+  /**
+   * Send-frame coalescer: tiny worklet-quantum frames (5.3ms) stall the
+   * deployed Speaches realtime pipeline (live-verified 2026-11-29 — zero
+   * completions in 38s), so capture frames ride the wire in ~100ms batches.
+   * See REALTIME_AUDIO.sendBatchSamples. Rebuilt per wire session.
+   */
+  const frameBatcherRef = useRef<Pcm16FrameBatcher | null>(null);
+
+  /**
+   * Adopt a fresh protocol adapter for a new wire session and clear the echo
+   * history with it — server item ids only mean something within the session
+   * that minted them. A fresh batcher likewise: stale audio must not leak
+   * across sessions.
+   */
+  const activateWireSession = useCallback((connection: SttConnection) => {
+    sttConnectionRef.current = connection;
+    transcriptDeduperRef.current = createTranscriptDeduper();
+    frameBatcherRef.current = createPcm16FrameBatcher(REALTIME_AUDIO.sendBatchSamples);
+  }, []);
 
   // GPU-contention failover posture: the active endpoint for THIS session
   // ('primary' by default; sessions switch to the fallback only after the
@@ -263,6 +291,10 @@ export function useRealtimeTranscription(
 
   // ---------------------------------------------------------------------
   // Wire helpers — every STT frame goes through the backend seam
+  // Audio frames are coalesced to ~100ms batches (REALTIME_AUDIO.
+  // sendBatchSamples) before encoding: the tiny 5.3ms worklet cadence stalls
+  // the deployed Speaches pipeline. Commits drain the batch first so the
+  // utterance tail reaches the server before the commit lands.
   // ---------------------------------------------------------------------
   const sendWirePayload = useCallback((ws: WebSocket | null, payload: string | string[]) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -276,23 +308,53 @@ export function useRealtimeTranscription(
     }
   }, []);
 
+  /** Encode whatever audio the batcher still holds, or null. */
+  const flushPendingAudio = useCallback((): string | null => {
+    const connection = sttConnectionRef.current;
+    if (!connection) return null;
+    const leftover = frameBatcherRef.current?.drain() ?? null;
+    if (!leftover) return null;
+    return connection.encodeAudioFrame(leftover);
+  }, []);
+
   const sendAudioFrame = useCallback((pcm16: Int16Array) => {
     const connection = sttConnectionRef.current;
     if (!connection) return;
-    sendWirePayload(wsRef.current, connection.encodeAudioFrame(pcm16));
+    const batcher = frameBatcherRef.current;
+    if (!batcher) {
+      // No coalescer active (shouldn't happen — activateWireSession creates
+      // one) — forward the frame directly rather than dropping it.
+      sendWirePayload(wsRef.current, connection.encodeAudioFrame(pcm16));
+      return;
+    }
+    if (pcm16.length >= REALTIME_AUDIO.sendBatchSamples) {
+      // Already a full batch (e.g. the VAD pre-buffer or the ScriptProcessor
+      // fallback's 4096-sample buffer): preserve segment order by flushing
+      // the tail first, then send this chunk as-is.
+      const flushed = batcher.drain();
+      const payloads = flushed
+        ? [connection.encodeAudioFrame(flushed), connection.encodeAudioFrame(pcm16)]
+        : connection.encodeAudioFrame(pcm16);
+      sendWirePayload(wsRef.current, payloads);
+      return;
+    }
+    const batch = batcher.push(pcm16);
+    if (batch) sendWirePayload(wsRef.current, connection.encodeAudioFrame(batch));
   }, [sendWirePayload]);
 
   const sendCommit = useCallback(() => {
     const connection = sttConnectionRef.current;
     if (!connection) return;
-    sendWirePayload(wsRef.current, connection.commitPayload);
-  }, [sendWirePayload]);
+    const flushed = flushPendingAudio();
+    sendWirePayload(wsRef.current, flushed ? [flushed, connection.commitPayload] : connection.commitPayload);
+  }, [sendWirePayload, flushPendingAudio]);
 
   const sendCommitAndClear = useCallback(() => {
     const connection = sttConnectionRef.current;
     if (!connection) return;
-    sendWirePayload(wsRef.current, [connection.commitPayload, connection.clearPayload]);
-  }, [sendWirePayload]);
+    const flushed = flushPendingAudio();
+    sendWirePayload(wsRef.current, flushed ? [flushed, connection.commitPayload, connection.clearPayload] : [connection.commitPayload, connection.clearPayload]);
+  }, [sendWirePayload, flushPendingAudio]);
 
   // ---------------------------------------------------------------------
   // Flush pending streaming update (used by Change B — rAF batching)
@@ -412,7 +474,11 @@ export function useRealtimeTranscription(
     const payload = decoded.transcript;
     if (payload && typeof payload.text === 'string') {
       errorStreakRef.current = 0;
-      appendTranscript(payload.text, payload.isFinal);
+      if (payload.isFinal && !transcriptDeduperRef.current.accept(payload, Date.now())) {
+        console.warn('[RealtimeTranscription] Suppressed duplicate final transcript:', payload.text.substring(0, 80));
+      } else {
+        appendTranscript(payload.text, payload.isFinal);
+      }
       // A good frame proves transcription is flowing again.
       if (sttDegradedRef.current) {
         exitSttDegraded('Receiving transcripts from the STT backend again.');
@@ -512,6 +578,9 @@ export function useRealtimeTranscription(
     vadSpeechStateRef.current = false;
 
     sendCommit();
+
+    // Drop any batch audio that couldn't ride the wire (socket already down).
+    frameBatcherRef.current?.clear();
 
     if (wsRef.current) {
       wsRef.current.close();
@@ -761,7 +830,7 @@ export function useRealtimeTranscription(
     // session has moved onto the configured fallback.
     const endpoint = activeEndpointCoords();
     const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
-    sttConnectionRef.current = connection;
+    activateWireSession(connection);
     const ws = new WebSocket(connection.url);
 
     wsRef.current = ws;
@@ -889,7 +958,7 @@ export function useRealtimeTranscription(
     setIsRealtime(true);
 
     console.log('[RealtimeTranscription] Using ScriptProcessorNode fallback for audio capture');
-  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, handleWireMessage, sendConnectionSetup, sendAudioFrame, startKeepalive, ensureAudioContextRunning]);
+  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, activateWireSession, handleWireMessage, sendConnectionSetup, sendAudioFrame, startKeepalive, ensureAudioContextRunning]);
 
   // ---------------------------------------------------------------------
   // Attempt to reconnect with exponential backoff
@@ -1086,6 +1155,7 @@ export function useRealtimeTranscription(
 
     const endpoint = activeEndpointCoords();
     const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
+    activateWireSession(connection);
     const ws = new WebSocket(connection.url);
 
     ws.onopen = () => {
@@ -1110,7 +1180,7 @@ export function useRealtimeTranscription(
     };
 
     preWarmedWsRef.current = ws;
-  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, sendConnectionSetup]);
+  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, activateWireSession, sendConnectionSetup]);
 
   // ---------------------------------------------------------------------
   // Start transcription
@@ -1146,7 +1216,7 @@ export function useRealtimeTranscription(
         // resolves to the primary — or the failover target once moved over.
         const endpoint = activeEndpointCoords();
         const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
-        sttConnectionRef.current = connection;
+        activateWireSession(connection);
 
         if (preWarmedWsRef.current) {
           const preWarmed = preWarmedWsRef.current;
@@ -1250,7 +1320,7 @@ export function useRealtimeTranscription(
       console.error('Error starting transcription:', err);
       throw err;
     }
-  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, backend, handleWireMessage, sendConnectionSetup, startKeepalive, reportSttProblem, activeEndpointCoords, useVAD]);
+  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, backend, activateWireSession, handleWireMessage, sendConnectionSetup, startKeepalive, reportSttProblem, activeEndpointCoords, useVAD]);
 
   // ---------------------------------------------------------------------
   // Handle visibility change (tab focus/blur)

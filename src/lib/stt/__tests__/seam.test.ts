@@ -116,6 +116,17 @@ describe('speaches backend connection contract (what the capture pipeline codes 
     expect(frame.audio).toBe(int16ToBase64(pcm16));
   });
 
+  it('encodes a ~100ms coalesced batch as the same append shape (send batching)', () => {
+    // Batching (REALTIME_AUDIO.sendBatchSamples) only changes how many PCM16
+    // samples ride one append frame — the wire format must not move.
+    const batch = new Int16Array(2400);
+    batch[0] = -5000;
+    batch[2399] = 5000;
+    const frame = JSON.parse(connection.encodeAudioFrame(batch));
+    expect(frame.type).toBe('input_audio_buffer.append');
+    expect(frame.audio).toBe(int16ToBase64(batch));
+  });
+
   it('has commit/clear payloads in the realtime wire format', () => {
     expect(JSON.parse(connection.commitPayload).type).toBe('input_audio_buffer.commit');
     expect(JSON.parse(connection.clearPayload).type).toBe('input_audio_buffer.clear');
@@ -137,6 +148,52 @@ describe('speaches backend connection contract (what the capture pipeline codes 
       })
     );
     expect(decoded?.transcript).toEqual({ text: 'hello world', isFinal: true });
+  });
+
+  it('carries the openai-style top-level item_id on completed frames', () => {
+    // Echo dedupe (live QA: Speaches re-delivered one finals 4×) keys on this.
+    const decoded = connection.parseServerMessage(
+      JSON.stringify({
+        type: 'conversation.item.input_audio_transcription.completed',
+        item_id: 'item_ABC123',
+        transcript: 'echoes land here',
+      })
+    );
+    expect(decoded?.transcript).toEqual({
+      text: 'echoes land here',
+      isFinal: true,
+      serverItemId: 'item_ABC123',
+    });
+  });
+
+  it('falls back to item.id for the item id on completed frames', () => {
+    const decoded = connection.parseServerMessage(
+      JSON.stringify({
+        type: 'conversation.item.input_audio_transcription.completed',
+        item: { id: 'item_NESTED', transcript: 'nested id' },
+      })
+    );
+    expect(decoded?.transcript).toEqual({
+      text: 'nested id',
+      isFinal: true,
+      serverItemId: 'item_NESTED',
+    });
+  });
+
+  it('omits serverItemId when a completed frame carries no item id', () => {
+    const decoded = connection.parseServerMessage(
+      JSON.stringify({
+        type: 'conversation.item.input_audio_transcription.completed',
+        transcript: 'no id here',
+      })
+    );
+    expect(decoded?.transcript).toEqual({ text: 'no id here', isFinal: true });
+    expect('serverItemId' in (decoded?.transcript ?? {})).toBe(false);
+    // Partials never carry an id.
+    const partial = connection.parseServerMessage(
+      JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', delta: 'par', item_id: 'item_X' })
+    );
+    expect(partial?.transcript).toEqual({ text: 'par', isFinal: false });
   });
 
   it('extracts nested speaches payload shapes', () => {

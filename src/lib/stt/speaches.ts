@@ -96,7 +96,20 @@ export function parseSpeachesMessage(raw: string): SttWireDecoded | null {
         data.item?.content?.[0]?.transcript ??
         data.item?.payload?.transcriptions?.[0]?.text;
       if (typeof transcription === 'string') {
-        return { transcript: { text: transcription, isFinal: true } };
+        // OpenAI realtime style `item_id` (top level); `item.id` as fallback.
+        const itemId =
+          typeof data.item_id === 'string'
+            ? data.item_id
+            : typeof data.item?.id === 'string'
+              ? data.item.id
+              : undefined;
+        return {
+          transcript: {
+            text: transcription,
+            isFinal: true,
+            ...(itemId ? { serverItemId: itemId } : {}),
+          },
+        };
       }
       return null;
     }

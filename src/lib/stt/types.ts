@@ -29,6 +29,14 @@ export interface SttTranscriptPayload {
   text: string;
   /** False for streaming/partial results, true for finalized text. */
   isFinal: boolean;
+  /**
+   * Opaque server-side id for the finalized utterance, when the wire carries
+   * one. Two finalized payloads sharing this id are one utterance
+   * re-delivered (several engines echo their finals), not two utterances;
+   * the capture pipeline uses it to suppress duplicate panel entries.
+   * Backends that carry no item id may omit it.
+   */
+  serverItemId?: string;
 }
 
 /** What a decoded server frame contains. */
