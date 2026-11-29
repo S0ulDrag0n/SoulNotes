@@ -49,7 +49,7 @@ jobs:
           for f in Cargo.lock src-tauri/Cargo.lock; do
             if [ -f "$f" ] && git status --porcelain -- "$f" | grep -q .; then
               git add "$f"
-              git -c user.name=Andy Huang -c user.email=s0uldrag0n@users.noreply.github.com commit -m "chore: pin $f from CI [skip ci]"
+              git -c user.name="Andy Huang" -c user.email=s0uldrag0n@users.noreply.github.com commit -m "chore: pin $f from CI [skip ci]"
               if git push origin HEAD:master; then
                 echo "$f pushed to master"
               elif git push origin HEAD:refs/heads/ci-pin-lock; then
