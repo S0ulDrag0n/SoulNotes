@@ -40,7 +40,7 @@ SoulNotes.exe
 out/
 
 # Cargo/Rust
-Cargo.lock
+# Cargo.lock is tracked for src-tauri (application repos pin dependencies).
 target/
 
 # Test files
