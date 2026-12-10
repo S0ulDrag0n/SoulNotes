@@ -17,10 +17,8 @@ export async function POST(req: Request) {
   const rawConfig = loadConfig();
   const llmConfig = buildLLMConfig(rawConfig);
   const llm = new LLMClient(llmConfig);
-  if (llmConfig.provider === 'ollama') {
-    await llm.assertModelAvailable(llmConfig.summarizeModel as string);
-  }
-  
+  await llm.assertModelAvailable(llmConfig.summarizeModel);
+
   // Use configured prompt or default
   const promptTemplate = rawConfig.summarize_prompt ?? DEFAULT_SUMMARIZE_PROMPT;
   const prompt = promptTemplate.replace(/{text}/g, text);

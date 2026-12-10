@@ -10,14 +10,7 @@ import { join } from 'path';
 import { CONFIG_PATHS } from './constants';
 
 export type RawAppConfig = {
-  llm_provider?: string;
-  // Ollama
-  ollama_base_url?: string;
-  ollama_api_token?: string;
-  ollama_translate_model?: string;
-  ollama_summarize_model?: string;
-  ollama_conversation_model?: string;
-  // OpenAI-compatible
+  // LLM (OpenAI-compatible /v1 endpoints — includes Ollama's /v1 surface)
   openai_compatible_base_url?: string;
   openai_compatible_api_token?: string;
   openai_compatible_translate_model?: string;
@@ -42,12 +35,6 @@ export type RawAppConfig = {
 
 /** All known YAML config keys that map to RawAppConfig fields */
 const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
-  'llm_provider': 'llm_provider',
-  'ollama_base_url': 'ollama_base_url',
-  'ollama_api_token': 'ollama_api_token',
-  'ollama_translate_model': 'ollama_translate_model',
-  'ollama_summarize_model': 'ollama_summarize_model',
-  'ollama_conversation_model': 'ollama_conversation_model',
   'openai_compatible_base_url': 'openai_compatible_base_url',
   'openai_compatible_api_token': 'openai_compatible_api_token',
   'openai_compatible_translate_model': 'openai_compatible_translate_model',

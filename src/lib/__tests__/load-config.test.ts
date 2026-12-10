@@ -38,75 +38,67 @@ function parseYamlConfig(yaml: string): Record<string, string> {
 
 describe('parseYamlConfig (loadConfig parsing logic)', () => {
   it('should parse basic key-value pairs', () => {
-    const yaml = `llm_provider: openai-compatible
-ollama_base_url: http://my-ollama:11434
-ollama_api_token: my-token
-ollama_translate_model: llama3
+    const yaml = `openai_compatible_base_url: http://my-llm:8080
+openai_compatible_api_token: my-token
+openai_compatible_translate_model: llama3
 `
     const config = parseYamlConfig(yaml)
 
-    expect(config['llm_provider']).toBe('openai-compatible')
-    expect(config['ollama_base_url']).toBe('http://my-ollama:11434')
-    expect(config['ollama_api_token']).toBe('my-token')
-    expect(config['ollama_translate_model']).toBe('llama3')
+    expect(config['openai_compatible_base_url']).toBe('http://my-llm:8080')
+    expect(config['openai_compatible_api_token']).toBe('my-token')
+    expect(config['openai_compatible_translate_model']).toBe('llama3')
   })
 
   it('should handle quoted values', () => {
-    const yaml = `ollama_base_url: "http://localhost:11434"
-ollama_api_token: 'my-secret-token'
+    const yaml = `openai_compatible_base_url: "http://localhost:8080"
+openai_compatible_api_token: 'my-secret-token'
 `
     const config = parseYamlConfig(yaml)
 
-    expect(config['ollama_base_url']).toBe('http://localhost:11434')
-    expect(config['ollama_api_token']).toBe('my-secret-token')
+    expect(config['openai_compatible_base_url']).toBe('http://localhost:8080')
+    expect(config['openai_compatible_api_token']).toBe('my-secret-token')
   })
 
   it('should skip null and tilde values', () => {
-    const yaml = `ollama_api_token: null
-ollama_base_url: ~
-ollama_translate_model: llama3
+    const yaml = `openai_compatible_api_token: null
+openai_compatible_base_url: ~
+openai_compatible_translate_model: llama3
 `
     const config = parseYamlConfig(yaml)
 
-    expect(config['ollama_api_token']).toBeUndefined()
-    expect(config['ollama_base_url']).toBeUndefined()
-    expect(config['ollama_translate_model']).toBe('llama3')
+    expect(config['openai_compatible_api_token']).toBeUndefined()
+    expect(config['openai_compatible_base_url']).toBeUndefined()
+    expect(config['openai_compatible_translate_model']).toBe('llama3')
   })
 
   it('should skip comments and empty lines', () => {
     const yaml = `# This is a comment
-ollama_base_url: http://localhost:11434
+openai_compatible_base_url: http://localhost:8080
 
 # Another comment
-ollama_translate_model: llama3
+openai_compatible_translate_model: llama3
 `
     const config = parseYamlConfig(yaml)
 
     expect(Object.keys(config)).toHaveLength(2)
-    expect(config['ollama_base_url']).toBe('http://localhost:11434')
-    expect(config['ollama_translate_model']).toBe('llama3')
+    expect(config['openai_compatible_base_url']).toBe('http://localhost:8080')
+    expect(config['openai_compatible_translate_model']).toBe('llama3')
   })
 
   it('should skip multi-line string indicators', () => {
     const yaml = `translate_prompt: |
   This is a multi-line
   prompt that should be skipped
-ollama_base_url: http://localhost:11434
+openai_compatible_base_url: http://localhost:8080
 `
     const config = parseYamlConfig(yaml)
 
     expect(config['translate_prompt']).toBeUndefined()
-    expect(config['ollama_base_url']).toBe('http://localhost:11434')
+    expect(config['openai_compatible_base_url']).toBe('http://localhost:8080')
   })
 
   it('should parse all known config keys', () => {
-    const yaml = `llm_provider: openai-compatible
-ollama_base_url: http://localhost:11434
-ollama_api_token: token123
-ollama_translate_model: aya-expanse:latest
-ollama_summarize_model: phi4:latest
-ollama_conversation_model: aya-expanse:latest
-openai_compatible_base_url: http://localhost:8080
+    const yaml = `openai_compatible_base_url: http://localhost:8080
 openai_compatible_api_token: oc-token
 openai_compatible_translate_model: my-model
 openai_compatible_summarize_model: my-model
@@ -117,7 +109,6 @@ speaches_transcribe_language: en
 `
     const config = parseYamlConfig(yaml)
 
-    expect(config['llm_provider']).toBe('openai-compatible')
     expect(config['openai_compatible_base_url']).toBe('http://localhost:8080')
     expect(config['openai_compatible_api_token']).toBe('oc-token')
     expect(config['openai_compatible_translate_model']).toBe('my-model')

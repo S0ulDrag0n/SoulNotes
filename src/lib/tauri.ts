@@ -145,15 +145,9 @@ export const tauriAudioDeviceService: IAudioDeviceService = {
   },
 
   async getConfig(): Promise<{
-    llm_provider?: string;
     mic_device?: string;
     system_audio_device?: string;
     capture_mode?: string;
-    ollama_base_url?: string;
-    ollama_api_token?: string;
-    ollama_translate_model?: string;
-    ollama_summarize_model?: string;
-    ollama_conversation_model?: string;
     openai_compatible_base_url?: string;
     openai_compatible_api_token?: string;
     openai_compatible_translate_model?: string;
@@ -166,15 +160,9 @@ export const tauriAudioDeviceService: IAudioDeviceService = {
     const { invoke } = await getTauri();
     try {
       return await invoke<{
-        llm_provider?: string;
         mic_device?: string;
         system_audio_device?: string;
         capture_mode?: string;
-        ollama_base_url?: string;
-        ollama_api_token?: string;
-        ollama_translate_model?: string;
-        ollama_summarize_model?: string;
-        ollama_conversation_model?: string;
         openai_compatible_base_url?: string;
         openai_compatible_api_token?: string;
         openai_compatible_translate_model?: string;

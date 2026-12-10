@@ -10,7 +10,7 @@ describe('assertModelAvailable', () => {
     expect(() => assertModelAvailable('qwen3.8:q4', new Set(['unsloth/qwen3.8:q4']))).not.toThrow();
   });
 
-  it('throws ModelNotFoundError with pull guidance when missing', () => {
+  it('throws ModelNotFoundError with server guidance when missing', () => {
     try {
       assertModelAvailable('phi4:latest', new Set(['aya-expanse:latest', 'glm-5.3:cloud']));
       expect.fail('should have thrown');
@@ -19,7 +19,7 @@ describe('assertModelAvailable', () => {
       const err = e as ModelNotFoundError;
       expect(err.statusCode).toBe(503);
       expect(err.message).toContain('phi4:latest');
-      expect(err.message).toContain('ollama pull phi4:latest');
+      expect(err.message).toContain('not available on the configured server');
       expect(err.message).toContain('aya-expanse:latest');
     }
   });

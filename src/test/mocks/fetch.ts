@@ -124,26 +124,3 @@ export function enableFetchMock(): void {
 export function disableFetchMock(): void {
   globalThis.fetch = originalFetch
 }
-
-/**
- * Helper to create Ollama chat response chunks
- */
-export function createOllamaChunks(text: string, chunkSize = 10): string[] {
-  const chunks: string[] = []
-  for (let i = 0; i < text.length; i += chunkSize) {
-    const content = text.slice(i, i + chunkSize)
-    chunks.push(JSON.stringify({
-      message: { role: 'assistant', content },
-      done: i + chunkSize >= text.length,
-    }))
-  }
-  return chunks
-}
-
-/**
- * Helper to create a mock Ollama streaming response
- */
-export function mockOllamaStreamResponse(text: string, options: MockFetchOptions = {}): Response {
-  const chunks = createOllamaChunks(text)
-  return createMockStreamResponse(chunks, options)
-}

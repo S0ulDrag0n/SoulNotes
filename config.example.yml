@@ -4,12 +4,6 @@
 # For Tauri: place config.yml next to the executable
 # Default: localhost (override in config.local.yml for production server)
 
-# LLM Provider Selection
-# Determines which backend is used for translation, summarization, and conversation
-# Options: "ollama" (default) or "openai-compatible"
-# "openai-compatible" supports llama.cpp, LM Studio, vLLM, text-generation-webui, etc.
-llm_provider: "ollama"
-
 # STT (Speech-to-Text) Backend Selection
 # Names the engine the WebSocket capture pipeline drives. Registered backends
 # live in src/lib/stt (registry); today: "speaches". An unknown value falls
@@ -48,21 +42,10 @@ stt_fallback_backend: "speaches"     # any registered backend id; defaults to st
 stt_fallback_model: "Systran/faster-whisper-small"  # sidecar runs small/medium
 stt_degraded_ui_banner: true         # capture panel banner while degraded / on fallback
 
-# Ollama (Translation & Summarization) Settings
-# Used when llm_provider is "ollama"
-ollama_base_url: "http://127.0.0.1:10102"
-# API token for authenticated Ollama instances (optional)
-# In desktop mode, this is stored securely in OS credential storage (Keychain/Credential Manager)
-# In web/Docker mode, use the OLLAMA_API_TOKEN environment variable instead
-ollama_api_token: null
-ollama_translate_model: "aya-expanse:latest"
-ollama_summarize_model: "phi4:latest"
-ollama_conversation_model: "aya-expanse:latest"  # Model for AI conversation partner
-
-# OpenAI-Compatible (Translation & Summarization) Settings
-# Used when llm_provider is "openai-compatible"
-# Compatible with llama.cpp, LM Studio, vLLM, text-generation-webui, and any
-# server implementing the OpenAI /v1/chat/completions API
+# LLM (Translation, Summarization & Conversation) Settings
+# Single backend: any server implementing the OpenAI /v1/chat/completions API —
+# llama.cpp, LM Studio, vLLM, text-generation-webui, Ollama (via its /v1
+# compatibility surface), etc.
 openai_compatible_base_url: "http://127.0.0.1:8080"
 # API token for authenticated endpoints (optional)
 # In desktop mode, this is stored securely in OS credential storage

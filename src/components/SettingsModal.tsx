@@ -5,12 +5,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { isDesktopMode } from '@/utils/platform';
 import {
-  DEFAULT_OLLAMA_CONFIG,
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   DEFAULT_REALTIME_CONFIG,
-  LLM_PROVIDERS,
 } from '@/lib/constants';
-import type { LLMProviderKey } from '@/lib/constants';
 
 interface ModelInfo {
   id: string;
@@ -19,12 +16,6 @@ interface ModelInfo {
 }
 
 interface Settings {
-  llm_provider: LLMProviderKey;
-  ollama_base_url: string;
-  ollama_api_token: string;
-  ollama_conversation_model: string;
-  ollama_translate_model: string;
-  ollama_summarize_model: string;
   openai_compatible_base_url: string;
   openai_compatible_api_token: string;
   openai_compatible_conversation_model: string;
@@ -40,12 +31,6 @@ interface SettingsModalProps {
 }
 
 const DEFAULT_SETTINGS: Settings = {
-  llm_provider: 'ollama',
-  ollama_base_url: DEFAULT_OLLAMA_CONFIG.baseUrl,
-  ollama_api_token: '',
-  ollama_conversation_model: DEFAULT_OLLAMA_CONFIG.conversationModel,
-  ollama_translate_model: DEFAULT_OLLAMA_CONFIG.translateModel,
-  ollama_summarize_model: DEFAULT_OLLAMA_CONFIG.summarizeModel,
   openai_compatible_base_url: DEFAULT_OPENAI_COMPATIBLE_CONFIG.baseUrl,
   openai_compatible_api_token: '',
   openai_compatible_conversation_model: '',
@@ -185,11 +170,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [showOllamaToken, setShowOllamaToken] = useState(false);
   const [showOpenAIToken, setShowOpenAIToken] = useState(false);
 
   // Per-provider model state
-  const [ollamaModelState, setOllamaModelState] = useState<ProviderModelState>(initialModelState);
   const [openaiModelState, setOpenaiModelState] = useState<ProviderModelState>(initialModelState);
   const [speachesModelState, setSpeachesModelState] = useState<ProviderModelState>(initialModelState);
 
@@ -204,9 +187,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   useEffect(() => {
     if (!isOpen || !isDesktopMode()) return;
 
-    if (settings.ollama_base_url && ollamaModelState.models.length === 0 && !ollamaModelState.isLoading) {
-      fetchModels('ollama');
-    }
     if (settings.openai_compatible_base_url && openaiModelState.models.length === 0 && !openaiModelState.isLoading) {
       fetchModels('openai-compatible');
     }
@@ -216,28 +196,10 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  // Auto-fetch for active provider when it changes
-  useEffect(() => {
-    if (!isOpen || !isDesktopMode()) return;
-    const provider = settings.llm_provider;
-    if (provider === 'ollama' && settings.ollama_base_url && ollamaModelState.models.length === 0 && !ollamaModelState.isLoading) {
-      fetchModels('ollama');
-    } else if (provider === 'openai-compatible' && settings.openai_compatible_base_url && openaiModelState.models.length === 0 && !openaiModelState.isLoading) {
-      fetchModels('openai-compatible');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.llm_provider]);
-
   const loadSettings = async () => {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const config = await invoke<{
-        llm_provider?: LLMProviderKey;
-        ollama_base_url?: string;
-        ollama_api_token?: string;
-        ollama_conversation_model?: string;
-        ollama_translate_model?: string;
-        ollama_summarize_model?: string;
         openai_compatible_base_url?: string;
         openai_compatible_api_token?: string;
         openai_compatible_conversation_model?: string;
@@ -247,12 +209,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         speaches_transcribe_model?: string;
       }>('get_config');
       setSettings({
-        llm_provider: config.llm_provider || DEFAULT_SETTINGS.llm_provider,
-        ollama_base_url: config.ollama_base_url || DEFAULT_SETTINGS.ollama_base_url,
-        ollama_api_token: config.ollama_api_token || '',
-        ollama_conversation_model: config.ollama_conversation_model || DEFAULT_SETTINGS.ollama_conversation_model,
-        ollama_translate_model: config.ollama_translate_model || DEFAULT_SETTINGS.ollama_translate_model,
-        ollama_summarize_model: config.ollama_summarize_model || DEFAULT_SETTINGS.ollama_summarize_model,
         openai_compatible_base_url: config.openai_compatible_base_url || DEFAULT_SETTINGS.openai_compatible_base_url,
         openai_compatible_api_token: config.openai_compatible_api_token || '',
         openai_compatible_conversation_model: config.openai_compatible_conversation_model || '',
@@ -294,11 +250,10 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   };
 
   // Unified model fetch for any provider
-  const fetchModels = useCallback(async (provider: 'ollama' | 'openai-compatible' | 'speaches') => {
+  const fetchModels = useCallback(async (provider: 'openai-compatible' | 'speaches') => {
     if (!isDesktopMode()) return;
 
     const setModelState = {
-      'ollama': setOllamaModelState,
       'openai-compatible': setOpenaiModelState,
       'speaches': setSpeachesModelState,
     }[provider];
@@ -308,13 +263,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const commandMap = {
-        'ollama': 'fetch_ollama_models',
         'openai-compatible': 'fetch_openai_compatible_models',
         'speaches': 'fetch_speaches_models',
       } as const;
 
       const argsMap = {
-        'ollama': { baseUrl: settings.ollama_base_url, apiToken: settings.ollama_api_token || null },
         'openai-compatible': { baseUrl: settings.openai_compatible_base_url, apiToken: settings.openai_compatible_api_token || null },
         'speaches': { baseUrl: settings.speaches_base_url, apiToken: null },
       } as const;
@@ -325,11 +278,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       const msg = error instanceof Error ? error.message : `Failed to fetch ${provider} models`;
       setModelState({ models: [], isLoading: false, error: msg });
     }
-  }, [settings.ollama_base_url, settings.ollama_api_token, settings.openai_compatible_base_url, settings.openai_compatible_api_token, settings.speaches_base_url]);
+  }, [settings.openai_compatible_base_url, settings.openai_compatible_api_token, settings.speaches_base_url]);
 
   if (!isOpen) return null;
-
-  const activeProvider = settings.llm_provider;
 
   // Shared input class
   const inputClass = "mt-1 w-full rounded-lg border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]";
@@ -337,12 +288,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   // Section header with inline refresh icon
   const renderSectionHeader = (
     title: string,
-    provider: 'ollama' | 'openai-compatible' | 'speaches',
+    provider: 'openai-compatible' | 'speaches',
     state: ProviderModelState,
     disabled: boolean,
   ) => {
     const label = {
-      'ollama': 'Ollama',
       'openai-compatible': 'OpenAI Compatible',
       'speaches': 'Speaches',
     }[provider];
@@ -398,79 +348,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     );
   };
 
-  // Ollama section (shown only when active)
-  const renderOllamaSection = () => (
-    <div className="space-y-3">
-      {renderSectionHeader('Ollama', 'ollama', ollamaModelState, false)}
-
-      <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Base URL</span>
-        <input
-          type="text"
-          value={settings.ollama_base_url}
-          onChange={(e) => handleChange('ollama_base_url', e.target.value)}
-          className={inputClass}
-          placeholder="http://localhost:11434"
-        />
-      </label>
-
-      <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-          API Token <span className="text-[#9c8a6f]">(optional)</span>
-        </span>
-        <div className="relative mt-1">
-          <input
-            type={showOllamaToken ? 'text' : 'password'}
-            value={settings.ollama_api_token}
-            onChange={(e) => handleChange('ollama_api_token', e.target.value)}
-            className={`${inputClass} pr-10`}
-            placeholder="Leave empty for unauthenticated access"
-          />
-          {renderTokenToggle(showOllamaToken, () => setShowOllamaToken(!showOllamaToken))}
-        </div>
-      </label>
-
-      {renderModelError(ollamaModelState)}
-
-      <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Conversation Model</span>
-        <ModelComboInput
-          value={settings.ollama_conversation_model}
-          onChange={(v) => handleChange('ollama_conversation_model', v)}
-          models={ollamaModelState.models}
-          placeholder="aya-expanse:latest"
-          disabled={false}
-          isLoading={ollamaModelState.isLoading}
-        />
-      </label>
-
-      <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Translation Model</span>
-        <ModelComboInput
-          value={settings.ollama_translate_model}
-          onChange={(v) => handleChange('ollama_translate_model', v)}
-          models={ollamaModelState.models}
-          placeholder="aya-expanse:latest"
-          disabled={false}
-          isLoading={ollamaModelState.isLoading}
-        />
-      </label>
-
-      <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Summarization Model</span>
-        <ModelComboInput
-          value={settings.ollama_summarize_model}
-          onChange={(v) => handleChange('ollama_summarize_model', v)}
-          models={ollamaModelState.models}
-          placeholder="phi4:latest"
-          disabled={false}
-          isLoading={ollamaModelState.isLoading}
-        />
-      </label>
-    </div>
-  );
-
-  // OpenAI-Compatible section (shown only when active)
+  // OpenAI-Compatible section (the LLM backend — also covers Ollama's /v1 surface)
   const renderOpenAISection = () => (
     <div className="space-y-3">
       {renderSectionHeader('OpenAI Compatible', 'openai-compatible', openaiModelState, false)}
@@ -603,23 +481,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         </div>
 
         <div className="space-y-5">
-          {/* LLM Provider Selection */}
-          <label className="block">
-            <span className="text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">LLM Provider</span>
-            <select
-              value={settings.llm_provider}
-              onChange={(e) => handleChange('llm_provider', e.target.value)}
-              className={inputClass}
-            >
-              {Object.entries(LLM_PROVIDERS).map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-          </label>
-
-          {/* Active LLM provider section — only show the selected one */}
-          {activeProvider === 'ollama' && renderOllamaSection()}
-          {activeProvider === 'openai-compatible' && renderOpenAISection()}
+          {/* LLM backend (OpenAI-compatible /v1 endpoints — includes Ollama's /v1 surface) */}
+          {renderOpenAISection()}
 
           {/* Speaches — always shown */}
           {renderSpeachesSection()}

@@ -33,9 +33,7 @@ export async function POST(request: NextRequest) {
     const rawConfig = loadConfig();
     const llmConfig = buildLLMConfig(rawConfig);
     const llm = new LLMClient(llmConfig);
-    if (llmConfig.provider === 'ollama') {
-      await llm.assertModelAvailable(llmConfig.conversationModel as string);
-    }
+    await llm.assertModelAvailable(llmConfig.conversationModel);
 
     // Build system prompt
     const systemPrompt = buildSystemPrompt(language, scenario, difficulty, learningProfile);

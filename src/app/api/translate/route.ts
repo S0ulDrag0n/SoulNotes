@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const llm = new LLMClient(llmConfig);
 
   // Pre-flight before the stream exists so a bad model pin returns a clean
-  // 503 instead of an ollama pull-hang or a dropped connection.
+  // 503 instead of a server-side pull-hang or a dropped connection.
   const sourceLabel = LANGUAGE_LABELS[sourceLanguage ?? ''] ?? sourceLanguage ?? 'English';
   const targetLabel = LANGUAGE_LABELS[targetLanguage ?? ''] ?? targetLanguage ?? 'English';
   
@@ -45,9 +45,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    if (llmConfig.provider === 'ollama') {
-      await llm.assertModelAvailable(llmConfig.translateModel as string);
-    }
+    await llm.assertModelAvailable(llmConfig.translateModel);
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {

@@ -82,15 +82,13 @@ export const DEFAULT_TTS_CONFIG = {
   model: 'speaches-ai/Kokoro-82M-v1.0-ONNX',
 } as const;
 
-/** Default configuration for Ollama service */
-export const DEFAULT_OLLAMA_CONFIG = {
-  baseUrl: 'http://127.0.0.1:10102',
-  translateModel: 'qwen3.5:latest',
-  summarizeModel: 'qwen3.5:latest',
-  conversationModel: 'qwen3.5:latest',
-} as const;
-
-/** Default configuration for OpenAI-compatible service (llama.cpp, LM Studio, vLLM, etc.) */
+/**
+ * Default configuration for the LLM service.
+ *
+ * Single provider: any server implementing the OpenAI /v1/chat/completions
+ * API — llama.cpp, LM Studio, vLLM, text-generation-webui, and Ollama
+ * (which serves the OpenAI surface natively on its own port).
+ */
 export const DEFAULT_OPENAI_COMPATIBLE_CONFIG = {
   baseUrl: 'http://127.0.0.1:8080',
   translateModel: '',
@@ -98,20 +96,11 @@ export const DEFAULT_OPENAI_COMPATIBLE_CONFIG = {
   conversationModel: '',
 } as const;
 
-/** Available LLM providers */
-export const LLM_PROVIDERS = {
-  ollama: 'Ollama',
-  'openai-compatible': 'OpenAI Compatible (llama.cpp, LM Studio, vLLM)',
-} as const;
-
-export type LLMProviderKey = keyof typeof LLM_PROVIDERS;
-
-/** Ollama API options */
-export const OLLAMA_OPTIONS = {
+/** Sampling options for chat completions */
+export const LLM_OPTIONS = {
   temperature: 0.3,
   numPredict: 2048,
   topP: 0.9,
-  topK: 50,
 } as const;
 
 /** API routes */

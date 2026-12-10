@@ -1,34 +1,24 @@
 // ---------------------------------------------------------------------------
-// LLM Client - Unified interface for Ollama and OpenAI-compatible endpoints
+// LLM Client - OpenAI-compatible chat completions (/v1/chat/completions)
 // ---------------------------------------------------------------------------
-// Supports two providers:
-// - "ollama": Uses the `ollama` npm package (native Ollama API)
-// - "openai-compatible": Uses OpenAI chat completions API (/v1/chat/completions)
-//   Compatible with llama.cpp, LM Studio, vLLM, text-generation-webui, etc.
+// Single provider surface. Works against any server that implements the OpenAI
+// chat-completions API: llama.cpp, LM Studio, vLLM, text-generation-webui,
+// OpenRouter, and Ollama (which serves /v1/chat/completions + /v1/models
+// natively on its own port — no separate "ollama" provider needed).
 // ---------------------------------------------------------------------------
 
-import { Ollama } from 'ollama';
 import {
-  DEFAULT_OLLAMA_CONFIG,
-  OLLAMA_OPTIONS,
+  DEFAULT_OPENAI_COMPATIBLE_CONFIG,
+  LLM_OPTIONS,
 } from './constants';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type LLMProvider = 'ollama' | 'openai-compatible';
-
 export interface LLMConfig {
-  provider: LLMProvider;
-
-  // Ollama settings
-  ollamaBaseUrl: string;
-  ollamaApiToken?: string;
-
-  // OpenAI-compatible settings
-  openaiCompatibleBaseUrl: string;
-  openaiCompatibleApiToken?: string;
+  baseUrl: string;
+  apiToken?: string;
 
   // Model names per function
   translateModel: string;
@@ -44,7 +34,6 @@ export interface LLMMessage {
 export interface LLMOptions {
   temperature?: number;
   topP?: number;
-  topK?: number;
   numPredict?: number;
   stream?: boolean;
 }
@@ -59,107 +48,67 @@ export interface LLMStreamChunk {
 }
 
 // ---------------------------------------------------------------------------
-// Provider-specific clients
+// Model preflight
 // ---------------------------------------------------------------------------
 
 /**
- * Ollama client using the `ollama` npm package
+ * A configured model is not available on the target server. Fail fast: some
+ * servers (notably Ollama) attempt to PULL a missing model on first use, which
+ * looks like an infinite hang rather than an error.
  */
-class OllamaLLMClient {
-  private client: Ollama;
-  private tagsCache: { at: number; names: Set<string> } | null = null;
-
-  constructor(baseUrl: string, apiToken?: string) {
-    const headers: Record<string, string> = {};
-    if (apiToken) {
-      headers['Authorization'] = `Bearer ${apiToken}`;
-    }
-    this.client = new Ollama({ host: baseUrl, headers });
-  }
-
-  /** Model names currently known to the server (cached for 60s). */
-  private async availableModels(): Promise<Set<string>> {
-    if (this.tagsCache && Date.now() - this.tagsCache.at < 60_000) {
-      return this.tagsCache.names;
-    }
-    const list = await this.client.list();
-    const names = new Set(list.models.map((m) => m.name));
-    this.tagsCache = { at: Date.now(), names };
-    return names;
-  }
-
-  /** Throws ModelNotFoundError when the model is missing on the server. */
-  async assertModelAvailable(model: string): Promise<void> {
-    assertModelAvailable(model, await this.availableModels());
-  }
-
-  async chat(
-    model: string,
-    messages: LLMMessage[],
-    options: LLMOptions = {},
-  ): Promise<LLMResponse> {
-    const response = await this.client.chat({
-      model,
-      messages,
-      stream: false,
-      think: false,
-      options: {
-        temperature: options.temperature,
-        top_p: options.topP,
-        top_k: options.topK,
-        num_predict: options.numPredict,
-      },
-    });
-
-    return { content: response.message?.content ?? '' };
-  }
-
-  async *chatStream(
-    model: string,
-    messages: LLMMessage[],
-    options: LLMOptions = {},
-  ): AsyncGenerator<LLMStreamChunk> {
-    const response = await this.client.chat({
-      model,
-      messages,
-      stream: true,
-      think: false,
-      options: {
-        temperature: options.temperature,
-        top_p: options.topP,
-        top_k: options.topK,
-        num_predict: options.numPredict,
-      },
-    });
-
-    for await (const part of response) {
-      const content = part?.message?.content ?? '';
-      if (content) {
-        yield { content, done: false };
-      }
-    }
-    yield { content: '', done: true };
+export class ModelNotFoundError extends Error {
+  /** HTTP-style status the API routes should surface this as. */
+  statusCode = 503;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ModelNotFoundError';
   }
 }
 
 /**
- * OpenAI-compatible client for llama.cpp, LM Studio, vLLM, etc.
- * Uses the /v1/chat/completions endpoint.
+ * Pure check: throws ModelNotFoundError when `model` is not in `available`.
+ * Listed names can appear either bare (`deepseek-v4.1-flash:cloud`) or
+ * with an owner prefix (`unsloth/qwen3.8:q4`), so both spellings match.
  */
-class OpenAICompatibleLLMClient {
+export function assertModelAvailable(model: string, available: Iterable<string>): void {
+  const names = new Set(available);
+  if (names.has(model)) return;
+  const short = model.includes('/') ? model.split('/').pop()! : model;
+  const bare = new Set(Array.from(names, (n) => (n.includes('/') ? n.split('/').pop()! : n)));
+  if (bare.has(short)) return;
+  const list = Array.from(names).map((n) => `"${n}"`).join(', ') || '(none)';
+  throw new ModelNotFoundError(
+    `Model "${model}" is not available on the configured server. ` +
+      `Load it on the server or point the setting at an existing model. ` +
+      `Available: ${list}`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Client
+// ---------------------------------------------------------------------------
+
+/**
+ * OpenAI-compatible client. Uses the /v1/chat/completions and /v1/models
+ * endpoints.
+ */
+export class LLMClient {
   private baseUrl: string;
   private apiToken?: string;
+  private config: LLMConfig;
+  private modelsCache: { at: number; names: Set<string> } | null = null;
 
-  constructor(baseUrl: string, apiToken?: string) {
-    // Normalize: strip trailing slash
-    let normalized = baseUrl.replace(/\/+$/, '');
-    // Strip /v1 suffix if present — we add it back in request URLs.
-    // This prevents double /v1/v1 if the user includes it in their base URL.
+  constructor(config: LLMConfig) {
+    this.config = config;
+
+    // Normalize: strip trailing slash, then a trailing /v1 — we add /v1 back
+    // in request URLs, so a user-supplied "/v1" must not become "/v1/v1".
+    let normalized = config.baseUrl.replace(/\/+$/, '');
     if (normalized.endsWith('/v1')) {
       normalized = normalized.slice(0, -3);
     }
     this.baseUrl = normalized;
-    this.apiToken = apiToken;
+    this.apiToken = config.apiToken;
   }
 
   private getHeaders(): Record<string, string> {
@@ -172,27 +121,73 @@ class OpenAICompatibleLLMClient {
     return headers;
   }
 
+  /** Model ids currently known to the server (cached for 60s). */
+  private async availableModels(): Promise<Set<string>> {
+    if (this.modelsCache && Date.now() - this.modelsCache.at < 60_000) {
+      return this.modelsCache.names;
+    }
+
+    const response = await fetch(`${this.baseUrl}/v1/models`, {
+      method: 'GET',
+      headers: this.getHeaders(),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => 'Unknown error');
+      throw new Error(`Model listing failed (${response.status}): ${errorText}`);
+    }
+
+    const data = await response.json();
+    // OpenAI shape is { data: [{ id }] }; some servers use { models: [{ id|name }] }.
+    const raw: unknown[] = Array.isArray(data?.data)
+      ? data.data
+      : Array.isArray(data?.models)
+        ? data.models
+        : [];
+    const names = new Set(
+      raw
+        .map((m) => {
+          const entry = m as { id?: unknown; name?: unknown };
+          const value = typeof entry?.id === 'string' ? entry.id : entry?.name;
+          return typeof value === 'string' ? value : null;
+        })
+        .filter((v): v is string => v !== null)
+    );
+
+    this.modelsCache = { at: Date.now(), names };
+    return names;
+  }
+
+  /** Throws ModelNotFoundError when the model is missing on the server. */
+  async assertModelAvailable(model: string): Promise<void> {
+    assertModelAvailable(model, await this.availableModels());
+  }
+
+  private buildBody(
+    model: string,
+    messages: LLMMessage[],
+    options: LLMOptions,
+    stream: boolean,
+  ): Record<string, unknown> {
+    const body: Record<string, unknown> = { model, messages, stream };
+    if (options.temperature !== undefined) body.temperature = options.temperature;
+    if (options.topP !== undefined) body.top_p = options.topP;
+    if (options.numPredict !== undefined) body.max_tokens = options.numPredict;
+    return body;
+  }
+
+  /**
+   * Send a chat request and get a complete response
+   */
   async chat(
     model: string,
     messages: LLMMessage[],
     options: LLMOptions = {},
   ): Promise<LLMResponse> {
-    const url = `${this.baseUrl}/v1/chat/completions`;
-
-    const body: Record<string, unknown> = {
-      model,
-      messages,
-      stream: false,
-    };
-
-    if (options.temperature !== undefined) body.temperature = options.temperature;
-    if (options.topP !== undefined) body.top_p = options.topP;
-    if (options.numPredict !== undefined) body.max_tokens = options.numPredict;
-
-    const response = await fetch(url, {
+    const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: this.getHeaders(),
-      body: JSON.stringify(body),
+      body: JSON.stringify(this.buildBody(model, messages, options, false)),
     });
 
     if (!response.ok) {
@@ -205,27 +200,18 @@ class OpenAICompatibleLLMClient {
     return { content };
   }
 
+  /**
+   * Send a chat request and stream the response
+   */
   async *chatStream(
     model: string,
     messages: LLMMessage[],
     options: LLMOptions = {},
   ): AsyncGenerator<LLMStreamChunk> {
-    const url = `${this.baseUrl}/v1/chat/completions`;
-
-    const body: Record<string, unknown> = {
-      model,
-      messages,
-      stream: true,
-    };
-
-    if (options.temperature !== undefined) body.temperature = options.temperature;
-    if (options.topP !== undefined) body.top_p = options.topP;
-    if (options.numPredict !== undefined) body.max_tokens = options.numPredict;
-
-    const response = await fetch(url, {
+    const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: this.getHeaders(),
-      body: JSON.stringify(body),
+      body: JSON.stringify(this.buildBody(model, messages, options, true)),
     });
 
     if (!response.ok) {
@@ -276,135 +262,18 @@ class OpenAICompatibleLLMClient {
 
     yield { content: '', done: true };
   }
-}
-
-// ---------------------------------------------------------------------------
-// Unified LLM Client
-// ---------------------------------------------------------------------------
-
-/**
- * A configured model is not available on the target server. Fail fast:
- * ollama would otherwise attempt a pull on first use and the request
- * silently hangs for minutes.
- */
-export class ModelNotFoundError extends Error {
-  /** HTTP-style status the API routes should surface this as. */
-  statusCode = 503;
-  constructor(message: string) {
-    super(message);
-    this.name = 'ModelNotFoundError';
-  }
-}
-
-/**
- * Pure check: throws ModelNotFoundError when `model` is not in `available`.
- * Listed names can appear either bare (`deepseek-v4.1-flash:cloud`) or
- * with an owner prefix (`unsloth/qwen3.8:q4`), so both spellings match.
- */
-export function assertModelAvailable(model: string, available: Iterable<string>): void {
-  const names = new Set(available);
-  if (names.has(model)) return;
-  const short = model.includes('/') ? model.split('/').pop()! : model;
-  const bare = new Set(Array.from(names, (n) => (n.includes('/') ? n.split('/').pop()! : n)));
-  if (bare.has(short)) return;
-  const list = Array.from(names).map((n) => `"${n}"`).join(', ') || '(none)';
-  throw new ModelNotFoundError(
-    `Model "${model}" is not available on the configured server. ` +
-      `Either pull it (ollama pull ${model}) or point the setting at an existing model. ` +
-      `Available: ${list}`
-  );
-}
-
-export class LLMClient {
-  private ollamaClient: OllamaLLMClient | null = null;
-  private openaiCompatibleClient: OpenAICompatibleLLMClient | null = null;
-  private config: LLMConfig;
-
-  constructor(config: LLMConfig) {
-    this.config = config;
-  }
-
-  private getOllamaClient(): OllamaLLMClient {
-    if (!this.ollamaClient) {
-      this.ollamaClient = new OllamaLLMClient(
-        this.config.ollamaBaseUrl,
-        this.config.ollamaApiToken,
-      );
-    }
-    return this.ollamaClient;
-  }
-
-  private getOpenAICompatibleClient(): OpenAICompatibleLLMClient {
-    if (!this.openaiCompatibleClient) {
-      this.openaiCompatibleClient = new OpenAICompatibleLLMClient(
-        this.config.openaiCompatibleBaseUrl,
-        this.config.openaiCompatibleApiToken,
-      );
-    }
-    return this.openaiCompatibleClient;
-  }
-
-  /**
-   * Fail fast when a model is not available on the server (before a
-   * streaming response is created, whose errors cannot reach the client
-   * as a status code).
-   */
-  async assertModelAvailable(model: string): Promise<void> {
-    if (this.config.provider !== 'ollama') return;
-    await this.getOllamaClient().assertModelAvailable(model);
-  }
-
-  /**
-   * Send a chat request and get a complete response
-   */
-  async chat(
-    model: string,
-    messages: LLMMessage[],
-    options: LLMOptions = {},
-  ): Promise<LLMResponse> {
-    switch (this.config.provider) {
-      case 'ollama':
-        await this.getOllamaClient().assertModelAvailable(model);
-        return this.getOllamaClient().chat(model, messages, options);
-      case 'openai-compatible':
-        return this.getOpenAICompatibleClient().chat(model, messages, options);
-      default:
-        throw new Error(`Unknown LLM provider: ${this.config.provider}`);
-    }
-  }
-
-  /**
-   * Send a chat request and stream the response
-   */
-  async *chatStream(
-    model: string,
-    messages: LLMMessage[],
-    options: LLMOptions = {},
-  ): AsyncGenerator<LLMStreamChunk> {
-    switch (this.config.provider) {
-      case 'ollama':
-        await this.getOllamaClient().assertModelAvailable(model);
-        yield* this.getOllamaClient().chatStream(model, messages, options);
-        break;
-      case 'openai-compatible':
-        yield* this.getOpenAICompatibleClient().chatStream(model, messages, options);
-        break;
-      default:
-        throw new Error(`Unknown LLM provider: ${this.config.provider}`);
-    }
-  }
 
   /**
    * Convenience: translate using the configured translate model
    */
   async translate(messages: LLMMessage[]): Promise<LLMResponse> {
     if (!this.config.translateModel) {
-      throw new Error('No translate model configured for the active LLM provider');
+      throw new Error('No translate model configured (set openai_compatible_translate_model)');
     }
     return this.chat(this.config.translateModel, messages, {
-      temperature: OLLAMA_OPTIONS.temperature,
-      topP: OLLAMA_OPTIONS.topP,
-      numPredict: OLLAMA_OPTIONS.numPredict,
+      temperature: LLM_OPTIONS.temperature,
+      topP: LLM_OPTIONS.topP,
+      numPredict: LLM_OPTIONS.numPredict,
     });
   }
 
@@ -413,12 +282,12 @@ export class LLMClient {
    */
   async *translateStream(messages: LLMMessage[]): AsyncGenerator<LLMStreamChunk> {
     if (!this.config.translateModel) {
-      throw new Error('No translate model configured for the active LLM provider');
+      throw new Error('No translate model configured (set openai_compatible_translate_model)');
     }
     yield* this.chatStream(this.config.translateModel, messages, {
-      temperature: OLLAMA_OPTIONS.temperature,
-      topP: OLLAMA_OPTIONS.topP,
-      numPredict: OLLAMA_OPTIONS.numPredict,
+      temperature: LLM_OPTIONS.temperature,
+      topP: LLM_OPTIONS.topP,
+      numPredict: LLM_OPTIONS.numPredict,
     });
   }
 
@@ -427,12 +296,12 @@ export class LLMClient {
    */
   async summarize(messages: LLMMessage[]): Promise<LLMResponse> {
     if (!this.config.summarizeModel) {
-      throw new Error('No summarize model configured for the active LLM provider');
+      throw new Error('No summarize model configured (set openai_compatible_summarize_model)');
     }
     return this.chat(this.config.summarizeModel, messages, {
-      temperature: OLLAMA_OPTIONS.temperature,
-      topP: OLLAMA_OPTIONS.topP,
-      numPredict: OLLAMA_OPTIONS.numPredict,
+      temperature: LLM_OPTIONS.temperature,
+      topP: LLM_OPTIONS.topP,
+      numPredict: LLM_OPTIONS.numPredict,
     });
   }
 
@@ -441,12 +310,12 @@ export class LLMClient {
    */
   async converse(messages: LLMMessage[]): Promise<LLMResponse> {
     if (!this.config.conversationModel) {
-      throw new Error('No conversation model configured for the active LLM provider');
+      throw new Error('No conversation model configured (set openai_compatible_conversation_model)');
     }
     return this.chat(this.config.conversationModel, messages, {
       temperature: 0.7,
-      topP: OLLAMA_OPTIONS.topP,
-      numPredict: OLLAMA_OPTIONS.numPredict,
+      topP: LLM_OPTIONS.topP,
+      numPredict: LLM_OPTIONS.numPredict,
     });
   }
 }
@@ -456,12 +325,6 @@ export class LLMClient {
 // ---------------------------------------------------------------------------
 
 type RawAppConfig = {
-  llm_provider?: string;
-  ollama_base_url?: string;
-  ollama_api_token?: string;
-  ollama_translate_model?: string;
-  ollama_summarize_model?: string;
-  ollama_conversation_model?: string;
   openai_compatible_base_url?: string;
   openai_compatible_api_token?: string;
   openai_compatible_translate_model?: string;
@@ -474,49 +337,29 @@ type RawAppConfig = {
  * Follows the same precedence: env var > config file > defaults
  */
 export function buildLLMConfig(raw: RawAppConfig): LLMConfig {
-  const provider: LLMProvider =
-    (process.env.LLM_PROVIDER as LLMProvider) ??
-    (raw.llm_provider as LLMProvider) ??
-    'ollama';
-
   return {
-    provider,
-
-    ollamaBaseUrl:
-      process.env.OLLAMA_BASE_URL ??
-      raw.ollama_base_url ??
-      DEFAULT_OLLAMA_CONFIG.baseUrl,
-    ollamaApiToken:
-      process.env.OLLAMA_API_TOKEN ??
-      raw.ollama_api_token ??
-      undefined,
-
-    openaiCompatibleBaseUrl:
+    baseUrl:
       process.env.OPENAI_COMPATIBLE_BASE_URL ??
       raw.openai_compatible_base_url ??
-      'http://127.0.0.1:8080',
-    openaiCompatibleApiToken:
+      DEFAULT_OPENAI_COMPATIBLE_CONFIG.baseUrl,
+    apiToken:
       process.env.OPENAI_COMPATIBLE_API_TOKEN ??
       raw.openai_compatible_api_token ??
       undefined,
 
-    // Model names depend on which provider is active
     translateModel:
-      (provider === 'openai-compatible'
-        ? (process.env.OPENAI_COMPATIBLE_TRANSLATE_MODEL ?? raw.openai_compatible_translate_model)
-        : (process.env.OLLAMA_TRANSLATE_MODEL ?? raw.ollama_translate_model))
-      ?? DEFAULT_OLLAMA_CONFIG.translateModel,
+      process.env.OPENAI_COMPATIBLE_TRANSLATE_MODEL ??
+      raw.openai_compatible_translate_model ??
+      DEFAULT_OPENAI_COMPATIBLE_CONFIG.translateModel,
 
     summarizeModel:
-      (provider === 'openai-compatible'
-        ? (process.env.OPENAI_COMPATIBLE_SUMMARIZE_MODEL ?? raw.openai_compatible_summarize_model)
-        : (process.env.OLLAMA_SUMMARIZE_MODEL ?? raw.ollama_summarize_model))
-      ?? DEFAULT_OLLAMA_CONFIG.summarizeModel,
+      process.env.OPENAI_COMPATIBLE_SUMMARIZE_MODEL ??
+      raw.openai_compatible_summarize_model ??
+      DEFAULT_OPENAI_COMPATIBLE_CONFIG.summarizeModel,
 
     conversationModel:
-      (provider === 'openai-compatible'
-        ? (process.env.OPENAI_COMPATIBLE_CONVERSATION_MODEL ?? raw.openai_compatible_conversation_model)
-        : (process.env.OLLAMA_CONVERSATION_MODEL ?? raw.ollama_conversation_model))
-      ?? DEFAULT_OLLAMA_CONFIG.conversationModel,
+      process.env.OPENAI_COMPATIBLE_CONVERSATION_MODEL ??
+      raw.openai_compatible_conversation_model ??
+      DEFAULT_OPENAI_COMPATIBLE_CONFIG.conversationModel,
   };
 }

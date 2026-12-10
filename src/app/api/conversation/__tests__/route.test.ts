@@ -1,6 +1,6 @@
 // Vitest globals are available - no explicit imports needed
 import { POST } from '../route';
-import { DEFAULT_OLLAMA_CONFIG } from '@/lib/constants';
+import { DEFAULT_OPENAI_COMPATIBLE_CONFIG } from '@/lib/constants';
 
 // Mock LLMClient to avoid real API calls
 const mockConverse = vi.fn();
@@ -10,9 +10,8 @@ vi.mock('@/lib/llm-client', () => ({
     this.assertModelAvailable = vi.fn().mockResolvedValue(undefined);
   }),
   buildLLMConfig: vi.fn(() => ({
-    provider: 'ollama',
-    ollamaBaseUrl: 'http://localhost:11434',
-    ollamaConversationModel: DEFAULT_OLLAMA_CONFIG.conversationModel,
+    baseUrl: 'http://localhost:8080',
+    conversationModel: DEFAULT_OPENAI_COMPATIBLE_CONFIG.conversationModel,
   })),
   // stub so the route's instanceof check works; tests throw plain Errors
   ModelNotFoundError: class ModelNotFoundError extends Error {
@@ -35,9 +34,9 @@ describe('Conversation API Route', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // Reset environment variables
-    delete process.env.OLLAMA_BASE_URL;
-    delete process.env.OLLAMA_API_TOKEN;
-    delete process.env.OLLAMA_CONVERSATION_MODEL;
+    delete process.env.OPENAI_COMPATIBLE_BASE_URL;
+    delete process.env.OPENAI_COMPATIBLE_API_TOKEN;
+    delete process.env.OPENAI_COMPATIBLE_CONVERSATION_MODEL;
   });
 
   afterEach(() => {
@@ -291,8 +290,8 @@ describe('Conversation API Route', () => {
         expect(LLMClient).toHaveBeenCalled();
       });
 
-      it('should use OLLAMA_API_TOKEN env var when set', async () => {
-        process.env.OLLAMA_API_TOKEN = 'test-api-token-123';
+      it('should use OPENAI_COMPATIBLE_API_TOKEN env var when set', async () => {
+        process.env.OPENAI_COMPATIBLE_API_TOKEN = 'test-api-token-123';
 
         const request = createMockRequest({
           messages: [{ role: 'user', content: 'Hello' }],
@@ -312,16 +311,16 @@ describe('Conversation API Route', () => {
         expect(buildLLMConfig).toHaveBeenCalled();
 
         // Clean up
-        delete process.env.OLLAMA_API_TOKEN;
+        delete process.env.OPENAI_COMPATIBLE_API_TOKEN;
       });
 
       it('should use config file token when env var is not set', async () => {
         // Mock fs to return a config with API token
         const { readFileSync, existsSync } = await import('fs');
         (readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(`
-ollama_base_url: "http://test-server:11434"
-ollama_api_token: "config-file-token-456"
-ollama_conversation_model: "test-model"
+openai_compatible_base_url: "http://test-server:8080"
+openai_compatible_api_token: "config-file-token-456"
+openai_compatible_conversation_model: "test-model"
 `);
         (existsSync as ReturnType<typeof vi.fn>).mockReturnValue(true);
 
@@ -344,8 +343,8 @@ ollama_conversation_model: "test-model"
       });
 
       it('should prioritize env var token over config file token', async () => {
-        process.env.OLLAMA_API_TOKEN = 'env-token-priority';
-        process.env.OLLAMA_BASE_URL = 'http://env-server:11434';
+        process.env.OPENAI_COMPATIBLE_API_TOKEN = 'env-token-priority';
+        process.env.OPENAI_COMPATIBLE_BASE_URL = 'http://env-server:8080';
 
         const request = createMockRequest({
           messages: [{ role: 'user', content: 'Hello' }],
@@ -364,8 +363,8 @@ ollama_conversation_model: "test-model"
         expect(buildLLMConfig).toHaveBeenCalled();
 
         // Clean up
-        delete process.env.OLLAMA_API_TOKEN;
-        delete process.env.OLLAMA_BASE_URL;
+        delete process.env.OPENAI_COMPATIBLE_API_TOKEN;
+        delete process.env.OPENAI_COMPATIBLE_BASE_URL;
       });
     });
   });
