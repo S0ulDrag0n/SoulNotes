@@ -18,6 +18,7 @@ import {
   resolveLiveWsUrl,
   setSttLiveChannelFactory,
 } from '@/lib/stt/live';
+import { createHttpLiveChannel, LIVE_RELAY_PATH } from '@/lib/stt/live-http';
 
 // Import stores
 import { useAppState } from '@/stores/appStore';
@@ -207,15 +208,25 @@ export default function Home() {
             ...(data.ttsVoice ? { voice: data.ttsVoice } : {}),
           });
         }
-        // Live streaming partials (web posture). Web's duplex bridge to
-        // `/live` is a WebSocket relay that exists only when configured —
-        // desktop's bridge is compiled into the app itself, so it installs its
-        // own in bootstrapDesktopAudio and must not be overridden from here.
-        if (!isDesktop && data.sttLiveEnabled !== false && data.sttLiveWsUrl) {
-          const wsUrl = resolveLiveWsUrl(String(data.sttLiveWsUrl), window.location);
-          setSttLiveChannelFactory((params, onEvent) =>
-            Promise.resolve(createWsLiveChannel(wsUrl, params, onEvent)),
-          );
+        // Live streaming partials (web posture). Web's duplex bridge to `/live`
+        // ships INSIDE this server (`/api/stt/live`), so web capture streams by
+        // default with the batch path as its ladder; `stt_live_ws_url` overrides
+        // that with an external WebSocket bridge. Desktop's bridge is compiled
+        // into the app and installed by bootstrapDesktopAudio, so nothing here
+        // may touch the factory on desktop.
+        if (!isDesktop && data.sttLiveEnabled !== false) {
+          if (data.sttLiveWsUrl) {
+            const wsUrl = resolveLiveWsUrl(String(data.sttLiveWsUrl), window.location);
+            setSttLiveChannelFactory((params, onEvent) =>
+              Promise.resolve(createWsLiveChannel(wsUrl, params, onEvent)),
+            );
+          } else {
+            const relayPath =
+              typeof data.sttLiveRelayPath === 'string' ? data.sttLiveRelayPath : LIVE_RELAY_PATH;
+            setSttLiveChannelFactory((params, onEvent) =>
+              createHttpLiveChannel(params, onEvent, relayPath),
+            );
+          }
         }
         // Set initial language from config if available
         if (data.sttTranscribeLanguage) {

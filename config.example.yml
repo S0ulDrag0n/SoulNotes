@@ -27,14 +27,18 @@ stt_api_token: null
 
 # Live capture — streaming partial deltas vs finals-only
 # The audio.cpp server emits deltas on POST /v1/audio/transcriptions/live while
-# the request body is still uploading. Desktop reaches it through the app's OWN
-# Rust relay (src-tauri/src/stt_live.rs — compiled into the executable, nothing
-# to deploy), so setting this false only restores the finals-only posture.
-# Web needs a duplex `/live` WebSocket bridge, which is NOT part of this repo's
-# deployable: keep stt_live_ws_url null for finals-only web capture, or point it
-# at a bridge (absolute ws(s):// URL, or a same-origin path your app server
-# exposes). Whatever the setting, a live fault re-submits that utterance to
-# batch transcription, so final text is never lost.
+# the request body is still uploading. Both platforms have a duplex bridge that
+# ships INSIDE this app, so live partials need nothing extra to run:
+#   desktop  the app's own Rust relay (src-tauri/src/stt_live.rs)
+#   web      the Next server's own relay (src/lib/stt/live-relay.ts, served on
+#            /api/stt/live + /api/stt/live/stream — same process, same port)
+# stt_live_enabled: false restores the finals-only posture everywhere (one batch
+# request per utterance). Whatever the setting, a live fault re-submits that
+# utterance to batch transcription, so final text is never lost, and a server
+# without /live is detected on the first utterance and left alone.
+# stt_live_ws_url overrides the built-in web relay with an EXTERNAL `/live`
+# WebSocket bridge (absolute ws(s):// URL or same-origin path) — only needed if
+# the web app is served from somewhere other than this Next server.
 # Env mirrors: STT_LIVE_ENABLED, STT_LIVE_WS_URL.
 stt_live_enabled: true
 stt_live_ws_url: null

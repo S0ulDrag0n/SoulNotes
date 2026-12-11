@@ -594,13 +594,15 @@ Spike the `audio.cpp-server-frontends` websocket bridge driving `/live` incremen
 > long-lived Next relay, which the static-export posture rejects — §Rejected). Design
 > only; not built (no approval). If upstream ever ships a live-WS listener, revisit.
 
-**Phase 5 — Live capture with partial deltas (BUILT 2026-12-11, desktop; owner directive
-"I need performant live transcriptions to work" + "no separate app/container").**
+**Phase 5 — Live capture with partial deltas (BUILT 2026-12-11, desktop **and** web; owner
+directive "I need performant live transcriptions to work" + "no separate app/container").**
 
 Phase 4 closed the *image-swap* route. It did not close the transport itself: the reason
 browsers cannot drive `/live` is that fetch request-streaming is half-duplex — **a native
 client can**, and the app already has one: its own Rust side. So the relay is not a
-sidecar process or a container, it is compiled into `SoulNotes.exe`.
+sidecar process or a container, it is compiled into `SoulNotes.exe`. The web half uses the
+same trick one level up: the web deployment already runs a long-lived Node process
+(`next start`, `output: 'standalone'`), so its duplex leg is a route inside that server.
 
 Shipped shape (no new process, port, image, or CORS change):
 
@@ -626,8 +628,11 @@ Invariants worth keeping:
 - The hook's `commit`-then-`clear` speech-end pair must not abort a committing request
   (that trailing `clear` is bookkeeping); only a lone `clear` is the VAD reset.
 
-Config: `stt_live_enabled` (default **true**, desktop obeys it; `STT_LIVE_ENABLED`) and
-`stt_live_ws_url` (`STT_LIVE_WS_URL`, see below). Rust `AppConfig.stt_live_enabled`, and
+Config: `stt_live_enabled` (default **true**; both platforms obey it;
+`STT_LIVE_ENABLED`) and `stt_live_ws_url` (`STT_LIVE_WS_URL`) — the latter is only an
+**override** now: when set, the web client uses an external WS bridge instead of this
+server's `/api/stt/live`. `/api/config` publishes `sttLiveRelayPath` so the client never
+hard-codes the route. Rust `AppConfig.stt_live_enabled`, and
 the desktop Settings modal exposes **Live partial transcription** in the Audio Server
 section (the bridge is installed at app start, so toggling it needs an app restart).
 
@@ -635,13 +640,30 @@ Measured (local CPU spike with the same protocol, `nemotron_asr` q8_0, WS client
 `/live`): first delta **700ms** into a 7.6s utterance, deltas streaming *during* the push,
 final **+118ms** after commit, second utterance identical (per-utterance lifecycle).
 
-**Web: still finals-only, and the honest reason.** Phase 4's note claimed a web relay would
-be rejected by "the static-export posture" — that was wrong: `next.config.ts` is
+**Web: bridge built the same day, inside the same process.** Phase 4's note claimed a web
+relay would be rejected by "the static-export posture" — that was wrong: `next.config.ts` is
 `output: 'standalone'` and the Dockerfile runs `npm run start`, so the web deployment *is*
-a long-lived Node process. A `/live` WebSocket bridge could therefore be attached to that
-same process (WS upgrades bypass CORS; `createWsLiveChannel` + `stt_live_ws_url` are already
-in place and tested). It is **not built**: it needs a custom `npm start` entry inside the
-image, which is the owner's call. Until then `stt_live_ws_url` stays null.
+a long-lived Node process. The relay therefore lives in that process as route handlers —
+still no new port, image or CORS exception (and no `ws` dependency, since a browser cannot
+open a WebSocket against a framework route but it can hold an SSE response):
+
+| Piece | File | Role |
+|---|---|---|
+| Server relay | [`src/lib/stt/live-relay.ts`](../src/lib/stt/live-relay.ts) | per-session registry (globalThis, 8-session cap, idle sweep) + the duplex leg: `node:http` chunked `POST /live` per utterance, SSE parsed and broadcast to the tab; upstream counted in `trackInflightStt` so health stays shallow |
+| Routes | [`app/api/stt/live/route.ts`](../src/app/api/stt/live/route.ts) + [`live/stream/route.ts`](../src/app/api/stt/live/stream/route.ts) | `POST` actions `session`/`audio` (`audio_b64`)/`commit`/`clear`/`close` + the `text/event-stream` downlink (`event: transcript` verbatim payloads, `event: relay` faults with `retryable`) |
+| Browser client | [`src/lib/stt/live-http.ts`](../src/lib/stt/live-http.ts) | drives those routes as a `SttLiveChannel`: one serialized task queue (consecutive frames coalesced, `clear` drops undispatched audio) — order is what makes separate POSTs safe as one request body |
+
+`/api/config` now publishes `sttLiveRelayPath`, and `page.tsx` installs the HTTP bridge by
+default on web; `stt_live_ws_url` (with `createWsLiveChannel`) remains as the override for
+deployments that serve the web app from somewhere other than this Next server. If the relay
+routes are absent (older server build ⇒ 404) or at capacity (503), the factory resolves
+`null` and web stays finals-only — no fault noise.
+
+Measured against the **real** server (`10.61.46.95:10109`, `nemotron-asr-stream`) through the
+relay: 15s of TTS-generated speech pushed at 100ms/frame → first delta **718ms** into the
+push, **35** deltas streaming during it, final **25ms** after commit, 48/48 words. A short
+(3s) utterance decodes in one burst just before the final — the model windows, not the
+bridge: the same utterance through the desktop relay behaves identically.
 
 ### Live capture QA (manual — the mic path cannot run headless)
 
@@ -666,6 +688,12 @@ image, which is the owner's call. Until then `stt_live_ws_url` stays null.
 8. `zh-CN` and `en` both produce partials; a bare `zh` pin must not be used (500).
 9. Press **Stop** while still speaking: the partial words already shown stay in the panel
    (they are not dropped when the session tears down).
+10. **Web** (`npm run build && npm start`, then open the page in a browser): the same
+    capture flow now streams partials — `/api/stt/live` + `/api/stt/live/stream` appear in
+    devtools' Network tab (the stream row stays pending for the whole session, audio POSTs
+    are ~4ms each). Relay faults show as `[stt.live.web]` / `live relay` warns and finals
+    keep arriving. `stt_live_enabled: false` restores the previous finals-only web posture
+    with no route traffic at all.
 
 ### Do-not-touch list (all phases)
 LLM/Ollama layer ([`llm-client.ts`](../src/lib/llm-client.ts)), gamification/vocab/SRS, [`wasapi_loopback.rs`](../src-tauri/src/wasapi_loopback.rs) + Rust audio capture (cpal), Silero model files, `TranscriptPanel`/`OutputPanel` internals, [`dedupe.ts`](../src/lib/stt/dedupe.ts)/[`audio-batcher.ts`](../src/lib/stt/audio-batcher.ts)/[`retry.ts`](../src/lib/stt/retry.ts) logic, [`failover.ts`](../src/lib/stt/failover.ts) logic (comment only), [`health.ts`](../src/lib/stt/health.ts) mapping semantics (busy/auth detail mapping added via probe `detail`, not mapper changes), VAD service, `REALTIME_AUDIO` numeric values.

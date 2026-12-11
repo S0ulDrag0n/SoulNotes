@@ -23,17 +23,19 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
   pin `nemotron-asr-stream`) and speech (`/v1/audio/speech`, pin
   `breeze-tts2`, voice `alloy`, replies always audio/wav 24kHz mono). Live
-  capture streams **partial deltas** through the app's OWN Rust relay
+  capture streams **partial deltas** through a duplex bridge that ships **inside
+  this app** on both platforms: desktop uses its OWN Rust relay
   (`src-tauri/src/stt_live.rs`: one full-duplex
   `POST /v1/audio/transcriptions/live` per utterance, SSE republished over a
-  Tauri `Channel` — compiled into the executable, nothing to deploy, no new
-  port). The 2026-12-11 Phase-4 spike CLOSED the container route: the
+  Tauri `Channel` — compiled into the executable), web uses an in-server relay
+  (`src/lib/stt/live-relay.ts` behind `/api/stt/live` + `/api/stt/live/stream`,
+  driven by `src/lib/stt/live-http.ts`) riding the same Next process that serves
+  the page — nothing to deploy, no new port, no CORS. Neither route is a
+  container: the 2026-12-11 Phase-4 spike CLOSED the container route (the
   `audio.cpp-server-frontends` bridge materializes each text frame as one whole
   request and cannot stream a `/live` body — do NOT put the host behind that
-  listener again (details + raw evidence in `plans/audiocpp-stt-migration.md`).
-  Web capture stays finals-only until `stt_live_ws_url` names a `/live` WS
-  bridge; either way a live fault re-submits that utterance to batch, so finals
-  are never lost.
+  listener again; details + raw evidence in `plans/audiocpp-stt-migration.md`).
+  A live fault re-submits that utterance to batch, so finals are never lost.
   Language codes must be full locales (`zh-CN`; bare `zh` gets a 500;
   empty/`auto` = server auto-detect). The server holds ONE inference lock per
   model: health probes stay SHALLOW while a live session runs (a deep probe
@@ -69,8 +71,10 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `stt_transcribe_model`, `stt_transcribe_language`, `stt_api_token`,
   `tts_model`, `tts_voice`, `tts_base_url` (defaults to `stt_base_url`) —
   plus unchanged `stt_fallback_*` / `stt_degraded_ui_banner`, and the live-capture
-  pair `stt_live_enabled` (default true; desktop's in-app `/live` relay) /
-  `stt_live_ws_url` (web's `/live` WS bridge — null = web finals-only). Env mirrors
+  pair `stt_live_enabled` (default true; the in-app `/live` bridge on BOTH platforms) /
+  `stt_live_ws_url` (optional: points the WEB client at an EXTERNAL `/live` WS bridge
+  instead of this server's own `/api/stt/live` relay — only needed when the web app is
+  served from somewhere other than this Next server). Env mirrors
   are the upper-case names (`STT_BASE_URL`, …). The legacy
   DEPRECATED-SPEACHES-COMPAT `speaches_*` keys are still read (warn-once
   shim, sunset 2027-06), and **config still beats built-in defaults**: a
@@ -89,14 +93,21 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-11)
 
-- `npx vitest run`: 44 files, 646 tests green (includes the audio-purge grep
+- `npx vitest run`: 45 files, 668 tests green (includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, plus the
-  live-capture seam tests)
-- `npm run build`: clean (Next standalone + Tauri static copy)
+  live-capture seam tests and the web `/live` relay suite)
+- `npm run build`: clean (Next standalone + Tauri static copy); `/api/stt/live`
+  and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
 - `cargo test -p app --lib` (in `src-tauri/`): 31 passed
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`
+- `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3457`: **live partials
+  through the web relay, measured against the real server** — 35 deltas during a
+  15s push (first at 718ms), final 25ms after commit, 48/48 words. `--direct`
+  skips this repo and calls `/live` itself (it also proves `sample_rate=16000` is
+  honoured). No microphone needed: the script synthesizes speech with the
+  server's own TTS.
 - Live API smoke through `next dev` with `config.yml` pointed at Sarva:
   `POST /api/translate` ja→en via `deepseek-v4.1-flash:cloud` returns natural
   English in <1s
@@ -111,14 +122,19 @@ quirk).
 npm ci && npx vitest run && npm run build   # from D:\SoulNotes (uppercase!)
 cd src-tauri && cargo test -p app --lib     # Rust config/serde gate
 node scripts/tts-smoke.mjs                  # live audio.cpp server smoke
+node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3457   # live /live partials
 npx next dev -p 3457   # then curl the /api/* routes
 ```
 
 The microphone path (getUserMedia) cannot be exercised from a headless
-sandbox — audio needs a human at the wheel.
+sandbox — audio needs a human at the wheel. Live capture itself CAN be driven
+headless (`stt-live-smoke.mjs` synthesizes the speech), so "the mic is broken"
+and "the `/live` transport is broken" are separable questions.
 
 Migration record: `plans/audiocpp-stt-migration.md` (audio-backend cutover,
 Phases 0–3 landed 2026-12-11; Phase 4 websocket-streaming spike closed
 2026-12-11 — the bridge cannot stream `/live`; Phase 5 shipped the same day:
-partial deltas through the in-app Rust relay `src-tauri/src/stt_live.rs`, with
-batch finals as the automatic fallback).
+partial deltas through in-app duplex bridges on BOTH platforms — desktop's Rust
+relay `src-tauri/src/stt_live.rs`, web's in-server relay
+`src/lib/stt/live-relay.ts` behind `/api/stt/live` — with batch finals as the
+automatic fallback).

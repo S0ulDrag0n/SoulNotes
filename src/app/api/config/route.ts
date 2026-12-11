@@ -119,10 +119,12 @@ export async function GET() {
     sttFallback: stt.fallback,
     sttDegradedUiBanner: stt.degradedUiBanner,
     // Live streaming partials. Desktop's duplex bridge is compiled into the app
-    // (src-tauri/src/stt_live.rs); web needs `stt_live_ws_url` — a `/live`
-    // WebSocket bridge — and stays finals-only while it is null.
+    // (src-tauri/src/stt_live.rs); web's bridge ships IN THIS SERVER (`/api/stt/live`,
+    // src/lib/stt/live-relay.ts), so web capture streams partials with no extra
+    // deployable. `sttLiveWsUrl` overrides it with an external WS bridge.
     sttLiveEnabled: stt.liveEnabled,
     sttLiveWsUrl: stt.liveWsUrl,
+    sttLiveRelayPath: stt.liveEnabled ? API_ROUTES.sttLive : null,
 
     // Speech synthesis (audio.cpp /v1/audio/speech — always answers WAV).
     ttsModel: tts.model,

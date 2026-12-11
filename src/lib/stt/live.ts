@@ -11,10 +11,13 @@
 //            full-duplex reqwest call and republishes the SSE payloads over
 //            Tauri IPC — installed by `live-desktop.ts`. Compiled into the app
 //            binary: nothing to deploy, no port, no CORS, nothing to run.
-//   web      a WebSocket bridge (binary PCM frames in, `/live` SSE payloads
-//            out). WebSocket upgrades are not subject to CORS, so the audio.cpp
-//            host still needs no CORS changes. OFF until `stt_live_ws_url` is
-//            configured — see plans/audiocpp-stt-migration.md (Phase 4).
+//   web      `live-relay.ts` (this module's sibling) runs the duplex call inside
+//            the Next server that already serves the page, reached through
+//            `/api/stt/live` + `/api/stt/live/stream` and driven by
+//            `live-http.ts`. Also nothing to deploy: it is the same process.
+//            `createWsLiveChannel` below speaks the optional EXTERNAL bridge
+//            dialect for deployments that put the relay somewhere else
+//            (`stt_live_ws_url`).
 //
 // No bridge (or a bridge that faults) ⇒ the adapter stays on the shipped
 // finals-only batch path and re-submits the utterance there, so finals are

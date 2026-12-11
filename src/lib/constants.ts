@@ -125,6 +125,11 @@ export const API_ROUTES = {
   sttHealth: '/api/stt/health',
   /** Web relay to audio.cpp batch transcription (D2: web never calls the origin). */
   sttTranscribe: '/api/stt/transcribe',
+  /**
+   * Web duplex bridge to audio.cpp `/live` (Phase 5): JSON actions in, SSE
+   * deltas out — see src/lib/stt/live-relay.ts and live-http.ts.
+   */
+  sttLive: '/api/stt/live',
   /** Web relay to audio.cpp speech synthesis. */
   tts: '/api/tts',
   /** Web relay enumerating speech voices. */
