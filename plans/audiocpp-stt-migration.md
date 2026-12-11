@@ -660,10 +660,12 @@ routes are absent (older server build ⇒ 404) or at capacity (503), the factory
 `null` and web stays finals-only — no fault noise.
 
 Measured against the **real** server (`10.61.46.95:10109`, `nemotron-asr-stream`) through the
-relay: 15s of TTS-generated speech pushed at 100ms/frame → first delta **718ms** into the
-push, **35** deltas streaming during it, final **25ms** after commit, 48/48 words. A short
-(3s) utterance decodes in one burst just before the final — the model windows, not the
-bridge: the same utterance through the desktop relay behaves identically.
+relay: TTS-generated speech pushed at 100ms/frame → **zh-CN**: first delta **405ms** into a
+13s push, 34 deltas during it, final +30ms after commit, all 56 characters correct;
+**English**: first delta **715ms** into a 13s push, 36 deltas, final +20ms, 41/41 words. A
+short (3s) utterance decodes in one burst just before the final — the model windows, not the
+bridge: the same utterance through the desktop relay behaves identically. Per audio POST the
+server logs 3–5ms, so the relay adds no meaningful latency.
 
 ### Live capture QA (manual — the mic path cannot run headless)
 
@@ -707,3 +709,28 @@ LLM/Ollama layer ([`llm-client.ts`](../src/lib/llm-client.ts)), gamification/voc
 - `stt_browser_direct` optionality deleted (D2); CORS asks demoted to the OPTIONAL appendix.
 - Phases reordered: purge lands in Phase 1 (was "never"), desktop in Phase 2 (was 1b), TTS folded into Phase 1 web-side with Phase-0 smoke gate; docs sweep as Phase 3.
 - New sections: TTS design (§4), future-auth (§7), purge table (§8), git-revert rollback (§11), OPTIONAL ops appendix (§13, was "asked actions" incl. one blocking item — nothing blocks now).
+
+## Post-landing fixes (2026-12-11, after Phases 0–5)
+
+1. **Web `/live` bridge** — Phase 5's web half, in the same Next process
+   (`src/lib/stt/live-relay.ts` + `/api/stt/live{,/stream}` + `src/lib/stt/live-http.ts`).
+   Measured live against the real server: zh-CN first delta **405ms**, 34 deltas,
+   final +30ms, 56/56 characters; English 715ms / 36 deltas / 41 words.
+   `scripts/stt-live-smoke.mjs` re-proves it headless (server TTS as the voice);
+   `--direct` isolates the transport, and its `sample_rate=16000` declaration is
+   confirmed by a clean transcript of 16kHz audio.
+2. **`load-config.ts` ate inline comments** — the line parser had no comment
+   handling, so copying a documented line from `config.example.yml`
+   (`tts_voice: "alloy"   # …`) stored the comment text AS the pin. That is how a
+   correct-looking config produces a mystery 400/500. Fixed with
+   `parseYamlScalar` (quotes + ` #` comments, `key: # note` = unset), applied to
+   both the `config.yml` and `config.local.yml` loops, and pinned by
+   `src/lib/__tests__/config-example-parse.test.ts`, which now parses the shipped
+   template through the real rules.
+3. **Machine config files were still pinned to the retired host** —
+   `config.yml` *and* `config.local.yml` carried the legacy
+   `speaches_base_url: http://10.61.46.95:10300` + `Systran/faster-whisper-large-v3`
+   + bare `zh` (which the server answers with a 500). Both now use the neutral
+   key set at `:10109` / `nemotron-asr-stream` / `zh-CN`, with the live + TTS keys
+   written out. The warn-once shim no longer fires on this machine. (Backups:
+   `%TEMP%\opencode\config-backups-20261211`.)

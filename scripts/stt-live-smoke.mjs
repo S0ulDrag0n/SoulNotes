@@ -34,11 +34,16 @@ const AUDIO = (flag('server') ?? process.env.STT_BASE_URL ?? 'http://10.61.46.95
 const MODEL = flag('model') || process.env.STT_TRANSCRIBE_MODEL || 'nemotron-asr-stream';
 const LANGUAGE = flag('language') || process.env.STT_TRANSCRIBE_LANGUAGE || 'en';
 const DIRECT = args.includes('--direct');
-const TEXT =
-  flag('text') ||
+// The sample sentence follows --language: feeding English audio to a zh-CN pin
+// makes the model hallucinate, which looks like a broken transport but isn't.
+const ZH_TEXT =
+  '大家早上好。感谢大家临时参加会议。我想先介绍一下本季度的营收情况，' +
+  '然后再说明部署流程做了哪些改动，请把问题留到最后再提问。';
+const EN_TEXT =
   'Good morning everyone. Thank you for joining on short notice today. I want to walk ' +
     'you through the quarterly numbers, and then I will explain what changed in the ' +
     'deployment pipeline. Please hold your questions until the end of the presentation.';
+const TEXT = flag('text') || (LANGUAGE.toLowerCase().startsWith('zh') ? ZH_TEXT : EN_TEXT);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TARGET_RATE = 16000; // what buildLiveQuery declares — keep them in lockstep
@@ -234,6 +239,18 @@ async function runDirect(audio) {
 
 // --- driver -----------------------------------------------------------------
 
+/**
+ * Count translatable "units": CJK characters (Chinese/Japanese/Korean are not
+ * space-separated) plus latin words. A naive whitespace split makes a perfect
+ * Chinese transcript look like 5/1.
+ */
+const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/g;
+function units(text) {
+  const cjk = (text.match(CJK) ?? []).length;
+  const latin = (text.replace(CJK, ' ').match(/[A-Za-z0-9]+/g) ?? []).length;
+  return cjk + latin;
+}
+
 async function main() {
   console.log(`server=${AUDIO} model=${MODEL} language=${LANGUAGE}${DIRECT ? ' mode=--direct' : ` app=${APP}`}`);
   const audio = await synthesize();
@@ -284,18 +301,18 @@ async function main() {
         }
       } else if (payload.type === 'transcript.text.done') {
         finalText = payload.text ?? '';
-        console.log(`  final ${(frame.at - pushedAt) / 1000 > 0.1 ? '+' : '+'}${((frame.at - pushedAt) / 1000).toFixed(2)}s after commit: ${finalText}`);
+        console.log(`  final +${((frame.at - pushedAt) / 1000).toFixed(2)}s after commit: ${finalText}`);
       }
     }
   }
   await transport.teardown();
   await Promise.race([transport.done, sleep(1000)]);
 
-  const words = (finalText ?? '').trim().split(/\s+/).filter(Boolean).length;
-  const expected = TEXT.split(/\s+/).filter(Boolean).length;
+  const words = units(finalText ?? '');
+  const expected = units(TEXT);
   const verdict = finalText && deltas > 1 && words > expected * 0.6;
   console.log('---');
-  console.log(`deltas=${deltas} firstDeltaMs=${firstDelta ?? 'never'} words=${words}/${expected}`);
+  console.log(`deltas=${deltas} firstDeltaMs=${firstDelta ?? 'never'} units=${words}/${expected}`);
   console.log(
     verdict
       ? 'PASS — /live streamed partials and delivered the final'

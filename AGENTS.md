@@ -61,9 +61,17 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `config.example.yml` is the committed template; the loader reads
   `config.yml` (first of: repo root, `config/`, `/app/data/config.yml`) and,
   since 2026-11-12, merges `config.local.yml` over it for machine-local
-  overrides (`config.local.yml` is gitignored; `config.yml` is NOT — never
-  commit tokens in it).
-- `config.yml` is machine-local and uncommitted — don't `git add` it.
+  overrides (BOTH are gitignored — `.gitignore` lists `config.yml` too).
+- `config.yml`/`config.local.yml` are machine-local and uncommitted — never
+  `git add` them (they hold tokens).
+- The loader (`src/lib/load-config.ts`) is a hand-rolled **line parser**, not a
+  YAML library: one `key: value` per line, quotes and trailing `# comments`
+  stripped by `parseYamlScalar` (added 2026-12-11 — before that, copying a
+  documented line like `tts_voice: "alloy"   # …` stored the comment AS the pin,
+  which only surfaced as a 400/500 later). `src/lib/__tests__/
+  config-example-parse.test.ts` keeps the template and the parser from drifting
+  apart again. A `null` in `config.local.yml` does NOT unset a value set in
+  `config.yml` (the merge loop skips nulls) — change the value, don't null it.
 - Env vars override config (`LLM_PROVIDER`, `OLLAMA_BASE_URL`, …) — see
   `buildLLMConfig()` in `src/lib/llm-client.ts`.
 - Audio keys are provider-neutral (2026-12 cutover): `stt_backend` (only
@@ -93,9 +101,10 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-11)
 
-- `npx vitest run`: 45 files, 668 tests green (includes the audio-purge grep
-  gate covering `src/`, the config examples, README.md and AGENTS.md, plus the
-  live-capture seam tests and the web `/live` relay suite)
+- `npx vitest run`: 46 files, 675 tests green (includes the audio-purge grep
+  gate covering `src/`, the config examples, README.md and AGENTS.md, the
+  live-capture seam tests, the web `/live` relay suite, and the
+  config-template⇄loader parse gate)
 - `npm run build`: clean (Next standalone + Tauri static copy); `/api/stt/live`
   and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
 - `cargo test -p app --lib` (in `src-tauri/`): 31 passed
@@ -103,11 +112,13 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3457`: **live partials
-  through the web relay, measured against the real server** — 35 deltas during a
-  15s push (first at 718ms), final 25ms after commit, 48/48 words. `--direct`
-  skips this repo and calls `/live` itself (it also proves `sample_rate=16000` is
-  honoured). No microphone needed: the script synthesizes speech with the
-  server's own TTS.
+  through the web relay, measured against the real server with this machine's
+  `config.yml`** — first delta inside 1s of a ~13s push (zh-CN 405ms, en 716ms),
+  34–36 deltas during the push, final ≤30ms after commit, full text (56/56
+  characters zh-CN, 41/41 words en). `--direct` skips this repo and calls `/live`
+  itself (it also proves `sample_rate=16000` is honoured). No microphone needed:
+  the script synthesizes speech with the server's own TTS, and its sample
+  sentence follows `--language`.
 - Live API smoke through `next dev` with `config.yml` pointed at Sarva:
   `POST /api/translate` ja→en via `deepseek-v4.1-flash:cloud` returns natural
   English in <1s

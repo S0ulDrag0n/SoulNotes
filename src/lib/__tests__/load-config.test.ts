@@ -121,6 +121,53 @@ some_future_key: "whatever"
     expect('some_future_key' in config).toBe(false)
   })
 
+  it('strips the inline documentation comments the committed example ships', () => {
+    // These lines are copied verbatim from config.example.yml: documenting a
+    // value on its own line is the house style, so the loader must not fold the
+    // comment into the pin (that used to produce a "mysteriously" 400-ing model).
+    files[configPathOf('config.yml')] = `
+stt_transcribe_language: "zh-CN"
+tts_voice: "alloy"                   # GET /v1/audio/voices enumerates the rest
+stt_fallback_model: "nemotron-asr-stream"  # fallback endpoint's model pin
+stt_degraded_ui_banner: true         # capture panel banner while degraded / on fallback
+stt_live_ws_url: null                # only needed if web is served elsewhere
+`
+    const config = loadConfig()
+    expect(config.stt_transcribe_language).toBe('zh-CN')
+    expect(config.tts_voice).toBe('alloy')
+    expect(config.stt_fallback_model).toBe('nemotron-asr-stream')
+    expect(config.stt_degraded_ui_banner).toBe('true')
+    expect(config.stt_live_ws_url).toBeUndefined()
+  })
+
+  it('keeps a # that is part of the value (quoted, or unquoted without a space)', () => {
+    files[configPathOf('config.yml')] = `
+stt_api_token: "tok#en"   # bearer token
+stt_base_url: http://host:10109/#anchor
+tts_voice: al#loy
+`
+    const config = loadConfig()
+    expect(config.stt_api_token).toBe('tok#en')
+    expect(config.stt_base_url).toBe('http://host:10109/#anchor')
+    expect(config.tts_voice).toBe('al#loy')
+  })
+
+  it('treats a value that is only a comment as unset', () => {
+    files[configPathOf('config.yml')] = `
+stt_api_token: # set this when the audio server grows bearer auth
+stt_base_url: "http://audio:10109"
+`
+    const config = loadConfig()
+    expect(config.stt_api_token).toBeUndefined()
+    expect(config.stt_base_url).toBe('http://audio:10109')
+  })
+
+  it('strips inline comments in the config.local.yml override layer too', () => {
+    files[configPathOf('config.yml')] = `tts_voice: "alloy"   # default voice`
+    files[configPathOf('config.local.yml')] = `tts_voice: 'shimmer'   # this machine's voice`
+    expect(loadConfig().tts_voice).toBe('shimmer')
+  })
+
   it('returns {} when no config file exists', () => {
     expect(loadConfig()).toEqual({})
   })

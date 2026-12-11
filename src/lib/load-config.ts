@@ -49,6 +49,30 @@ export type RawAppConfig = {
   stt_live_ws_url?: string;
 };
 
+/**
+ * Normalize one YAML scalar. The loader above is a line parser, not a YAML
+ * library, so this is where quotes AND trailing comments come off.
+ *
+ * Inline comments matter because `config.example.yml` documents values on the
+ * value's own line (`tts_voice: "alloy"   # GET /v1/audio/voices enumerates the
+ * rest`): a copy-paste of such a line used to store the comment text AS the pin
+ * (a poisoned model/voice that only shows up as a mysterious 400/500 later).
+ * Rules follow YAML: inside quotes everything is literal; an unquoted scalar
+ * ends at whitespace + `#` (so `http://host/#anchor` survives intact).
+ */
+export function parseYamlScalar(raw: string): string {
+  const value = raw.trim();
+  if (value.startsWith('#')) return ''; // `key: # note` — the value was never given
+  const quote = value[0];
+  if (quote === '"' || quote === "'") {
+    const closing = value.indexOf(quote, 1);
+    if (closing > 0) return value.slice(1, closing); // anything after the quote is a comment
+    return value.slice(1); // unterminated quote: take what is there
+  }
+  const comment = value.search(/\s#/);
+  return (comment === -1 ? value : value.slice(0, comment)).trim();
+}
+
 /** All known YAML config keys that map to RawAppConfig fields */
 const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
   'openai_compatible_base_url': 'openai_compatible_base_url',
@@ -100,13 +124,10 @@ export function loadConfig(): RawAppConfig {
           if (colonIndex === -1) continue;
 
           const key = trimmed.slice(0, colonIndex).trim();
-          let value = trimmed.slice(colonIndex + 1).trim();
-
-          // Remove quotes if present
-          if ((value.startsWith('"') && value.endsWith('"')) ||
-              (value.startsWith("'") && value.endsWith("'"))) {
-            value = value.slice(1, -1);
-          }
+          // Quotes and trailing inline comments come off together (see
+          // parseYamlScalar) — an empty value means "documented but unset".
+          let value = parseYamlScalar(trimmed.slice(colonIndex + 1));
+          if (!value) continue;
 
           // Handle null
           if (value === 'null' || value === '~') continue;
@@ -141,11 +162,8 @@ export function loadConfig(): RawAppConfig {
             const key = trimmed.slice(0, colonIndex).trim();
             if (key === 'translate_prompt' || key === 'summarize_prompt') continue;
             const mappedKey = KNOWN_CONFIG_KEYS[key];
-            let value = trimmed.slice(colonIndex + 1).trim();
-            if ((value.startsWith('"') && value.endsWith('"')) ||
-                (value.startsWith("'") && value.endsWith("'"))) {
-              value = value.slice(1, -1);
-            }
+            let value = parseYamlScalar(trimmed.slice(colonIndex + 1));
+            if (!value) continue;
             if (value === 'null' || value === '~') continue;
             if (mappedKey) {
               config[mappedKey] = value;
