@@ -1,0 +1,42 @@
+# Docker build context — keep it to what `npm run build` actually needs.
+#
+# Two reasons this file exists (2026-12-11):
+#  1. The builder stage does `COPY . .`, so without these rules the context (and the
+#     builder stage itself) carried the 22 GB Rust `target/` directory and the
+#     gitignored config.yml / config.local.yml — i.e. real API tokens — into the image.
+#  2. `COPY --from=builder /app/.next ./.next` copies the whole Next output, including
+#     .next/standalone, so anything the file tracer put there ships too (see the
+#     outputFileTracingExcludes note in next.config.ts).
+#
+# Config is a RUNTIME mount in the runner (/app/data/config.yml or /app/config.yml);
+# only the committed template belongs in the image.
+
+# Version control / tooling
+.git
+.gitignore
+.svn
+
+# Build output (rebuilt inside the builder stage)
+.next
+out
+node_modules
+coverage
+tsconfig.tsbuildinfo
+
+# Desktop shell — the web image never builds Rust
+src-tauri
+target
+Cargo.toml
+Cargo.lock
+
+# Machine-local config and secrets — NEVER baked into an image
+config.yml
+config.local.yml
+.env
+.env.*
+
+# Docs / scratch (README is kept: it is cheap and useful in the image)
+plans
+*.log
+*.tsbuildinfo
+test-tauri-backend.js

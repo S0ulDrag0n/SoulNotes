@@ -98,6 +98,17 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   which THROW `AuthError`; every `catch` must translate `error instanceof
   AuthError` into `error.statusCode` (see `src/app/api/board/route.ts` for
   the canonical shape).
+- **`npm run build` ends with `scripts/prune-standalone.js`, and that is load-bearing.**
+  The runtime config read is `join(process.cwd(), CONFIG_PATHS.primary)` — unresolvable
+  to Next's file tracer (imported constant, not a literal), so with `output:
+  'standalone'` it copies the ENTIRE project into `.next/standalone`: measured 22.6 GB
+  (duplicate Rust `target/`) plus byte-identical `config.yml`/`config.local.yml`, i.e.
+  tokens in a deployable artifact. The guard allow-lists
+  `server.js`/`package.json`/`node_modules`/`.next`/`public` and reports what it removed
+  (22,589 MB → 92.5 MB). `outputFileTracingExcludes` does NOT help on Windows (Next
+  matches un-normalised backslash paths — measured, not guessed). `.dockerignore` covers
+  the same leak on the context side. Images built before 2026-12-11 may contain the
+  operator's real tokens — rebuild, don't reuse.
 
 ## Verified working (2026-12-11)
 
@@ -105,8 +116,16 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, and the
   config-template⇄loader parse gate)
-- `npm run build`: clean (Next standalone + Tauri static copy); `/api/stt/live`
-  and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
+- `npm run build`: clean (Next standalone + Tauri static copy + standalone prune);
+  `/api/stt/live` and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
+- `node .next/standalone/server.js` with **no config file and no env overrides**:
+  `/api/config` resolved the built-in defaults correctly (`audio-cpp`,
+  `http://10.61.46.95:10109`, `nemotron-asr-stream`, `zh-CN`, live on, `breeze-tts2`,
+  `alloy`) and `/api/stt/health` came back `ok` — the "works out of the box" gate,
+  web half (desktop half is asserted in `src-tauri/src/lib.rs`)
+- `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
+  standalone server, no config): live partials work **outside `next dev` too** — first
+  delta 390ms, 34 deltas, 56/56 characters
 - `cargo test -p app --lib` (in `src-tauri/`): 31 passed
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in

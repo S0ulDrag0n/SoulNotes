@@ -667,6 +667,20 @@ short (3s) utterance decodes in one burst just before the final — the model wi
 bridge: the same utterance through the desktop relay behaves identically. Per audio POST the
 server logs 3–5ms, so the relay adds no meaningful latency.
 
+### Gate audit (2026-12-11) — what has actually been executed
+
+| Gate (per the phase above) | Status | Evidence |
+|---|---|---|
+| P0 STT + TTS contract snapshots | done | `plans/audiocpp-verify-2026-12.md`, `scripts/tts-smoke.mjs` green |
+| P1 `src/` grep gate, `NEXT_PUBLIC_SPEACHES` empty | re-run green | `git grep -in speaches -- ':!plans'` → 12 files, every hit a `DEPRECATED-SPEACHES-COMPAT` line, a test that names the word, or the gate itself; `NEXT_PUBLIC_SPEACHES` outside tests/plans/README-note: none |
+| P1/P2 vitest + build + cargo | green | 46 files / 675 tests; `npm run build` exit 0; `cargo test -p app --lib` 31 |
+| P2 `git grep -in speaches src-tauri/src` allow-listed only | green | 6 hits, all `#[serde(alias)]` / shim tests with the marker comment |
+| P3 docs sweep (`README`, `TASKS.md`, `plans/production-deployment.md`) | green after item 4 above | AGENTS.md's stale "config.yml is NOT gitignored" claim also corrected (`.gitignore:52` ignores it) |
+| P3 full-repo grep gate definition | green | see P1 row; `plans/` historical bodies exempt by rule |
+| P3 fresh boot, no config → defaults (web **and** desktop) | green | web: pruned standalone booted with no config → `:10109` / `nemotron-asr-stream` / `zh-CN` / live on / `breeze-tts2` / `alloy`; desktop: Rust default assertion `src-tauri/src/lib.rs:1622` |
+| P5 web relay on the **production** server | green | `stt-live-smoke.mjs --app` against `node .next/standalone/server.js`: 390ms first delta, 34 deltas, 56/56 chars |
+| §10 manual QA matrix + Live capture QA rows 1–10 | **open — needs a human** | microphone, desktop build, contention and auth-drill rows cannot run headless |
+
 ### Live capture QA (manual — the mic path cannot run headless)
 
 1. Desktop, `config.yml` → `stt_base_url` at the audio.cpp host, no `stt_live_enabled` key
@@ -734,3 +748,43 @@ LLM/Ollama layer ([`llm-client.ts`](../src/lib/llm-client.ts)), gamification/voc
    key set at `:10109` / `nemotron-asr-stream` / `zh-CN`, with the live + TTS keys
    written out. The warn-once shim no longer fires on this machine. (Backups:
    `%TEMP%\opencode\config-backups-20261211`.)
+4. **`plans/production-deployment.md` still described the retired backend** — the
+   Phase-3 gate required a superseded header there and it never landed, so the doc
+   told operators to deploy `SPEACHES_BASE_URL=…:10300` and the dead
+   `NEXT_PUBLIC_SPEACHES_*` client vars (exactly the poisoned-config class of bug in
+   item 2). Rewritten to the current shape: audio.cpp `:10109`, neutral `STT_*` /
+   `TTS_*` keys, no client-side audio vars, a `/api/config` + `/api/stt/health` +
+   live-partial verification procedure, "only finals" troubleshooting, and the
+   correct CORS answer (none — web rides this app's `/api/*`, desktop uses Tauri
+   plugin-http, so the audio host keeps CORS disabled).
+5. **The standalone build artifact contained machine secrets** (off-plan, found
+   running Phase 3's "fresh boot, no config" gate). `output: 'standalone'` + the
+   runtime config read at `join(process.cwd(), CONFIG_PATHS.primary)`
+   ([`load-config.ts:107`](../src/lib/load-config.ts),
+   [`api/config/route.ts:28`](../src/app/api/config/route.ts)) is unresolvable to the
+   file tracer — the joined segment is an imported constant, not a literal — so it
+   emitted **the whole project root** per route: every `.nft.json` listed 14,983
+   files, `.next/standalone` reached **22.6 GB** (a duplicate of the Rust `target/`)
+   including byte-identical copies of gitignored `config.yml` / `config.local.yml`.
+   `COPY --from=builder /app/.next` in the Dockerfile ships all of it, and there was
+   no `.dockerignore` either, so `COPY . .` sent the same 22 GB + tokens as build
+   context. `outputFileTracingExcludes` is NOT a fix here: Next resolves the pattern
+   against the app dir and hands picomatch a backslash-separated path without
+   normalising the pattern (`collect-build-traces.js:510-521`), so nothing matches on
+   Windows — verified by measurement, not inference. Landed instead:
+   [`scripts/prune-standalone.js`](../scripts/prune-standalone.js) (wired into
+   `npm run build`, allow-lists `server.js`/`package.json`/`node_modules`/`.next`/
+   `public`, deletes and reports everything else, warns loudly when a config file was
+   copied) and a `.dockerignore`. Measured: standalone **22,589 MB → 92.5 MB**, zero
+   `config*.yml`/`.env*` inside, build exit 0.
+   **Operational note: any image built before this guard may contain the operator's
+   real tokens — rebuild rather than reuse.**
+6. **Phase 3's remaining gate closed, and with it the last headless Phase-5 proof** —
+   the pruned standalone bundle (which therefore has *no* `config.yml`) was booted as
+   `node .next/standalone/server.js` with no env overrides: `/api/config` resolved
+   `audio-cpp` / `http://10.61.46.95:10109` / `nemotron-asr-stream` / `zh-CN` /
+   `sttLiveEnabled=true` / `breeze-tts2` / `alloy` from built-in defaults alone (the
+   desktop half is pinned by `src-tauri/src/lib.rs:1622`), and
+   `scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` streamed partials **on the
+   production server for the first time** — first delta **390ms**, 34 deltas, 56/56
+   characters, final +20ms. Previously the web relay had only ever run under `next dev`.
