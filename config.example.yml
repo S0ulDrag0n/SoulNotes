@@ -25,6 +25,20 @@ stt_transcribe_language: "zh-CN"
 # never sent to the browser). Leave null while the server needs no auth.
 stt_api_token: null
 
+# Live capture — streaming partial deltas vs finals-only
+# The audio.cpp server emits deltas on POST /v1/audio/transcriptions/live while
+# the request body is still uploading. Desktop reaches it through the app's OWN
+# Rust relay (src-tauri/src/stt_live.rs — compiled into the executable, nothing
+# to deploy), so setting this false only restores the finals-only posture.
+# Web needs a duplex `/live` WebSocket bridge, which is NOT part of this repo's
+# deployable: keep stt_live_ws_url null for finals-only web capture, or point it
+# at a bridge (absolute ws(s):// URL, or a same-origin path your app server
+# exposes). Whatever the setting, a live fault re-submits that utterance to
+# batch transcription, so final text is never lost.
+# Env mirrors: STT_LIVE_ENABLED, STT_LIVE_WS_URL.
+stt_live_enabled: true
+stt_live_ws_url: null
+
 # TTS (Speech) — same audio.cpp server (override base only for split deploys)
 # "breeze-tts2" is the verified pin; "vibevoice-tts" is broken — do not pin.
 # The server ignores response_format and always answers audio/wav.

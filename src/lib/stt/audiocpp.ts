@@ -10,7 +10,17 @@
 //
 // Sample-rate contract: everything in the capture pipeline is 24kHz PCM16;
 // the adapter downsamples 24→16 ONCE, at WAV-build time (`downsample24to16`),
-// and the WAV header truthfully stamps 16000.
+// and the WAV header truthfully stamps 16000. The live path resamples the same
+// audio as it streams (`StreamResampler24to16`) and declares 16000 upstream.
+//
+// LIVE STREAMING (partial deltas): when the platform offers a duplex bridge to
+// `POST /v1/audio/transcriptions/live` (see `./live.ts` — the app's own Rust
+// relay on desktop, an optional WebSocket bridge on web), the adapter streams
+// each utterance there and forwards `transcript.text.delta` as cumulative
+// partials. Finals are never lost to a bridge problem: the utterance audio
+// stays held until the live final lands, and any fault re-submits it to the
+// batch endpoint above. No bridge, or a server that cannot do `/live`, means
+// exactly the shipped finals-only behaviour.
 //
 // Phase-0 verified contract (2026-12, plans/audiocpp-verify-2026-12.md):
 //   POST /v1/audio/transcriptions  multipart (file/model/language)
@@ -51,6 +61,16 @@ import {
   normalizeAsrLanguage,
   type OriginFetch,
 } from './transport';
+import {
+  getSttLiveChannelFactory,
+  int16LEBytes,
+  LIVE_FAULT_LIMIT,
+  LiveUtteranceText,
+  mapLivePayload,
+  StreamResampler24to16,
+  type SttLiveChannel,
+  type SttLiveEvent,
+} from './live';
 
 /**
  * Origin fetch for the shim's OPEN gate and health probes. Web: global fetch.
@@ -107,6 +127,18 @@ class UtteranceBuffer {
     return out;
   }
 
+  /** Concatenate everything buffered so far WITHOUT resetting. */
+  snapshot(): Int16Array | null {
+    if (this.totalSamples === 0) return null;
+    const out = new Int16Array(this.totalSamples);
+    let offset = 0;
+    for (const chunk of this.chunks) {
+      out.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return out;
+  }
+
   clear(): void {
     this.chunks = [];
     this.totalSamples = 0;
@@ -129,10 +161,28 @@ class AudioCppSocket implements SttSocketLike {
   private utteranceSeq = 0;
   private inflight: AbortController | null = null;
 
+  // --- live streaming state (additive; see ./live.ts) -----------------------
+  /** Resolved duplex bridge (null while opening, or once finals-only). */
+  private live: SttLiveChannel | null = null;
+  /** Live given up for the rest of this session (shape problem / fault streak). */
+  private liveOff = false;
+  private liveFaults = 0;
+  /** 16kHz samples pushed to the bridge for the utterance in flight. */
+  private liveSamples = 0;
+  /** Committed to the bridge, waiting for its `transcript.text.done`. */
+  private liveAwaitingFinal = false;
+  /** 24kHz utterance audio, held until the live final lands (fault ladder). */
+  private fallbackFuel: Int16Array | null = null;
+  private readonly liveSpeech = new LiveUtteranceText();
+  private readonly resampler = new StreamResampler24to16();
+
   constructor(private readonly params: SttServerParams) {
     // OPEN is gated on a cheap GET /health (ms) so the hook's open-promise
     // rejects fast when the server is down (reconnect loop owns recovery).
     void this.openWhenHealthy();
+    // The live bridge warms up in parallel (no inference lock is taken until
+    // the first audio chunk of an utterance reaches `/live`).
+    void this.openLive();
   }
 
   private async openWhenHealthy(): Promise<void> {
@@ -188,33 +238,219 @@ class AudioCppSocket implements SttSocketLike {
       return;
     }
     switch (frame.type) {
-      case 'input_audio_buffer.append':
+      case 'input_audio_buffer.append': {
         if (typeof frame.audio === 'string' && frame.audio) {
-          this.buffer.append(base64ToInt16(frame.audio));
+          const pcm24 = base64ToInt16(frame.audio);
+          this.buffer.append(pcm24);
+          // Live mode mirrors the same audio to `/live` (resampled on the way);
+          // the buffer stays the utterance's fuel for the batch fault ladder.
+          if (this.liveUsable) this.pushLive(pcm24);
         }
         // Max-buffer safety valve: never let a never-committed utterance grow
         // past 60s (bounds request size; matches the SILENCE_RESET posture).
-        if (this.buffer.durationSec >= MAX_BUFFER_SECONDS) void this.transcribeNow();
+        if (this.buffer.durationSec >= MAX_BUFFER_SECONDS) {
+          if (this.liveUsable && this.liveSamples > 0) this.commitLive();
+          else void this.transcribeNow();
+        }
         return;
+      }
       case 'input_audio_buffer.commit':
-        void this.transcribeNow();
+        if (this.liveUsable && this.liveSamples > 0) this.commitLive();
+        else void this.transcribeNow();
         return;
       case 'input_audio_buffer.clear':
-        this.buffer.clear(); // SILENCE_RESET anti-hallucination semantics
+        this.clearLive();
         return;
       default:
         return; // setup payloads / unknown frames are no-ops for batch
     }
   }
 
+  // -------------------------------------------------------------------------
+  // live streaming (partial deltas) — additive; batch finals are the ladder
+  // -------------------------------------------------------------------------
+
+  /** Is a live bridge usable for this session? */
+  private get liveUsable(): boolean {
+    return this.live !== null;
+  }
+
   /**
-   * One batch transcription: drain → resample once → WAV → POST → fabricate
-   * the `completed` wire event. Silence (empty text) produces NO event.
+   * Resolve the platform's duplex bridge. Absent bridge (web without a
+   * configured `/live` relay, or an app build without the Rust commands) is an
+   * ordinary outcome: this adapter simply stays finals-only.
+   */
+  private async openLive(): Promise<void> {
+    const factory = getSttLiveChannelFactory();
+    if (!factory || this.liveOff) return;
+    let channel: SttLiveChannel | null;
+    try {
+      channel = await factory(this.params, this.handleLiveEvent);
+    } catch (err) {
+      this.latchLiveOff(`live bridge failed to open: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!channel) return;
+    if (this.readyState >= 2 || this.liveOff) {
+      channel.close();
+      return;
+    }
+    this.live = channel;
+    // A bridge that becomes ready mid-utterance must not miss its head: replay
+    // everything buffered so far, in order, before any newer chunk.
+    const head = this.buffer.snapshot();
+    if (head) this.pushLive(head);
+    console.info('[stt.audiocpp] live streaming on — partial deltas enabled');
+  }
+
+  /** Resample pipeline 24kHz audio to 16kHz and push it to the bridge. */
+  private pushLive(pcm24: Int16Array): void {
+    const live = this.live;
+    if (!live) return;
+    const pcm16 = this.resampler.push(pcm24);
+    if (pcm16.length === 0) return;
+    this.liveSamples += pcm16.length;
+    try {
+      live.append(int16LEBytes(pcm16));
+    } catch (err) {
+      this.handleLiveEvent({
+        kind: 'fault',
+        retryable: true,
+        message: `live append threw: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
+
+  /**
+   * End the live utterance: terminating chunk upstream ⇒ the server finalizes
+   * and sends `transcript.text.done`. The audio stays held in `fallbackFuel`
+   * until that final lands, so a bridge fault mid-finalize loses no text.
+   */
+  private commitLive(): void {
+    this.fallbackFuel = this.buffer.drain();
+    this.liveSpeech.reset();
+    this.resampler.reset();
+    this.liveSamples = 0;
+    this.liveAwaitingFinal = true;
+    try {
+      this.live?.commit();
+    } catch (err) {
+      this.handleLiveEvent({
+        kind: 'fault',
+        retryable: true,
+        message: `live commit threw: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
+
+  /** VAD anti-hallucination reset: drop the utterance in flight, keep the session. */
+  private clearLive(): void {
+    // `sendCommitAndClear` sends commit THEN clear. That trailing clear is
+    // utterance bookkeeping — aborting the committing request would throw its
+    // final away. Only a clear with nothing committed is the real reset.
+    if (this.liveAwaitingFinal) return;
+
+    const hadPartials = !this.liveSpeech.isEmpty;
+    this.buffer.clear(); // SILENCE_RESET anti-hallucination semantics
+    this.resampler.reset();
+    this.liveSpeech.reset();
+    this.fallbackFuel = null;
+    this.liveSamples = 0;
+    try {
+      this.live?.clear();
+    } catch {
+      // bridge already gone
+    }
+    if (hadPartials) {
+      // Interim text from the discarded utterance must leave the panel too.
+      this.emit({ type: 'input_audio_buffer.cleared' });
+    }
+  }
+
+  /** Give up on live for the rest of this session; batch finals take over. */
+  private latchLiveOff(reason: string): void {
+    if (this.liveOff) return;
+    this.liveOff = true;
+    const live = this.live;
+    this.live = null;
+    this.liveSamples = 0;
+    this.liveAwaitingFinal = false;
+    this.liveSpeech.reset();
+    this.resampler.reset();
+    const fuel = this.fallbackFuel;
+    this.fallbackFuel = null;
+    if (fuel && fuel.length > 0) void this.transcribePcm(fuel);
+    console.warn(`[stt.audiocpp] ${reason} — finals-only for this session`);
+    try {
+      live?.close();
+    } catch {
+      // bridge already gone
+    }
+  }
+
+  /** Bridge callbacks → capture-pipeline wire events (or the batch ladder). */
+  private handleLiveEvent = (event: SttLiveEvent): void => {
+    if (this.readyState >= 2) return;
+
+    if (event.kind === 'data') {
+      const mapped = mapLivePayload(event.payload, this.liveSpeech);
+      if (mapped.kind === 'partial') {
+        // Cumulative text: the pipeline's partial contract REPLACES the line.
+        this.emit({
+          type: 'conversation.item.input_audio_transcription.delta',
+          delta: mapped.text,
+        });
+        return;
+      }
+      if (mapped.kind === 'final') {
+        this.liveAwaitingFinal = false;
+        this.fallbackFuel = null;
+        this.liveSpeech.reset();
+        this.liveFaults = 0; // a clean final pays back earlier flakiness
+        const text = mapped.text.trim();
+        if (!text) return; // silence → no completed event (batch posture)
+        this.emit({
+          type: 'conversation.item.input_audio_transcription.completed',
+          item_id: `acpp-${++this.utteranceSeq}`,
+          transcript: text,
+        });
+      }
+      return;
+    }
+
+    console.warn(`[stt.audiocpp] live fault (retryable=${event.retryable}): ${event.message}`);
+    this.liveFaults += 1;
+    this.liveAwaitingFinal = false;
+    this.liveSamples = 0;
+    this.liveSpeech.reset();
+    this.resampler.reset();
+    const fuel = this.fallbackFuel;
+    this.fallbackFuel = null;
+    // A bridge problem must never cost the user text: batch-transcribe what we
+    // had already pushed to `/live`.
+    if (fuel && fuel.length > 0) void this.transcribePcm(fuel);
+    // 400/404-class faults mean this server/build cannot do `/live` at all —
+    // retrying every utterance for an hour adds nothing, so stop asking.
+    if (!event.retryable || this.liveFaults >= LIVE_FAULT_LIMIT) {
+      this.latchLiveOff(`live streaming disabled (${event.message})`);
+    }
+  };
+
+  /**
+   * Batch-transcribe whatever the utterance buffer holds (finals-only posture,
+   * and the live path's fault ladder).
    */
   private async transcribeNow(): Promise<void> {
     const pcm24 = this.buffer.drain();
     if (!pcm24) return;
+    await this.transcribePcm(pcm24);
+  }
 
+  /**
+   * One batch transcription of specific 24kHz audio: resample once → WAV → POST
+   * → fabricate the `completed` wire event. Silence (empty text) NO event.
+   */
+  private async transcribePcm(pcm24: Int16Array): Promise<void> {
     const wav = new Blob(
       [buildPcmWavBytes(downsample24to16(pcm24), 16_000)],
       { type: 'audio/wav' },
@@ -305,6 +541,18 @@ class AudioCppSocket implements SttSocketLike {
     this.inflight?.abort();
     this.inflight = null;
     this.buffer.clear();
+    this.fallbackFuel = null;
+    this.liveSamples = 0;
+    this.liveAwaitingFinal = false;
+    const live = this.live;
+    this.live = null;
+    try {
+      // Aborts any in-flight `/live` request: the server's stream-error path
+      // releases the model lock instead of idling out after us.
+      live?.close();
+    } catch {
+      // bridge already gone
+    }
     this.readyState = 3;
     queueMicrotask(() => this.onclose?.({ code: 1000, reason: '' }));
   }

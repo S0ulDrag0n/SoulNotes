@@ -44,6 +44,9 @@ export type RawAppConfig = {
   stt_fallback_model?: string;
   stt_fallback_on_gpu_failure?: string;
   stt_degraded_ui_banner?: string;
+  // Live streaming capture (/live partials). 'true'/'false' + bridge address.
+  stt_live_enabled?: string;
+  stt_live_ws_url?: string;
 };
 
 /** All known YAML config keys that map to RawAppConfig fields */
@@ -66,6 +69,8 @@ const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
   'stt_fallback_model': 'stt_fallback_model',
   'stt_fallback_on_gpu_failure': 'stt_fallback_on_gpu_failure',
   'stt_degraded_ui_banner': 'stt_degraded_ui_banner',
+  'stt_live_enabled': 'stt_live_enabled',
+  'stt_live_ws_url': 'stt_live_ws_url',
 };
 
 /**

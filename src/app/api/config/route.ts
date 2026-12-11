@@ -118,6 +118,11 @@ export async function GET() {
     // fallback server is configured.
     sttFallback: stt.fallback,
     sttDegradedUiBanner: stt.degradedUiBanner,
+    // Live streaming partials. Desktop's duplex bridge is compiled into the app
+    // (src-tauri/src/stt_live.rs); web needs `stt_live_ws_url` — a `/live`
+    // WebSocket bridge — and stays finals-only while it is null.
+    sttLiveEnabled: stt.liveEnabled,
+    sttLiveWsUrl: stt.liveWsUrl,
 
     // Speech synthesis (audio.cpp /v1/audio/speech — always answers WAV).
     ttsModel: tts.model,

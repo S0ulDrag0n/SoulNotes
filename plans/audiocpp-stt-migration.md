@@ -4,9 +4,10 @@
 > server/TTS verification; Phase 1 web cutover + purge; Phase 2 desktop with
 > `cargo test -p app --lib` 24 passed; Phase 3 docs & repo-hygiene sweep —
 > vitest 43 files / 616 tests, `npm run build` clean). **Phase 4
-> (websocket true-streaming spike) remains open**, gated on redeploying the
-> host with the `0xShug0/audio.cpp-server-frontends` websocket-listener
-> image. OPTIONAL ops asks (§13) are untouched and non-blocking.
+> (websocket true-streaming spike) CLOSED 2026-12-11 — NOT PROVEN, per its own
+> exit rule the finals-only posture stands permanently unless a native streaming
+> relay is separately approved** (verdict + evidence in the Phase 4 section
+> below). OPTIONAL ops asks (§13) are untouched and non-blocking.
 >
 > **Phase-0 probe corrections to this design doc (body below kept as the
 > design of record):**
@@ -560,6 +561,111 @@ README env table + breaking note; `TASKS.md` rows; `AGENTS.md:20-25` prepared wo
 
 **Phase 4 — Conditional true-streaming spike (non-blocking, separately approved later).**
 Spike the `audio.cpp-server-frontends` websocket bridge driving `/live` incremental request-body streaming. Proven → reimplement `AudioCppSocket` over real WS (frames → streamed POST body; SSE `transcript.text.delta/partial/done` → wire-shaped delta/completed events with stable `seg_<n>` ids for dedupe) — zero hook/contract changes, partials light up through the existing streaming path. Not proven → Phase 4 closes permanently; finals-only stands.
+
+> **SPIKE VERDICT (2026-12-11): NOT PROVEN — Phase 4 closes permanently.**
+> Empirically against `ghcr.io/0xshug0/audio.cpp-server-frontends:cpu` (latest, digest
+> `sha256:17bebc29…b839`) running `nemotron_asr` q8_0 in `mode:streaming`, fed with real
+> TTS speech chunked in real time (100ms cadence). Throwaway probes lived in
+> `%TEMP%\opencode\audiocpp-spike\` (never in the repo, per directive). Raw findings:
+> 1. **The endpoint streams fine** — same image, plain HTTP listener, raw HTTP/1.1
+>    `Transfer-Encoding: chunked` POST → HTTP 200, first `transcript.text.delta` at
+>    **708ms into a 7.6s push** (ttft_ms 703), deltas throughout, `transcript.text.done`
+>    only after the terminating chunk. `/live` + nemotron are healthy; the blocker is
+>    purely transport.
+> 2. **The websocket bridge cannot drive it.** Protocol is one text frame = one fully
+>    materialized request: (a) every BINARY WS frame is rejected outright —
+>    `binary WebSocket messages are not supported` (76/76 paced PCM frames); (b) an
+>    envelope frame with no body dispatches the `/live` request **instantly** (empty
+>    body → 400), so follow-on frames can never extend a request body; (c) one frame
+>    carrying the full base64 body → 400 `live transcription requires an incrementally
+>    delivered body (Transfer-Encoding: chunked)` at 45ms. There is no multi-frame
+>    request-body mode to build streaming on.
+> 3. **Regressed side-finding:** with `--frontend-listener websocket` active, even
+>    *plain chunked-HTTP* `/live` on the same listener returns the same 400 (verified via
+>    hand-rolled raw-socket chunked POST, node http, and curl `-X POST -T -`). Redeploying
+>    the host on that image would therefore **remove** the only working `/live` path
+>    (native clients) rather than enable a browser-facing one. Also note upstream's own
+>    `-T -` example ships as **PUT**, which this build 404s (route is POST-only).
+> 4. Upstream corroborates: `api.md` (§ live) — browsers can't drive `/live` at all
+>    (fetch request-streaming is half-duplex); "A WebSocket transport … **could be added**
+>    alongside this" — i.e. does not exist.
+> Remaining path to partial deltas = a **native full-duplex relay** (desktop: Rust sidecar
+> holding the chunked POST + SSE read, bridging to a local WS; web: would need a
+> long-lived Next relay, which the static-export posture rejects — §Rejected). Design
+> only; not built (no approval). If upstream ever ships a live-WS listener, revisit.
+
+**Phase 5 — Live capture with partial deltas (BUILT 2026-12-11, desktop; owner directive
+"I need performant live transcriptions to work" + "no separate app/container").**
+
+Phase 4 closed the *image-swap* route. It did not close the transport itself: the reason
+browsers cannot drive `/live` is that fetch request-streaming is half-duplex — **a native
+client can**, and the app already has one: its own Rust side. So the relay is not a
+sidecar process or a container, it is compiled into `SoulNotes.exe`.
+
+Shipped shape (no new process, port, image, or CORS change):
+
+| Piece | File | Role |
+|---|---|---|
+| Rust relay | [`src-tauri/src/stt_live.rs`](../src-tauri/src/stt_live.rs) | one full-duplex `POST /live` per utterance (reqwest `Body::wrap_stream` + SSE pump), driven by `stt_live_open/append/commit/clear/close` commands; SSE payloads republished verbatim on a Tauri `Channel<LiveEvent>` |
+| JS bridge | [`src/lib/stt/live-desktop.ts`](../src/lib/stt/live-desktop.ts) | IPC handle + `base64` PCM chunks; resolves `null` on a build without the commands (finals-only) |
+| Seam | [`src/lib/stt/live.ts`](../src/lib/stt/live.ts) | `SttLiveChannel`/factory registry, exact-carry 24→16 streaming resampler, `/live` query, delta→**cumulative** mapping, optional WebSocket bridge for web |
+| Adapter | [`src/lib/stt/audiocpp.ts`](../src/lib/stt/audiocpp.ts) | streams the utterance, maps `transcript.text.delta` → `conversation.item.input_audio_transcription.delta`, `.done` → `completed` with `acpp-<n>` item ids; keeps utterance audio until the final lands |
+| Pipeline | [`useRealtimeTranscription.ts`](../src/hooks/useRealtimeTranscription.ts) | a final now **supersedes** its own partial line instead of duplicating it; `input_audio_buffer.cleared` (new `SttWireDecoded.discardPartial`) drops an abandoned partial |
+
+Invariants worth keeping:
+- **Lazily opened, promptly closed.** The model's single inference lock is taken on the
+  first audio chunk of an utterance and released at the terminating chunk, so idle capture
+  sessions no longer block TTS/batch calls, and the server's 30s idle / 600s total bounds
+  cannot trip while nobody speaks.
+- **Finals are never lost.** The adapter holds each utterance's PCM until the live final
+  arrives; a bridge fault re-submits that audio to `POST /v1/audio/transcriptions`. A
+  non-retryable fault (400/404: this server cannot do `/live`) or `LIVE_FAULT_LIMIT`
+  retryable faults latches the session back to the shipped finals-only posture.
+- **`sample_rate=16000` is declared truthfully** — the adapter resamples as it streams
+  (fractional carry, verified sample-for-sample against the one-shot `downsample24to16`).
+- The hook's `commit`-then-`clear` speech-end pair must not abort a committing request
+  (that trailing `clear` is bookkeeping); only a lone `clear` is the VAD reset.
+
+Config: `stt_live_enabled` (default **true**, desktop obeys it; `STT_LIVE_ENABLED`) and
+`stt_live_ws_url` (`STT_LIVE_WS_URL`, see below). Rust `AppConfig.stt_live_enabled`, and
+the desktop Settings modal exposes **Live partial transcription** in the Audio Server
+section (the bridge is installed at app start, so toggling it needs an app restart).
+
+Measured (local CPU spike with the same protocol, `nemotron_asr` q8_0, WS client → relay →
+`/live`): first delta **700ms** into a 7.6s utterance, deltas streaming *during* the push,
+final **+118ms** after commit, second utterance identical (per-utterance lifecycle).
+
+**Web: still finals-only, and the honest reason.** Phase 4's note claimed a web relay would
+be rejected by "the static-export posture" — that was wrong: `next.config.ts` is
+`output: 'standalone'` and the Dockerfile runs `npm run start`, so the web deployment *is*
+a long-lived Node process. A `/live` WebSocket bridge could therefore be attached to that
+same process (WS upgrades bypass CORS; `createWsLiveChannel` + `stt_live_ws_url` are already
+in place and tested). It is **not built**: it needs a custom `npm start` entry inside the
+image, which is the owner's call. Until then `stt_live_ws_url` stays null.
+
+### Live capture QA (manual — the mic path cannot run headless)
+
+1. Desktop, `config.yml` → `stt_base_url` at the audio.cpp host, no `stt_live_enabled` key
+   (default on). Start capture, speak one sentence. Expect: words appear **while still
+   speaking** (~1s behind), one panel entry per utterance (no doubled text), no duplicate
+   entries after a pause.
+2. Say two sentences with a pause. Expect two entries; the second starts a fresh `/live`
+   request (watch for `POST /live` per utterance in the server log).
+3. While capture is running, trigger a TTS playback / use the Translate panel. Expect both
+   to still work (lock is only held during speech).
+4. Restart the audio.cpp server mid-capture and keep talking. Expect: a `live fault` warn in
+   devtools, then finals keep arriving (batch re-submit), and after 2 faults the session
+   logs `finals-only for this session`.
+5. Point `stt_base_url` at a server build without `/live` (or any 400): first utterance
+   faults non-retryable → one warn, then finals-only for the rest of the session.
+6. Set `stt_live_enabled: false` (or uncheck **Live partial transcription** in the
+   desktop Settings → Audio Server and restart the app) → behaviour identical to the
+   2026-12 finals-only release.
+7. Long silence (>30s) with capture open: no server-side idle timeout errors (audio stops
+   flowing at VAD silence, and the VAD reset clears the utterance).
+8. `zh-CN` and `en` both produce partials; a bare `zh` pin must not be used (500).
+9. Press **Stop** while still speaking: the partial words already shown stay in the panel
+   (they are not dropped when the session tears down).
 
 ### Do-not-touch list (all phases)
 LLM/Ollama layer ([`llm-client.ts`](../src/lib/llm-client.ts)), gamification/vocab/SRS, [`wasapi_loopback.rs`](../src-tauri/src/wasapi_loopback.rs) + Rust audio capture (cpal), Silero model files, `TranscriptPanel`/`OutputPanel` internals, [`dedupe.ts`](../src/lib/stt/dedupe.ts)/[`audio-batcher.ts`](../src/lib/stt/audio-batcher.ts)/[`retry.ts`](../src/lib/stt/retry.ts) logic, [`failover.ts`](../src/lib/stt/failover.ts) logic (comment only), [`health.ts`](../src/lib/stt/health.ts) mapping semantics (busy/auth detail mapping added via probe `detail`, not mapper changes), VAD service, `REALTIME_AUDIO` numeric values.

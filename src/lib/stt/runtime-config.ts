@@ -19,6 +19,9 @@
 //   stt_fallback_model     / STT_FALLBACK_MODEL         fallback model pin
 //   stt_fallback_on_gpu_failure / STT_FALLBACK_ON_GPU_FAILURE  auto-failover flag (default true)
 //   stt_degraded_ui_banner / STT_DEGRADED_UI_BANNER     capture-panel banner gate (default true)
+//   stt_live_enabled      / STT_LIVE_ENABLED            streaming partials gate (default true)
+//   stt_live_ws_url       / STT_LIVE_WS_URL             `/live` WebSocket bridge for
+//                                                       web capture (empty = finals-only)
 // ---------------------------------------------------------------------------
 
 import { loadConfig } from '@/lib/load-config';
@@ -45,6 +48,17 @@ export interface ResolvedSttRuntimeConfig {
   fallback: SttFallbackConfig | null;
   /** Gate for the capture-panel degradation banner. */
   degradedUiBanner: boolean;
+  /**
+   * Streaming live capture (`/live`) gate — desktop's in-app relay obeys it; on
+   * web it only matters when `liveWsUrl` is set.
+   */
+  liveEnabled: boolean;
+  /**
+   * `/live` WebSocket bridge for web capture (absolute `ws(s)://` URL or a
+   * same-origin path like `/api/stt/live`). Null = web stays finals-only — the
+   * bridge is a separate deployable, see plans/audiocpp-stt-migration.md.
+   */
+  liveWsUrl: string | null;
 }
 
 export interface ResolvedTtsRuntimeConfig {
@@ -95,7 +109,20 @@ export function resolveSttRuntimeConfig(): ResolvedSttRuntimeConfig {
       process.env.STT_DEGRADED_UI_BANNER ?? fileConfig.stt_degraded_ui_banner,
       true,
     ),
+    liveEnabled: parseConfigBoolean(
+      process.env.STT_LIVE_ENABLED ?? fileConfig.stt_live_enabled,
+      true,
+    ),
+    liveWsUrl: trimOrNull(
+      process.env.STT_LIVE_WS_URL ?? fileConfig.stt_live_ws_url,
+    ),
   };
+}
+
+/** Empty/whitespace config values mean "not configured", not "empty string". */
+function trimOrNull(value: string | null | undefined): string | null {
+  const trimmed = (value ?? '').trim();
+  return trimmed ? trimmed : null;
 }
 
 /** Shared audio.cpp server: TTS rides the STT origin unless overridden. */

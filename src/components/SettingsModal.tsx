@@ -31,6 +31,8 @@ interface Settings {
   tts_model: string;
   tts_voice: string;
   stt_api_token: string;
+  /** Streaming `/live` partials (in-app Rust relay); off = finals-only batch. */
+  stt_live_enabled: boolean;
 }
 
 interface SettingsModalProps {
@@ -50,6 +52,7 @@ const DEFAULT_SETTINGS: Settings = {
   tts_model: DEFAULT_TTS_CONFIG.model,
   tts_voice: DEFAULT_TTS_CONFIG.voice,
   stt_api_token: '',
+  stt_live_enabled: true,
 };
 
 /** Per-provider model fetch state */
@@ -229,6 +232,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         tts_model?: string;
         tts_voice?: string;
         tts_base_url?: string;
+        stt_live_enabled?: boolean | null;
       };
       setSettings({
         openai_compatible_base_url: config.openai_compatible_base_url || DEFAULT_SETTINGS.openai_compatible_base_url,
@@ -242,6 +246,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         tts_model: config.tts_model || DEFAULT_SETTINGS.tts_model,
         tts_voice: config.tts_voice || DEFAULT_SETTINGS.tts_voice,
         stt_api_token: config.stt_api_token || '',
+        // null/absent (a config written before this key existed) = the default.
+        stt_live_enabled: config.stt_live_enabled ?? DEFAULT_SETTINGS.stt_live_enabled,
       });
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -510,6 +516,22 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           className={inputClass}
           placeholder="zh-CN"
         />
+      </label>
+
+      <label className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          checked={settings.stt_live_enabled}
+          onChange={(e) => setSettings((prev) => ({ ...prev, stt_live_enabled: e.target.checked }))}
+          className="mt-0.5 h-4 w-4 rounded border-[#d7c7a7]"
+        />
+        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
+          Live partial transcription{' '}
+          <span className="text-[#9c8a6f]">
+            (words appear while you speak; off = one batch request per utterance
+            after you stop. Applies after restarting the app)
+          </span>
+        </span>
       </label>
 
       <label className="block">

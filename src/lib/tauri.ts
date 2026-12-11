@@ -30,6 +30,8 @@ export interface TauriAppConfig {
   stt_transcribe_model?: string;
   stt_transcribe_language?: string;
   stt_api_token?: string;
+  /** `false` opts out of streaming live capture (finals-only batch posture). */
+  stt_live_enabled?: boolean | null;
   tts_model?: string;
   tts_voice?: string;
   tts_base_url?: string;

@@ -455,6 +455,24 @@ export function useRealtimeTranscription(
     pendingUpdateRef.current = false;
   }, []);
 
+  /**
+   * Drop the interim (partial) entry without promoting it to a final. Used when
+   * a streaming backend discards the utterance it was showing (VAD reset) and
+   * on stop, so stale interim text never lingers in the panel.
+   */
+  const discardStreamingPartial = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingUpdateRef.current = false;
+    streamingTextRef.current = '';
+    const streaming = currentMessageRef.current;
+    if (!streaming) return;
+    currentMessageRef.current = null;
+    setTranscriptMessages((prev) => prev.filter((msg) => msg.id !== streaming.id));
+  }, []);
+
   // ---------------------------------------------------------------------
   // Append transcript (final or streaming, with rAF batching)
   // ---------------------------------------------------------------------
@@ -478,12 +496,24 @@ export function useRealtimeTranscription(
         flushStreamingUpdate();
       }
 
-      const newMessage: TranscriptMessage = {
-        id: generateMessageId(),
-        text: trimmed,
-        timestamp: new Date(),
-      };
-      setTranscriptMessages((prev) => [...prev, newMessage]);
+      // A streaming backend has already shown this utterance as a partial:
+      // promote that entry in place, so the final does not duplicate it.
+      const streaming = currentMessageRef.current;
+      if (streaming) {
+        setTranscriptMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === streaming.id ? { ...msg, text: trimmed } : msg,
+          ),
+        );
+      } else {
+        const newMessage: TranscriptMessage = {
+          id: generateMessageId(),
+          text: trimmed,
+          timestamp: new Date(),
+        };
+        setTranscriptMessages((prev) => [...prev, newMessage]);
+      }
+
       setTranscript((prev) => (prev ? `${prev} ${trimmed}` : trimmed));
       currentMessageRef.current = null;
       streamingTextRef.current = '';
@@ -551,6 +581,13 @@ export function useRealtimeTranscription(
       return;
     }
 
+    if (decoded.discardPartial) {
+      // The backend discarded the interim utterance (VAD reset): drop the
+      // partial line, it will never be finalized.
+      discardStreamingPartial();
+      return;
+    }
+
     const payload = decoded.transcript;
     if (payload && typeof payload.text === 'string') {
       errorStreakRef.current = 0;
@@ -564,7 +601,7 @@ export function useRealtimeTranscription(
         exitSttDegraded('Receiving transcripts from the STT backend again.');
       }
     }
-  }, [appendTranscript, enterSttDegraded, exitSttDegraded, performSttFailover]);
+  }, [appendTranscript, discardStreamingPartial, enterSttDegraded, exitSttDegraded, performSttFailover]);
 
   // ---------------------------------------------------------------------
   // Send session setup over an opened connection (backend-owned payloads)
@@ -635,13 +672,15 @@ export function useRealtimeTranscription(
     // session to show, and the next Start always tries the primary first.
     setSttOnFallback(false);
 
-    // Cancel any pending rAF for streaming updates
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
+    // The wire closes a moment below, so no final will arrive for the utterance
+    // still in flight: keep what live capture already showed as its text
+    // (promoted in place) instead of dropping the words on the floor.
+    const pendingPartial = streamingTextRef.current;
+    if (pendingPartial.trim()) {
+      appendTranscript(pendingPartial, true);
+    } else {
+      discardStreamingPartial();
     }
-    pendingUpdateRef.current = false;
-    streamingTextRef.current = '';
 
     // Clear intervals and timeouts
     clearTimers();
@@ -687,7 +726,7 @@ export function useRealtimeTranscription(
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
-  }, [clearTimers, sendCommit]);
+  }, [appendTranscript, clearTimers, discardStreamingPartial, sendCommit]);
 
   // ---------------------------------------------------------------------
   // Start keepalive ping interval

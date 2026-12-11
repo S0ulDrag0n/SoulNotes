@@ -48,6 +48,12 @@ export interface SttTranscriptPayload {
 /** What a decoded server frame contains. */
 export interface SttWireDecoded {
   transcript?: SttTranscriptPayload;
+  /**
+   * Streaming backend discarded the interim utterance it had been showing
+   * (VAD reset / `input_audio_buffer.clear`): drop the partial line, it will
+   * never become a final. Carried instead of a transcript payload.
+   */
+  discardPartial?: boolean;
   /** Server reported an on-wire error (model load failure, bad request, …). */
   error?: string;
 }

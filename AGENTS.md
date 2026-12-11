@@ -14,16 +14,26 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 ## Stack
 
 - **Next.js** (web + API routes) with **Tailwind v4**
-- **Tauri** (Rust) for the desktop shell — Rust toolchain is NOT available in
-  the Hermes sandbox; web-side work only, `next build` + `vitest` are the
-  local gates
+- **Tauri** (Rust) for the desktop shell — the Rust toolchain DOES work in this
+  sandbox (`cargo 1.92`, verified 2026-12-11: `cargo test -p app --lib` runs in
+  `src-tauri/`), so desktop changes are gateable locally; `next build` +
+  `vitest` remain the web gates
 - **Transcription + TTS (2026-12 cutover)**: a single **audio.cpp** server
   (0xShug0/audio.cpp, `audiocpp_server`) behind `stt_base_url` (default
   `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
   pin `nemotron-asr-stream`) and speech (`/v1/audio/speech`, pin
   `breeze-tts2`, voice `alloy`, replies always audio/wav 24kHz mono). Live
-  capture is VAD-bounded **finals-only** — the server has no WebSocket; true
-  streaming is the deferred Phase-4 spike (`plans/audiocpp-stt-migration.md`).
+  capture streams **partial deltas** through the app's OWN Rust relay
+  (`src-tauri/src/stt_live.rs`: one full-duplex
+  `POST /v1/audio/transcriptions/live` per utterance, SSE republished over a
+  Tauri `Channel` — compiled into the executable, nothing to deploy, no new
+  port). The 2026-12-11 Phase-4 spike CLOSED the container route: the
+  `audio.cpp-server-frontends` bridge materializes each text frame as one whole
+  request and cannot stream a `/live` body — do NOT put the host behind that
+  listener again (details + raw evidence in `plans/audiocpp-stt-migration.md`).
+  Web capture stays finals-only until `stt_live_ws_url` names a `/live` WS
+  bridge; either way a live fault re-submits that utterance to batch, so finals
+  are never lost.
   Language codes must be full locales (`zh-CN`; bare `zh` gets a 500;
   empty/`auto` = server auto-detect). The server holds ONE inference lock per
   model: health probes stay SHALLOW while a live session runs (a deep probe
@@ -58,7 +68,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `audio-cpp`), `stt_base_url` (default `http://10.61.46.95:10109`),
   `stt_transcribe_model`, `stt_transcribe_language`, `stt_api_token`,
   `tts_model`, `tts_voice`, `tts_base_url` (defaults to `stt_base_url`) —
-  plus unchanged `stt_fallback_*` / `stt_degraded_ui_banner`. Env mirrors
+  plus unchanged `stt_fallback_*` / `stt_degraded_ui_banner`, and the live-capture
+  pair `stt_live_enabled` (default true; desktop's in-app `/live` relay) /
+  `stt_live_ws_url` (web's `/live` WS bridge — null = web finals-only). Env mirrors
   are the upper-case names (`STT_BASE_URL`, …). The legacy
   DEPRECATED-SPEACHES-COMPAT `speaches_*` keys are still read (warn-once
   shim, sunset 2027-06), and **config still beats built-in defaults**: a
@@ -77,10 +89,11 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-11)
 
-- `npx vitest run`: 43 files, 616 tests green (includes the audio-purge grep
-  gate covering `src/`, the config examples, README.md and AGENTS.md)
-- `npm run build`: clean (Next static export + Tauri static copy)
-- `cargo test -p app --lib` (in `src-tauri/`): 24 passed
+- `npx vitest run`: 44 files, 646 tests green (includes the audio-purge grep
+  gate covering `src/`, the config examples, README.md and AGENTS.md, plus the
+  live-capture seam tests)
+- `npm run build`: clean (Next standalone + Tauri static copy)
+- `cargo test -p app --lib` (in `src-tauri/`): 31 passed
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`
@@ -105,4 +118,7 @@ The microphone path (getUserMedia) cannot be exercised from a headless
 sandbox — audio needs a human at the wheel.
 
 Migration record: `plans/audiocpp-stt-migration.md` (audio-backend cutover,
-Phases 0–3 landed 2026-12-11; Phase 4 websocket-streaming spike open).
+Phases 0–3 landed 2026-12-11; Phase 4 websocket-streaming spike closed
+2026-12-11 — the bridge cannot stream `/live`; Phase 5 shipped the same day:
+partial deltas through the in-app Rust relay `src-tauri/src/stt_live.rs`, with
+batch finals as the automatic fallback).

@@ -1,4 +1,6 @@
 mod encryption;
+// Desktop streaming STT relay into audio.cpp `/live` (Phase-4 successor).
+mod stt_live;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
@@ -129,6 +131,11 @@ pub struct AppConfig {
     /// Optional bearer token for the STT/TTS origin (the server has no auth
     /// today; forward-compatible with the future-auth posture in plan §7).
     pub stt_api_token: Option<String>,
+    /// Streaming live capture (`POST /v1/audio/transcriptions/live`) through the
+    /// in-app Rust relay (`stt_live`). `None`/`true` = streaming partials on
+    /// with the batch finals path as automatic fallback; `false` = the shipped
+    /// finals-only posture.
+    pub stt_live_enabled: Option<bool>,
     // TTS (audio.cpp /v1/audio/speech — always answers 24k mono WAV). When
     // tts_base_url is unset the JS bootstrap uses stt_base_url as the origin.
     pub tts_model: Option<String>,
@@ -164,6 +171,7 @@ impl Default for AppConfig {
             stt_transcribe_model: Some("nemotron-asr-stream".to_string()),
             stt_transcribe_language: Some("zh-CN".to_string()), // bare `zh` is rejected
             stt_api_token: None, // server has no auth today
+            stt_live_enabled: Some(true), // in-app /live relay; batch finals as fallback
             tts_model: Some("breeze-tts2".to_string()),
             tts_voice: Some("alloy".to_string()),
             tts_base_url: None, // JS uses stt_base_url as the TTS origin
@@ -1335,6 +1343,8 @@ pub fn run() {
         #[cfg(windows)]
         wasapi_loopback_handle: Mutex::new(None),
     })
+    // Live-transcription sessions (stt_live.rs) — id → in-flight /live relay.
+    .manage(stt_live::LiveSessions::default())
     .setup(|app| {
         // Load config from YAML file
         let config = load_config(app.handle());
@@ -1370,6 +1380,11 @@ pub fn run() {
         translate_text,
         summarize_text,
         conversation_text,
+        stt_live::stt_live_open,
+        stt_live::stt_live_append,
+        stt_live::stt_live_commit,
+        stt_live::stt_live_clear,
+        stt_live::stt_live_close,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
@@ -1436,6 +1451,22 @@ mic_device: test-device
             assert_eq!(config.stt_base_url, Some("http://test:10109".to_string()));
             assert_eq!(config.openai_compatible_base_url, Some("http://test:8080".to_string()));
             assert_eq!(config.mic_device, Some("test-device".to_string()));
+        }
+
+        #[test]
+        fn should_default_live_streaming_on_and_honour_opt_out() {
+            // Built-in default: streaming partials on (batch finals remain the
+            // automatic fallback when /live cannot be served or reached).
+            assert_eq!(AppConfig::default().stt_live_enabled, Some(true));
+
+            // Explicit opt-out in config.yml restores the finals-only posture.
+            let off: AppConfig = serde_yaml::from_str("stt_live_enabled: false\n").unwrap();
+            assert_eq!(off.stt_live_enabled, Some(false));
+
+            // Absent key (every pre-existing user config.yml) ⇒ not disabled.
+            let silent: AppConfig =
+                serde_yaml::from_str("stt_base_url: http://x:10109\n").unwrap();
+            assert_eq!(silent.stt_live_enabled, None);
         }
 
         // DEPRECATED-SPEACHES-COMPAT — configs written before the Phase-2

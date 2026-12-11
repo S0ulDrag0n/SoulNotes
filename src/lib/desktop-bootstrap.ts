@@ -18,6 +18,7 @@ import { DEFAULT_REALTIME_CONFIG } from './constants';
 import { tauriAudioDeviceService, type TauriAppConfig } from './tauri';
 import { setDesktopOriginFetch, setTranscriptTransport } from '@/lib/stt/transport';
 import { createDesktopTranscriptTransport, desktopOriginFetch } from '@/lib/stt/transport-desktop';
+import { installDesktopLiveChannel } from '@/lib/stt/live-desktop';
 import { useAppStoreInternal } from '@/stores/appStore';
 
 function trimmed(value: string | undefined | null): string | undefined {
@@ -91,5 +92,10 @@ export async function bootstrapDesktopAudio(
     bootstrapped = true;
     setTranscriptTransport(createDesktopTranscriptTransport());
     setDesktopOriginFetch(desktopOriginFetch);
+    // Live streaming partials ride the app's OWN Rust `/live` relay
+    // (`src-tauri/src/stt_live.rs`) over Tauri IPC — compiled into the app, so
+    // there is nothing to deploy and no port to open. `stt_live_enabled: false`
+    // in config.yml restores the shipped finals-only posture.
+    installDesktopLiveChannel(config.stt_live_enabled !== false);
   }
 }

@@ -13,6 +13,11 @@ import { useSummarization } from '@/hooks/useSummarization';
 import { useTheme } from '@/hooks/useTheme';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
 import { useTauriAudioCapture } from '@/hooks/useTauriAudioCapture';
+import {
+  createWsLiveChannel,
+  resolveLiveWsUrl,
+  setSttLiveChannelFactory,
+} from '@/lib/stt/live';
 
 // Import stores
 import { useAppState } from '@/stores/appStore';
@@ -201,6 +206,16 @@ export default function Home() {
             ...(data.ttsModel ? { model: data.ttsModel } : {}),
             ...(data.ttsVoice ? { voice: data.ttsVoice } : {}),
           });
+        }
+        // Live streaming partials (web posture). Web's duplex bridge to
+        // `/live` is a WebSocket relay that exists only when configured —
+        // desktop's bridge is compiled into the app itself, so it installs its
+        // own in bootstrapDesktopAudio and must not be overridden from here.
+        if (!isDesktop && data.sttLiveEnabled !== false && data.sttLiveWsUrl) {
+          const wsUrl = resolveLiveWsUrl(String(data.sttLiveWsUrl), window.location);
+          setSttLiveChannelFactory((params, onEvent) =>
+            Promise.resolve(createWsLiveChannel(wsUrl, params, onEvent)),
+          );
         }
         // Set initial language from config if available
         if (data.sttTranscribeLanguage) {

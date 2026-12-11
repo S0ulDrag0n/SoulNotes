@@ -60,6 +60,12 @@ export function parseOpenAIRealtimeMessage(raw: string): SttWireDecoded | null {
       return { error: String(message) };
     }
 
+    // Streaming backend discarded the utterance in flight (VAD reset): the
+    // interim line it had shown will never be finalized — drop it.
+    if (data.type === 'input_audio_buffer.cleared') {
+      return { discardPartial: true };
+    }
+
     // Streaming transcripts (partial/interim results)
     if (data.type === 'conversation.item.input_audio_transcription.delta') {
       const delta = data.delta ?? data.text ?? data.content ?? data?.data?.text;
