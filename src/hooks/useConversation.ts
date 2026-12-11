@@ -7,7 +7,7 @@ import { useTTS } from './useTTS';
 import { useLearningProfile } from './useLearningProfile';
 import { useGamification } from './useGamification';
 import { useVocabulary } from './useVocabulary';
-import { DEFAULT_REALTIME_CONFIG, DEFAULT_LANGUAGE_SETTINGS } from '@/lib/constants';
+import { useAppState } from '@/stores';
 import { isDesktopMode } from '@/utils/platform';
 import { tauriConversation } from '@/lib/tauri';
 import type {
@@ -41,6 +41,12 @@ export function useConversation(): UseConversationReturn {
   const [isProcessing, setIsProcessing] = useState(false);
   const [currentSession, setCurrentSession] = useState<ConversationSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Resolved app config (populated from /api/config on web; desktop config
+  // bootstrap lands in Phase 2). Reading the store instead of NEXT_PUBLIC_*
+  // build-time vars fixes the old bypass where this hook ignored the
+  // server-resolved endpoint/model/language entirely.
+  const { realtimeConfig } = useAppState();
   
   // Tauri audio capture for desktop mode
   const {
@@ -58,9 +64,12 @@ export function useConversation(): UseConversationReturn {
     transcript,
     transcriptMessages,
   } = useRealtimeTranscription({
-    baseUrl: process.env.NEXT_PUBLIC_SPEACHES_BASE_URL || DEFAULT_REALTIME_CONFIG.baseUrl,
-    model: process.env.NEXT_PUBLIC_SPEACHES_TRANSCRIBE_MODEL || DEFAULT_REALTIME_CONFIG.transcribeModel,
-    language: currentSession?.language || DEFAULT_LANGUAGE_SETTINGS.realtime,
+    baseUrl: realtimeConfig.baseUrl,
+    model: realtimeConfig.transcribeModel,
+    language: currentSession?.language || realtimeConfig.defaultLanguage,
+    backendId: realtimeConfig.backendId,
+    relayPath: realtimeConfig.relayPath,
+    ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
     useExternalAudio: isDesktopMode(), // Use Tauri audio in desktop mode
   });
   

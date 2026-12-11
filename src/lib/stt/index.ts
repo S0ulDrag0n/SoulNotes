@@ -7,12 +7,22 @@ export type {
   SttConnection,
   SttProbeResult,
   SttServerParams,
+  SttSocketLike,
   SttTranscriptPayload,
   SttWireDecoded,
 } from './types';
 export { DEFAULT_STT_BACKEND_ID, selectSttBackend, STT_BACKENDS } from './registry';
 export type { SttBackendSelection } from './registry';
-export { SPEACHES_BACKEND } from './speaches';
+export { AUDIO_CPP_BACKEND, openAudioCppConnection, probeAudioCppHealth } from './audiocpp';
+export {
+  getTranscriptTransport,
+  setTranscriptTransport,
+  relayTranscriptTransport,
+  normalizeAsrLanguage,
+  type SttBatchRequest,
+  type TranscriptTransport,
+} from './transport';
+export { inflightSttCount } from './server-inflight';
 export {
   buildSttFallbackConfig,
   parseConfigBoolean,

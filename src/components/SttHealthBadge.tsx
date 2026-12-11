@@ -12,6 +12,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { API_ROUTES } from '@/lib/constants';
+import { isDesktopMode } from '@/utils/platform';
+import { useAppState } from '@/stores/appStore';
+import { probeDesktopSttHealth, type DesktopSttHealth } from '@/lib/stt/health-client';
 
 interface SttHealthResponse {
   status: 'ok' | 'degraded' | 'down' | 'unknown';
@@ -42,6 +45,24 @@ interface SttHealthResponse {
     detail: string | null;
     probedAt: string | null;
   } | null;
+}
+
+/** Desktop's client probe answers the same shape (minus the fallback block). */
+function desktopToResponse(h: DesktopSttHealth): SttHealthResponse {
+  return {
+    status: h.status,
+    detail: h.detail,
+    lastError: h.lastError,
+    backend: h.backend,
+    backendLabel: h.backendLabel,
+    backendKnown: h.backendKnown,
+    backendWarning: h.backendWarning,
+    model: h.model,
+    probedAt: h.probedAt,
+    probe: h.probe,
+    // No server-side event store on desktop; the live props carry session state.
+    fallback: null,
+  };
 }
 
 const POLL_INTERVAL_MS = 30_000;
@@ -82,8 +103,32 @@ export function SttHealthBadge({
   onFallback?: boolean;
 }) {
   const [health, setHealth] = useState<SttHealthResponse | null>(null);
+  const isDesktop = isDesktopMode();
+  // Desktop probes the origin itself (the static export has no /api routes),
+  // so it needs the resolved endpoint the Phase-2 bootstrap put in the store.
+  const { realtimeConfig } = useAppState();
+  const desktopBaseUrl = isDesktop ? realtimeConfig.baseUrl : '';
+  const desktopModel = isDesktop ? realtimeConfig.transcribeModel : '';
+  const desktopApiToken = isDesktop ? realtimeConfig.apiToken ?? '' : '';
 
   const refresh = useCallback(async () => {
+    if (isDesktop) {
+      // SHALLOW client probe over tauri-plugin-http (transport seam) — never a
+      // deep inference call: the audio.cpp model holds one inference lock.
+      // Busy is not derivable client-side; the badge reports reachability +
+      // pin presence, and 401/403 surfaces as degraded-with-token-detail.
+      try {
+        const probed = await probeDesktopSttHealth({
+          baseUrl: desktopBaseUrl,
+          model: desktopModel,
+          ...(desktopApiToken ? { apiToken: desktopApiToken } : {}),
+        });
+        setHealth(desktopToResponse(probed));
+      } catch {
+        // Badge stays stale rather than disrupting the page.
+      }
+      return;
+    }
     try {
       const response = await fetch(API_ROUTES.sttHealth);
       if (!response.ok) return;
@@ -92,13 +137,14 @@ export function SttHealthBadge({
     } catch {
       // Badge stays stale rather than disrupting the page.
     }
-  }, []);
+  }, [isDesktop, desktopBaseUrl, desktopModel, desktopApiToken]);
 
   useEffect(() => {
+    if (isDesktop && !desktopBaseUrl) return; // wait for the get_config bootstrap
     refresh();
     const id = setInterval(refresh, POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [refresh]);
+  }, [isDesktop, desktopBaseUrl, refresh]);
 
   // Fetch a fresh probe right away when live capture degrades or recovers.
   useEffect(() => {

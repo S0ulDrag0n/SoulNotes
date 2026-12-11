@@ -6,6 +6,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { isDesktopMode } from '@/utils/platform';
 import { saveToFile, formatTranscriptForSave } from '@/utils/text';
+import { bootstrapDesktopAudio } from '@/lib/desktop-bootstrap';
 import { useRealtimeTranscription } from '@/hooks/useRealtimeTranscription';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSummarization } from '@/hooks/useSummarization';
@@ -41,6 +42,7 @@ export default function Home() {
     setTargetLanguage,
     setActivePanel,
     updateRealtimeConfig,
+    updateTtsConfig,
   } = useAppState();
 
   const {
@@ -109,6 +111,8 @@ export default function Home() {
     language: sourceLanguage,
     useExternalAudio: isDesktop,
     backendId: realtimeConfig.backendId,
+    relayPath: realtimeConfig.relayPath,
+    ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
     sttFallback: realtimeConfig.sttFallback,
   });
 
@@ -162,7 +166,18 @@ export default function Home() {
   // Effects
   // ---------------------------------------------------------------------
 
-  // Load config on mount
+  // Desktop bootstrap (Phase 2): read the Rust `get_config`, layer it over the
+  // constants defaults in the store, and install the tauri-plugin-http STT
+  // transports once. The static export has no /api/config route, so this is
+  // desktop's config path — with NO config file the built-in defaults already
+  // point at http://10.61.46.95:10109 / nemotron-asr-stream / breeze-tts2.
+  useEffect(() => {
+    if (!isDesktop) return;
+    void bootstrapDesktopAudio();
+  }, [isDesktop]);
+
+  // Load config on mount. Desktop's get_config bootstrap (above) layers
+  // machine-local overrides on top of these server-resolved values.
   useEffect(() => {
     const loadConfig = async () => {
       try {
@@ -170,17 +185,26 @@ export default function Home() {
         if (!response.ok) return;
         const data = await response.json();
         updateRealtimeConfig({
-          baseUrl: data.speachesBaseUrl ?? realtimeConfig.baseUrl,
-          transcribeModel: data.speachesTranscribeModel ?? realtimeConfig.transcribeModel,
-          defaultLanguage: data.speachesTranscribeLanguage ?? realtimeConfig.defaultLanguage,
+          baseUrl: data.sttBaseUrl ?? realtimeConfig.baseUrl,
+          transcribeModel: data.sttTranscribeModel ?? realtimeConfig.transcribeModel,
+          defaultLanguage: data.sttTranscribeLanguage ?? realtimeConfig.defaultLanguage,
           backendId: data.sttBackend ?? realtimeConfig.backendId,
+          relayPath: data.sttRelayPath ?? realtimeConfig.relayPath,
+          hasApiToken: data.sttHasApiToken ?? realtimeConfig.hasApiToken,
           // GPU-contention fallback posture + banner gate (server-resolved)
           sttFallback: data.sttFallback ?? realtimeConfig.sttFallback,
           sttDegradedUiBanner: data.sttDegradedUiBanner ?? realtimeConfig.sttDegradedUiBanner,
         });
+        // Speech pin (audio.cpp /v1/audio/speech) — used by useTTS.
+        if (data.ttsModel || data.ttsVoice) {
+          updateTtsConfig({
+            ...(data.ttsModel ? { model: data.ttsModel } : {}),
+            ...(data.ttsVoice ? { voice: data.ttsVoice } : {}),
+          });
+        }
         // Set initial language from config if available
-        if (data.speachesTranscribeLanguage) {
-          setSourceLanguage(data.speachesTranscribeLanguage);
+        if (data.sttTranscribeLanguage) {
+          setSourceLanguage(data.sttTranscribeLanguage);
         }
       } catch {
         // Ignore config fetch failures

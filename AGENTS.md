@@ -2,7 +2,7 @@
 
 Everything below is working knowledge for future agents (and for Andy).
 Verify against the code before relying on a detail — this file was last
-reconciled with the tree on 2026-11-12.
+reconciled with the tree on 2026-12-11.
 
 ## What this app is
 
@@ -17,12 +17,25 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - **Tauri** (Rust) for the desktop shell — Rust toolchain is NOT available in
   the Hermes sandbox; web-side work only, `next build` + `vitest` are the
   local gates
-- **Transcription**: a low-latency WebSocket pipeline landed Sep 2026 (24kHz
-  wire format, pre-warm, silence-reset cleanup). It fronts the Speaches STT
-  server (`speaches_base_url`) — on Sarva `:10300`, whose STT endpoints have
-  returned 500s since early Oct 2026 while TTS/Kokoro works. Live
-  transcription therefore does not work in deployment until Speaches STT is
-  fixed or the STT backend is swapped (see TASKS.md).
+- **Transcription + TTS (2026-12 cutover)**: a single **audio.cpp** server
+  (0xShug0/audio.cpp, `audiocpp_server`) behind `stt_base_url` (default
+  `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
+  pin `nemotron-asr-stream`) and speech (`/v1/audio/speech`, pin
+  `breeze-tts2`, voice `alloy`, replies always audio/wav 24kHz mono). Live
+  capture is VAD-bounded **finals-only** — the server has no WebSocket; true
+  streaming is the deferred Phase-4 spike (`plans/audiocpp-stt-migration.md`).
+  Language codes must be full locales (`zh-CN`; bare `zh` gets a 500;
+  empty/`auto` = server auto-detect). The server holds ONE inference lock per
+  model: health probes stay SHALLOW while a live session runs (a deep probe
+  contends the lock; 503 `server_busy` is the contention signal).
+  `vibevoice-asr`/`vibevoice-tts` are broken packages on this host (missing
+  tokenizer.json) — never pin them. Server has NO auth today; `stt_api_token`
+  is wired end-to-end for the day bearer auth is enabled (401/403 surface as
+  a distinct "token rejected" state, never "offline"). Server CORS is
+  disabled: web rides the Next relays (`/api/stt/transcribe`, `/api/tts`,
+  `/api/tts/voices`), desktop rides `@tauri-apps/plugin-http` (Rust fetch —
+  no CORS). The previous WS audio backend was purged 2026-12; migration
+  record = `plans/audiocpp-stt-migration.md`.
 - **Ollama** for LLM work (translate/summarize/conversation). On Sarva, the
   native ollama is `<your-ollama-host>:10102 (LAN deployment)` (models: aya-expanse, llava,
   minicpm-v locally; deepseek-v4.1-flash:cloud, glm-5.3-flash:cloud,
@@ -41,6 +54,18 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `config.yml` is machine-local and uncommitted — don't `git add` it.
 - Env vars override config (`LLM_PROVIDER`, `OLLAMA_BASE_URL`, …) — see
   `buildLLMConfig()` in `src/lib/llm-client.ts`.
+- Audio keys are provider-neutral (2026-12 cutover): `stt_backend` (only
+  `audio-cpp`), `stt_base_url` (default `http://10.61.46.95:10109`),
+  `stt_transcribe_model`, `stt_transcribe_language`, `stt_api_token`,
+  `tts_model`, `tts_voice`, `tts_base_url` (defaults to `stt_base_url`) —
+  plus unchanged `stt_fallback_*` / `stt_degraded_ui_banner`. Env mirrors
+  are the upper-case names (`STT_BASE_URL`, …). The legacy
+  DEPRECATED-SPEACHES-COMPAT `speaches_*` keys are still read (warn-once
+  shim, sunset 2027-06), and **config still beats built-in defaults**: a
+  `config.yml` pinning the retired `:10300` host wins over the `:10109`
+  default — fix such files (Settings UI or edit) before trusting the health
+  badge. All `NEXT_PUBLIC_*` audio env vars are DEAD (no aliases,
+  deliberately — a mis-set deploy must fail loudly).
 - If a configured ollama model does not exist on the server, ollama attempts
   to PULL it on first call — that looks like an infinite hang rather than an
   error. After changing pins, verify against `GET /api/tags` on the ollama
@@ -50,20 +75,34 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   AuthError` into `error.statusCode` (see `src/app/api/board/route.ts` for
   the canonical shape).
 
-## Verified working (2026-11-12)
+## Verified working (2026-12-11)
 
-- `npx vitest run`: 27 files, 414 tests green
+- `npx vitest run`: 43 files, 616 tests green (includes the audio-purge grep
+  gate covering `src/`, the config examples, README.md and AGENTS.md)
 - `npm run build`: clean (Next static export + Tauri static copy)
+- `cargo test -p app --lib` (in `src-tauri/`): 24 passed
+- `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
+  (`breeze-tts2` / voice `alloy`) — contract recorded in
+  `plans/audiocpp-stt-migration.md`
 - Live API smoke through `next dev` with `config.yml` pointed at Sarva:
   `POST /api/translate` ja→en via `deepseek-v4.1-flash:cloud` returns natural
   English in <1s
 
 ## Test locally (what works headless)
 
+Run JS commands from the **uppercase** `D:\SoulNotes` cwd — a lowercase drive
+letter breaks vitest file collection in this sandbox (known environment
+quirk).
+
 ```
-npm ci && npx vitest run && npm run build
+npm ci && npx vitest run && npm run build   # from D:\SoulNotes (uppercase!)
+cd src-tauri && cargo test -p app --lib     # Rust config/serde gate
+node scripts/tts-smoke.mjs                  # live audio.cpp server smoke
 npx next dev -p 3457   # then curl the /api/* routes
 ```
 
 The microphone path (getUserMedia) cannot be exercised from a headless
 sandbox — audio needs a human at the wheel.
+
+Migration record: `plans/audiocpp-stt-migration.md` (audio-backend cutover,
+Phases 0–3 landed 2026-12-11; Phase 4 websocket-streaming spike open).

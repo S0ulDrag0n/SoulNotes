@@ -15,9 +15,9 @@ import {
 function fallback(overrides: Partial<SttFallbackConfig> = {}): SttFallbackConfig {
   return {
     enabled: true,
-    backendId: 'speaches',
+    backendId: 'audio-cpp',
     baseUrl: 'http://127.0.0.1:10301',
-    model: 'Systran/faster-whisper-small',
+    model: 'nemotron-asr-stream',
     ...overrides,
   };
 }
@@ -58,64 +58,64 @@ describe('stripInlineComment', () => {
   it('cuts the comment and trims, but leaves values without comments alone', () => {
     expect(stripInlineComment('true # comment')).toBe('true');
     expect(stripInlineComment('http://127.0.0.1:10301 ')).toBe('http://127.0.0.1:10301');
-    expect(stripInlineComment('Systran/faster-whisper-small')).toBe('Systran/faster-whisper-small');
+    expect(stripInlineComment('nemotron-asr-stream')).toBe('nemotron-asr-stream');
   });
 });
 
 describe('buildSttFallbackConfig (flat config keys → posture)', () => {
   it('stays unconfigured (null) without a fallback base URL', () => {
     expect(buildSttFallbackConfig({
-      primaryBackendId: 'speaches',
+      primaryBackendId: 'audio-cpp',
       fallbackBaseUrl: null,
-      defaultFallbackModel: 'Systran/faster-whisper-small',
+      defaultFallbackModel: 'nemotron-asr-stream',
     })).toBeNull();
     expect(buildSttFallbackConfig({
-      primaryBackendId: 'speaches',
+      primaryBackendId: 'audio-cpp',
       fallbackBaseUrl: '   ',
-      defaultFallbackModel: 'Systran/faster-whisper-small',
+      defaultFallbackModel: 'nemotron-asr-stream',
     })).toBeNull();
     // Literal null/~ tokens reaching the builder stay unconfigured too.
     expect(buildSttFallbackConfig({
-      primaryBackendId: 'speaches',
+      primaryBackendId: 'audio-cpp',
       fallbackBaseUrl: 'null',
-      defaultFallbackModel: 'Systran/faster-whisper-small',
+      defaultFallbackModel: 'nemotron-asr-stream',
     })).toBeNull();
   });
 
   it('defaults enabled to true and fills backend/model from the defaults', () => {
     expect(buildSttFallbackConfig({
-      primaryBackendId: 'speaches',
+      primaryBackendId: 'audio-cpp',
       fallbackBackendId: null,
       fallbackBaseUrl: ' http://127.0.0.1:10301 ',
       fallbackModel: null,
       fallbackOnGpuFailure: undefined,
-      defaultFallbackModel: 'Systran/faster-whisper-small',
-    })).toEqual(fallback({ backendId: 'speaches' }));
+      defaultFallbackModel: 'nemotron-asr-stream',
+    })).toEqual(fallback({ backendId: 'audio-cpp' }));
   });
 
   it('honors the flag when false and keeps the posture reported but disabled', () => {
     expect(buildSttFallbackConfig({
-      primaryBackendId: 'speaches',
+      primaryBackendId: 'audio-cpp',
       fallbackBaseUrl: 'http://127.0.0.1:10301',
       fallbackOnGpuFailure: 'false',
-      defaultFallbackModel: 'Systran/faster-whisper-small',
+      defaultFallbackModel: 'nemotron-asr-stream',
     })).toEqual(fallback({ enabled: false }));
   });
 
   it('falls the backend id back to the primary backend and strips inline comments', () => {
     expect(buildSttFallbackConfig({
-      primaryBackendId: 'speaches',
+      primaryBackendId: 'audio-cpp',
       fallbackBackendId: '  ',
       fallbackBaseUrl: 'http://127.0.0.1:10301 # CPU sidecar',
-      fallbackModel: 'Systran/faster-whisper-small  # medium is the step-up',
+      fallbackModel: 'nemotron-asr-stream  # medium is the step-up',
       fallbackOnGpuFailure: 'true',
-      defaultFallbackModel: 'Systran/faster-whisper-small',
+      defaultFallbackModel: 'nemotron-asr-stream',
     })).toEqual(fallback({}));
   });
 });
 
 describe('resolveSttEndpoint (active endpoint resolution)', () => {
-  const primary = { baseUrl: 'http://127.0.0.1:10300', model: 'Systran/faster-whisper-large-v3' };
+  const primary = { baseUrl: 'http://127.0.0.1:10300', model: 'nemotron-asr-stream' };
 
   it('returns the primary coordinates while the session is on primary', () => {
     expect(resolveSttEndpoint({ primary, fallback: fallback(), active: 'primary' })).toEqual({
@@ -127,7 +127,7 @@ describe('resolveSttEndpoint (active endpoint resolution)', () => {
   it('returns the fallback coordinates once the session failed over', () => {
     expect(resolveSttEndpoint({ primary, fallback: fallback(), active: 'fallback' })).toEqual({
       baseUrl: 'http://127.0.0.1:10301',
-      model: 'Systran/faster-whisper-small',
+      model: 'nemotron-asr-stream',
       source: 'fallback',
     });
   });
@@ -177,7 +177,7 @@ describe('shouldFailoverToFallback (switch decision matrix)', () => {
 });
 
 describe('shouldFailoverToFallback under the STT-error streak (socket-alive, STT-broken primary)', () => {
-  // Mirrors the hook contract for the deployed failure mode (Speaches up,
+  // Mirrors the hook contract for the deployed failure mode (primary STT up,
   // STT 500s on an open session): socket reopens keep "succeeding", so the
   // WS-open retry counter never trips and consecutive server-error frames
   // feed this same predicate instead. The capture hook keeps the streak as

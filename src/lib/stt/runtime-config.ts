@@ -1,26 +1,31 @@
 // ---------------------------------------------------------------------------
-// Shared server-side STT runtime resolution (env → config.yml → default)
+// Shared server-side audio.cpp runtime resolution (env → config.yml → default)
 // ---------------------------------------------------------------------------
-// Used by both /api/config (client surface) and /api/stt/health (probing) so
-// the two routes agree on the resolved primary + fallback endpoints.
+// Used by /api/config (client surface), /api/stt/health (probing), the
+// /api/stt/transcribe + /api/tts + /api/tts/voices relays so every route
+// agrees on the resolved endpoint set (primary + fallback posture + TTS pin).
 //
 // Config keys (flat — the loader is line-based, not a YAML library):
-//   stt_backend            / STT_BACKEND                    provider id (speaches default)
-//   speaches_base_url      / SPEACHES_BASE_URL              primary instance (GPU, STT + TTS)
-//   speaches_transcribe_model / SPEACHES_TRANSCRIBE_MODEL
-//   speaches_transcribe_language / SPEACHES_TRANSCRIBE_LANGUAGE
-//   stt_fallback_backend   / STT_FALLBACK_BACKEND           fallback provider id (defaults to primary)
-//   stt_fallback_base_url  / STT_FALLBACK_BASE_URL          CPU sidecar origin (e.g. :10301)
-//   stt_fallback_model     / STT_FALLBACK_MODEL             sidecar model pin
+//   stt_backend            / STT_BACKEND                provider id (only 'audio-cpp')
+//   stt_base_url           / STT_BASE_URL               audio.cpp origin (STT + TTS)
+//   stt_transcribe_model   / STT_TRANSCRIBE_MODEL       batch STT pin
+//   stt_transcribe_language/ STT_TRANSCRIBE_LANGUAGE    ('zh-CN' default; auto when unset)
+//   stt_api_token          / STT_API_TOKEN              optional bearer (relays attach it)
+//   tts_model              / TTS_MODEL                  speech pin
+//   tts_voice              / TTS_VOICE                  speech voice
+//   tts_base_url           / TTS_BASE_URL               optional split-deployment override
+//   stt_fallback_backend   / STT_FALLBACK_BACKEND       fallback provider id (defaults to primary)
+//   stt_fallback_base_url  / STT_FALLBACK_BASE_URL      second audio.cpp instance origin
+//   stt_fallback_model     / STT_FALLBACK_MODEL         fallback model pin
 //   stt_fallback_on_gpu_failure / STT_FALLBACK_ON_GPU_FAILURE  auto-failover flag (default true)
-//   stt_degraded_ui_banner / STT_DEGRADED_UI_BANNER         capture-panel banner gate (default true)
+//   stt_degraded_ui_banner / STT_DEGRADED_UI_BANNER     capture-panel banner gate (default true)
 // ---------------------------------------------------------------------------
 
 import { loadConfig } from '@/lib/load-config';
 import {
-  DEFAULT_LANGUAGE_SETTINGS,
   DEFAULT_REALTIME_CONFIG,
   DEFAULT_STT_FALLBACK_MODEL,
+  DEFAULT_TTS_CONFIG,
 } from '@/lib/constants';
 import { DEFAULT_STT_BACKEND_ID } from '@/lib/stt/registry';
 import {
@@ -34,16 +39,26 @@ export interface ResolvedSttRuntimeConfig {
   baseUrl: string;
   model: string;
   language: string;
+  /** Optional bearer for all audio.cpp calls; never emitted to the client. */
+  apiToken: string | null;
   /** Fallback posture, or null when no fallback instance is configured. */
   fallback: SttFallbackConfig | null;
   /** Gate for the capture-panel degradation banner. */
   degradedUiBanner: boolean;
 }
 
+export interface ResolvedTtsRuntimeConfig {
+  /** Speech origin — tts_base_url override, else the STT origin. */
+  baseUrl: string;
+  model: string;
+  voice: string;
+  /** Shares the STT bearer token (one server, one token). */
+  apiToken: string | null;
+}
+
 /**
- * env → config.yml (first found) → fallback default. Mirrors the precedence
- * the routes already used; config.local.yml machine overrides fold in via
- * loadConfig().
+ * env → config.yml (first found, incl. config.local.yml merge + the
+ * deprecated-key shim) → built-in default.
  */
 export function resolveSttRuntimeConfig(): ResolvedSttRuntimeConfig {
   const fileConfig = loadConfig();
@@ -63,21 +78,44 @@ export function resolveSttRuntimeConfig(): ResolvedSttRuntimeConfig {
   return {
     backendId,
     baseUrl:
-      process.env.SPEACHES_BASE_URL
-      ?? fileConfig.speaches_base_url
+      process.env.STT_BASE_URL
+      ?? fileConfig.stt_base_url
       ?? DEFAULT_REALTIME_CONFIG.baseUrl,
     model:
-      process.env.SPEACHES_TRANSCRIBE_MODEL
-      ?? fileConfig.speaches_transcribe_model
+      process.env.STT_TRANSCRIBE_MODEL
+      ?? fileConfig.stt_transcribe_model
       ?? DEFAULT_REALTIME_CONFIG.transcribeModel,
     language:
-      process.env.SPEACHES_TRANSCRIBE_LANGUAGE
-      ?? fileConfig.speaches_transcribe_language
-      ?? DEFAULT_LANGUAGE_SETTINGS.realtime,
+      process.env.STT_TRANSCRIBE_LANGUAGE
+      ?? fileConfig.stt_transcribe_language
+      ?? DEFAULT_REALTIME_CONFIG.defaultLanguage,
+    apiToken: process.env.STT_API_TOKEN ?? fileConfig.stt_api_token ?? null,
     fallback,
     degradedUiBanner: parseConfigBoolean(
       process.env.STT_DEGRADED_UI_BANNER ?? fileConfig.stt_degraded_ui_banner,
       true,
     ),
+  };
+}
+
+/** Shared audio.cpp server: TTS rides the STT origin unless overridden. */
+export function resolveTtsRuntimeConfig(): ResolvedTtsRuntimeConfig {
+  const stt = resolveSttRuntimeConfig();
+  const fileConfig = loadConfig();
+
+  return {
+    baseUrl:
+      process.env.TTS_BASE_URL
+      ?? fileConfig.tts_base_url
+      ?? stt.baseUrl,
+    model:
+      process.env.TTS_MODEL
+      ?? fileConfig.tts_model
+      ?? DEFAULT_TTS_CONFIG.model,
+    voice:
+      process.env.TTS_VOICE
+      ?? fileConfig.tts_voice
+      ?? DEFAULT_TTS_CONFIG.voice,
+    apiToken: stt.apiToken,
   };
 }

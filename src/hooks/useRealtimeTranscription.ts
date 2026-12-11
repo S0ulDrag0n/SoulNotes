@@ -1,11 +1,16 @@
-// Hook for realtime transcription using WebSocket
+// Hook for realtime transcription over the STT backend seam
+//
+// The transport is either a native WebSocket or whatever socket the selected
+// backend supplies via `SttConnection.createSocket()` (the `audio-cpp` batch
+// shim). Everything below is transport-agnostic: numeric readyState, the
+// append/commit/clear frame dialect, and `parseServerMessage`.
 
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { floatTo16BitPCM, downsampleBuffer } from '@/utils/audio';
 import { generateMessageId } from '@/utils/text';
 import { REALTIME_AUDIO, SILENCE_RESET, WEBSOCKET_CONFIG } from '@/lib/constants';
 import { selectSttBackend } from '@/lib/stt';
-import type { SttConnection } from '@/lib/stt';
+import type { SttConnection, SttSocketLike } from '@/lib/stt';
 import { createTranscriptDeduper, type TranscriptDeduper } from '@/lib/stt/dedupe';
 import { createPcm16FrameBatcher, type Pcm16FrameBatcher } from '@/lib/stt/audio-batcher';
 import {
@@ -33,6 +38,11 @@ export interface TranscriptMessage {
   timestamp: Date;
 }
 
+/** ReadyState values mirrored from the WebSocket interface (shim-compatible). */
+const SOCKET_CONNECTING = 0;
+const SOCKET_OPEN = 1;
+const SOCKET_CLOSING = 2;
+
 export interface UseRealtimeTranscriptionOptions {
   baseUrl: string;
   model: string;
@@ -40,10 +50,14 @@ export interface UseRealtimeTranscriptionOptions {
   intent?: string;
   /** Use external audio source (e.g., from Tauri) instead of Web Audio API */
   useExternalAudio?: boolean;
-  /** Enable VAD (Voice Activity Detection) to filter out silence */
+  /** Enable VAD (Voice Activity Detection) to gate audio + bound utterances */
   useVAD?: boolean;
-  /** Registered STT backend id (`stt_backend` in config). Defaults to `speaches`. */
+  /** Registered STT backend id (`stt_backend` in config). Defaults to the registry default. */
   backendId?: string;
+  /** Optional bearer token (desktop; web relays hold the token server-side). */
+  apiToken?: string;
+  /** Relay path a backend transport may prefer (informational; relays resolve server-side). */
+  relayPath?: string;
   /**
    * GPU-contention fallback posture resolved from the stt_fallback_* config
    * keys (server-side). Null/undefined = no fallback endpoint configured.
@@ -88,11 +102,12 @@ export function useRealtimeTranscription(
     useExternalAudio = false,
     useVAD = true,
     backendId,
+    apiToken,
     sttFallback,
   } = options;
 
   // ---------------------------------------------------------------------
-  // STT backend seam selection (config-driven; falls back to speaches)
+  // STT backend seam selection (config-driven; unknown ids warn + default)
   // ---------------------------------------------------------------------
   const backendSelection = useMemo(() => selectSttBackend(backendId), [backendId]);
   const backend = backendSelection.backend;
@@ -108,20 +123,20 @@ export function useRealtimeTranscription(
   const sttDegradedRef = useRef(false);
   const lastSttFailureRef = useRef<string | null>(null);
   const lastHealthReportAtRef = useRef(0);
-  /** Protocol adapter for the current realtime connection (seam). */
+  /** Protocol adapter for the current session (seam). */
   const sttConnectionRef = useRef<SttConnection | null>(null);
   /**
-   * Echo suppression for finalized transcripts: several engines re-deliver a
-   * finalized segment (Speaches echoed one `completed` event 4× in live QA —
-   * duplicate panel items + an extra /api/translate per copy). Rebuilt per
-   * wire session, see activateWireSession below.
+   * Echo suppression for finalized transcripts: backends re-deliver a
+   * finalized segment (live QA echoed one `completed` event 4× — duplicate
+   * panel items + an extra /api/translate per copy). Rebuilt per wire
+   * session, see activateWireSession below.
    */
   const transcriptDeduperRef = useRef<TranscriptDeduper>(createTranscriptDeduper());
   /**
-   * Send-frame coalescer: tiny worklet-quantum frames (5.3ms) stall the
-   * deployed Speaches realtime pipeline (live-verified 2026-11-29 — zero
-   * completions in 38s), so capture frames ride the wire in ~100ms batches.
-   * See REALTIME_AUDIO.sendBatchSamples. Rebuilt per wire session.
+   * Send-frame coalescer: the AudioWorklet quantum produces 5.3ms frames,
+   * which the deployed realtime pipeline stalled on (live-verified
+   * 2026-11-29 — zero completions in 38s), so capture frames ride the wire in
+   * ~100ms batches. See REALTIME_AUDIO.sendBatchSamples. Rebuilt per session.
    */
   const frameBatcherRef = useRef<Pcm16FrameBatcher | null>(null);
 
@@ -147,10 +162,10 @@ export function useRealtimeTranscription(
   const activeEndpointRef = useRef<SttEndpointSource>('primary');
   const [sttOnFallback, setSttOnFallback] = useState(false);
   // Consecutive STT server-error frames on the active endpoint — the signal
-  // the STT-broken-but-socket-alive mode (Speaches 500s on an open session)
-  // gives, where socket reopens keep "succeeding" and the WS-open retry
-  // counter never trips. Resets on a good transcript frame, on a successful
-  // reconnect, and when a failover switch happens.
+  // the STT-broken-but-socket-alive mode (a server that accepts the session
+  // then 500s every utterance) gives, where socket reopens keep "succeeding"
+  // and the open-retry counter never trips. Resets on a good transcript
+  // frame, on a successful reconnect, and when a failover switch happens.
   const errorStreakRef = useRef<number>(0);
 
   /** Coordinates for the active endpoint (primary, or failover target). */
@@ -164,7 +179,7 @@ export function useRealtimeTranscription(
     [baseUrl, model],
   );
 
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef = useRef<SttSocketLike | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | AudioWorkletNode | null>(null);
   const workletNodeRef = useRef<AudioWorkletNode | null>(null); // separate ref for worklet-specific cleanup
@@ -194,8 +209,8 @@ export function useRealtimeTranscription(
   const pendingUpdateRef = useRef<boolean>(false);
   const rafIdRef = useRef<number | null>(null);
 
-  // Pre-warm WebSocket connection (Change C)
-  const preWarmedWsRef = useRef<WebSocket | null>(null);
+  // Pre-warm connection (Change C)
+  const preWarmedWsRef = useRef<SttSocketLike | null>(null);
 
   // Refs for functions called from callbacks (avoids circular dependencies)
   const attemptReconnectRef = useRef<() => Promise<void>>(null!);
@@ -292,12 +307,17 @@ export function useRealtimeTranscription(
   // ---------------------------------------------------------------------
   // Wire helpers — every STT frame goes through the backend seam
   // Audio frames are coalesced to ~100ms batches (REALTIME_AUDIO.
-  // sendBatchSamples) before encoding: the tiny 5.3ms worklet cadence stalls
-  // the deployed Speaches pipeline. Commits drain the batch first so the
+  // sendBatchSamples) before encoding. Commits drain the batch first so the
   // utterance tail reaches the server before the commit lands.
   // ---------------------------------------------------------------------
-  const sendWirePayload = useCallback((ws: WebSocket | null, payload: string | string[]) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  /** Open the transport for a connection: backend shim when present, else WS. */
+  const openWireSocket = useCallback((connection: SttConnection): SttSocketLike => {
+    if (connection.createSocket) return connection.createSocket();
+    return new WebSocket(connection.url);
+  }, []);
+
+  const sendWirePayload = useCallback((ws: SttSocketLike | null, payload: string | string[]) => {
+    if (!ws || ws.readyState !== SOCKET_OPEN) return;
     const payloads = Array.isArray(payload) ? payload : [payload];
     for (const single of payloads) {
       try {
@@ -342,6 +362,12 @@ export function useRealtimeTranscription(
     if (batch) sendWirePayload(wsRef.current, connection.encodeAudioFrame(batch));
   }, [sendWirePayload]);
 
+  /** Is the live transport open enough to accept frames? */
+  const wireOpen = useCallback(
+    () => Boolean(wsRef.current && wsRef.current.readyState === SOCKET_OPEN),
+    [],
+  );
+
   const sendCommit = useCallback(() => {
     const connection = sttConnectionRef.current;
     if (!connection) return;
@@ -355,6 +381,60 @@ export function useRealtimeTranscription(
     const flushed = flushPendingAudio();
     sendWirePayload(wsRef.current, flushed ? [flushed, connection.commitPayload, connection.clearPayload] : [connection.commitPayload, connection.clearPayload]);
   }, [sendWirePayload, flushPendingAudio]);
+
+  // ---------------------------------------------------------------------
+  // Shared VAD gate (web worklet capture + desktop/Tauri capture).
+  // Batch transcription needs client-side utterance boundaries: the gate
+  // drops silence, replays the Silero pre-buffer on speech start, and on
+  // speech end commits + clears so the backend finalizes exactly one
+  // utterance (residual audio can't seed Whisper-style hallucinations).
+  // VAD-not-ready (or disabled) keeps the interim passthrough fallback.
+  // ---------------------------------------------------------------------
+  const gateAndSend = useCallback(async (pcm16: Int16Array) => {
+    if (!useVAD || !vadInitializedRef.current) {
+      // VAD not ready or disabled — send all audio directly (passthrough)
+      lastAudioSentTimeRef.current = Date.now();
+      sendAudioFrame(pcm16);
+      return;
+    }
+    try {
+      const vadService = getVadService();
+      // Downsample from the 24kHz pipeline rate to the VAD's 16kHz.
+      const vadResult = await vadService.processInt16(downsample24to16(pcm16));
+
+      // If speech just started, send pre-buffered audio first (stored at the
+      // VAD's 16kHz — upsample back to the 24kHz pipeline convention).
+      if (vadResult.speechStart) {
+        const preBuffer = vadService.getAndClearPreBuffer();
+        if (preBuffer.length > 0 && wireOpen()) {
+          sendAudioFrame(upsample16to24(preBuffer));
+        }
+      }
+
+      // Send audio if speech is detected OR this is the final chunk where
+      // speech ends. On speechEnd, isSpeech is false but this last chunk
+      // still belongs to the utterance.
+      if (!vadResult.isSpeech && !vadResult.speechStart && !vadResult.speechEnd) {
+        return; // silence never reaches the transcript buffer
+      }
+
+      lastAudioSentTimeRef.current = Date.now();
+      sendAudioFrame(pcm16);
+
+      // On speech end: reset the VAD gate counters (NOT the model — Silero
+      // keeps its hidden state warm for the next segment) and commit + clear
+      // the utterance buffer so the backend finalizes it.
+      if (vadResult.speechEnd) {
+        vadService.reset();
+        sendCommitAndClear();
+      }
+    } catch (error) {
+      console.error('[RealtimeTranscription] VAD inference error, passing audio through:', error);
+      // On VAD error, pass audio through (fallback behavior)
+      lastAudioSentTimeRef.current = Date.now();
+      sendAudioFrame(pcm16);
+    }
+  }, [useVAD, sendAudioFrame, sendCommitAndClear, wireOpen]);
 
   // ---------------------------------------------------------------------
   // Flush pending streaming update (used by Change B — rAF batching)
@@ -444,17 +524,17 @@ export function useRealtimeTranscription(
     if (!decoded) return;
 
     if (decoded.error) {
-      // Server-side problem (e.g. model failed to load): keep capture alive
-      // and surface the degraded state instead of dying silently.
+      // Server-side problem (e.g. model failed to load, busy lock, rejected
+      // token): keep capture alive and surface the degraded state instead of
+      // dying silently.
       console.error('[RealtimeTranscription] STT server error:', decoded.error);
       enterSttDegraded(`STT server error: ${decoded.error}`);
-      // The primary can accept WebSocket connections while STT itself is
-      // broken (Speaches 500s): reopens keep succeeding, so the WS-open
-      // retry counter never trips and these frames are the only signal
-      // such sessions give. Consecutive error frames feed the same
-      // shouldFailoverToFallback budget the reconnect loop uses; a
-      // reconnect already in flight owns the decision until it lands
-      // (flipping mid-flight could strand the session on the primary).
+      // The primary can accept sessions while STT itself is broken: reopens
+      // keep succeeding, so the open-retry counter never trips and these
+      // frames are the only signal such sessions give. Consecutive error
+      // frames feed the same shouldFailoverToFallback budget the reconnect
+      // loop uses; a reconnect already in flight owns the decision until it
+      // lands (flipping mid-flight could strand the session on the primary).
       errorStreakRef.current += 1;
       if (
         !isReconnectingRef.current &&
@@ -489,7 +569,7 @@ export function useRealtimeTranscription(
   // ---------------------------------------------------------------------
   // Send session setup over an opened connection (backend-owned payloads)
   // ---------------------------------------------------------------------
-  const sendConnectionSetup = useCallback((ws: WebSocket, connection: SttConnection) => {
+  const sendConnectionSetup = useCallback((ws: SttSocketLike, connection: SttConnection) => {
     sendWirePayload(ws, connection.setupPayloads);
   }, [sendWirePayload]);
 
@@ -682,7 +762,7 @@ export function useRealtimeTranscription(
         return;
       }
       
-      if (ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
+      if (ws.readyState === SOCKET_CLOSING || ws.readyState === 3 /* CLOSED */) {
         isReconnectingRef.current = true;
         attemptReconnectRef.current();
         return;
@@ -714,12 +794,12 @@ export function useRealtimeTranscription(
 
     // Safety valve: force a reset after maxSessionMs even during speech
     autoResetTimeoutRef.current = setTimeout(() => {
-      if (!isReconnectingRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+      if (!isReconnectingRef.current && wsRef.current?.readyState === SOCKET_OPEN) {
         console.log('[RealtimeTranscription] Auto-reset: max session time reached (safety valve)');
         // Commit and clear any pending audio buffer
         sendCommitAndClear();
         
-        // Close WebSocket but preserve MediaStream
+        // Close the transport but preserve MediaStream
         wsRef.current.close();
         wsRef.current = null;
 
@@ -748,7 +828,7 @@ export function useRealtimeTranscription(
     // Periodic silence check: reset when silence ≥ minSilenceMs
     silenceCheckIntervalRef.current = setInterval(() => {
       if (isReconnectingRef.current) return;
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+      if (!wsRef.current || wsRef.current.readyState !== SOCKET_OPEN) return;
 
       const now = Date.now();
       const sessionMs = now - sessionStartTimeRef.current;
@@ -772,7 +852,7 @@ export function useRealtimeTranscription(
       // Commit and clear any pending audio buffer
       sendCommitAndClear();
       
-      // Close WebSocket but preserve MediaStream
+      // Close the transport but preserve MediaStream
       wsRef.current!.close();
       wsRef.current = null;
 
@@ -809,6 +889,25 @@ export function useRealtimeTranscription(
   }, [sendCommitAndClear]);
 
   // ---------------------------------------------------------------------
+  // VAD model warm-up (shared by web and desktop capture). Audio passes
+  // through unfiltered until the model reports ready.
+  // ---------------------------------------------------------------------
+  const initializeVadInBackground = useCallback(() => {
+    if (!useVAD || vadInitializedRef.current) return;
+    const vadService = getVadService();
+    vadService
+      .initialize()
+      .then(() => {
+        vadInitializedRef.current = true;
+        console.log('[RealtimeTranscription] VAD service initialized');
+      })
+      .catch((err) => {
+        console.error('[RealtimeTranscription] VAD initialization failed, audio will pass through without VAD:', err);
+        vadInitializedRef.current = false;
+      });
+  }, [useVAD]);
+
+  // ---------------------------------------------------------------------
   // Setup realtime transcription (with optional existing MediaStream)
   // ---------------------------------------------------------------------
   const setupRealtimeTranscription = useCallback(async (existingStream?: MediaStream) => {
@@ -825,13 +924,19 @@ export function useRealtimeTranscription(
       });
     }
 
-    // Backend seam: protocol adapter (URL, setup payloads, frame codec).
+    // Backend seam: protocol adapter (frame codec + optional transport shim).
     // The endpoint resolves to the primary — or the failover target once this
     // session has moved onto the configured fallback.
     const endpoint = activeEndpointCoords();
-    const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
+    const connection = backend.openConnection({
+      baseUrl: endpoint.baseUrl,
+      model: endpoint.model,
+      language,
+      intent,
+      ...(apiToken ? { apiToken } : {}),
+    });
     activateWireSession(connection);
-    const ws = new WebSocket(connection.url);
+    const ws = openWireSocket(connection);
 
     wsRef.current = ws;
     mediaStreamRef.current = stream;
@@ -846,20 +951,20 @@ export function useRealtimeTranscription(
     };
 
     ws.onerror = (event) => {
-      console.error('[RealtimeTranscription] WebSocket error:', event);
+      console.error('[RealtimeTranscription] STT transport error:', event);
       ws.close();
     };
 
     ws.onclose = (event) => {
-      console.log('[RealtimeTranscription] WebSocket closed:', event.code, event.reason);
+      console.log('[RealtimeTranscription] STT transport closed:', event.code, event.reason);
     };
 
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => {
         resolve();
       };
-      ws.onclose = () => reject(new Error('Realtime WebSocket closed'));
-      ws.onerror = () => reject(new Error('Realtime WebSocket error'));
+      ws.onclose = () => reject(new Error('STT transport closed before opening'));
+      ws.onerror = () => reject(new Error('STT transport error'));
     });
 
     lastSttFailureRef.current = null;
@@ -867,6 +972,10 @@ export function useRealtimeTranscription(
 
     // Start keepalive
     startKeepalive();
+
+    // Batch capture needs client-side utterance boundaries: warm the VAD in
+    // the background (passthrough until ready).
+    initializeVadInBackground();
 
     const audioContext = new AudioContext({ sampleRate: REALTIME_AUDIO.sampleRate });
     const source = audioContext.createMediaStreamSource(stream);
@@ -877,8 +986,8 @@ export function useRealtimeTranscription(
     const useWorklet = typeof audioContext.audioWorklet !== 'undefined';
 
     const sendPcm16 = (pcm16: Int16Array) => {
-      // Seam: the backend owns the wire encoding
-      sendAudioFrame(pcm16);
+      // Shared VAD gate (silence-drops + commit/clear utterance boundaries)
+      void gateAndSend(pcm16);
     };
 
     if (useWorklet) {
@@ -941,7 +1050,7 @@ export function useRealtimeTranscription(
         return;
       }
 
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      if (!wireOpen()) {
         return;
       }
       const inputData = event.inputBuffer.getChannelData(0);
@@ -958,7 +1067,7 @@ export function useRealtimeTranscription(
     setIsRealtime(true);
 
     console.log('[RealtimeTranscription] Using ScriptProcessorNode fallback for audio capture');
-  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, activateWireSession, handleWireMessage, sendConnectionSetup, sendAudioFrame, startKeepalive, ensureAudioContextRunning]);
+  }, [baseUrl, model, language, intent, apiToken, backend, activeEndpointCoords, activateWireSession, openWireSocket, handleWireMessage, sendConnectionSetup, gateAndSend, initializeVadInBackground, startKeepalive, ensureAudioContextRunning, wireOpen]);
 
   // ---------------------------------------------------------------------
   // Attempt to reconnect with exponential backoff
@@ -1054,84 +1163,18 @@ export function useRealtimeTranscription(
   // Send audio data from external source (Tauri)
   // ---------------------------------------------------------------------
   const sendAudioData = useCallback(async (pcm16: Int16Array) => {
-    console.error('[RealtimeTranscription] sendAudioData called, useVAD:', useVAD, 'samples:', pcm16.length);
-    
     if (!wsRef.current) {
-      console.error('[RealtimeTranscription] sendAudioData called but WebSocket ref is null');
+      console.error('[RealtimeTranscription] sendAudioData called but transport ref is null');
       return;
     }
-    
-    if (wsRef.current.readyState !== WebSocket.OPEN) {
-      console.error(`[RealtimeTranscription] sendAudioData called but WebSocket not open (state: ${wsRef.current.readyState})`);
+    if (wsRef.current.readyState !== SOCKET_OPEN) {
+      console.error(`[RealtimeTranscription] sendAudioData called but transport not open (state: ${wsRef.current.readyState})`);
       return;
     }
-    
-    // VAD filtering (desktop/Tauri path only)
-    if (useVAD && vadInitializedRef.current) {
-      // VAD is ready — filter audio through Silero
-      try {
-        const vadService = getVadService();
-        
-        // Downsample from 24kHz to 16kHz for VAD
-        const audio16k = downsample24to16(pcm16);
-        
-        // Process through VAD
-        const vadResult = await vadService.processInt16(audio16k);
-        
-        // If speech just started, send pre-buffered audio first
-        if (vadResult.speechStart) {
-          const preBuffer = vadService.getAndClearPreBuffer();
-          if (preBuffer.length > 0) {
-            // Pre-buffer is at 16kHz (VAD sample rate) — upsample to 24kHz for Whisper
-            const preBuffer24k = upsample16to24(preBuffer);
-            if (wsRef.current.readyState === WebSocket.OPEN) {
-              sendAudioFrame(preBuffer24k);
-            }
-          }
-        }
-        
-        // Send audio if speech is detected OR this is the final chunk where speech ends.
-        // On speechEnd, isSpeech is false but we still need to send this last chunk.
-        if (!vadResult.isSpeech && !vadResult.speechStart && !vadResult.speechEnd) {
-          // Don't send silence to transcription
-          return;
-        }
-        
-        // Track that we're sending audio
-        lastAudioSentTimeRef.current = Date.now();
-        
-        // Send (seam-encoded) when speech is active
-        if (wsRef.current.readyState === WebSocket.OPEN) {
-          sendAudioFrame(pcm16);
-        }
-        
-        // When speech ends: reset debounce counters and commit audio buffer
-        // so the server finalizes the utterance. Do NOT reset model state —
-        // the Silero model needs its hidden state to stay warm for the next
-        // speech segment.
-        if (vadResult.speechEnd) {
-          vadService.reset();
-          // Commit the audio buffer so the server processes the utterance,
-          // then clear any residual audio to prevent Whisper hallucinations
-          // (repeating garbage like "press again" on silence/noise).
-          if (wsRef.current.readyState === WebSocket.OPEN) {
-            sendCommitAndClear();
-          }
-        }
-      } catch (error) {
-        console.error('[RealtimeTranscription] VAD inference error, passing audio through:', error);
-        // On VAD error, pass audio through (fallback behavior)
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          lastAudioSentTimeRef.current = Date.now();
-          sendAudioFrame(pcm16);
-        }
-      }
-    } else {
-      // VAD not ready or disabled — send all audio directly (passthrough)
-      lastAudioSentTimeRef.current = Date.now();
-      sendAudioFrame(pcm16);
-    }
-  }, [useVAD, sendAudioFrame, sendCommitAndClear]);
+    // Shared VAD gate: silence-drops, pre-buffer replay, commit+clear on
+    // speech end (identical semantics to the web worklet path).
+    await gateAndSend(pcm16);
+  }, [gateAndSend]);
 
   // ---------------------------------------------------------------------
   // Pre-warm WebSocket connection (Change C)
@@ -1142,8 +1185,8 @@ export function useRealtimeTranscription(
     // Skip if we already have a pre-warmed connection that's open or opening
     if (
       preWarmedWsRef.current &&
-      (preWarmedWsRef.current.readyState === WebSocket.OPEN ||
-        preWarmedWsRef.current.readyState === WebSocket.CONNECTING)
+      (preWarmedWsRef.current.readyState === SOCKET_OPEN ||
+        preWarmedWsRef.current.readyState === SOCKET_CONNECTING)
     ) {
       return;
     }
@@ -1154,9 +1197,15 @@ export function useRealtimeTranscription(
     }
 
     const endpoint = activeEndpointCoords();
-    const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
+    const connection = backend.openConnection({
+      baseUrl: endpoint.baseUrl,
+      model: endpoint.model,
+      language,
+      intent,
+      ...(apiToken ? { apiToken } : {}),
+    });
     activateWireSession(connection);
-    const ws = new WebSocket(connection.url);
+    const ws = openWireSocket(connection);
 
     ws.onopen = () => {
       sendConnectionSetup(ws, connection);
@@ -1180,7 +1229,7 @@ export function useRealtimeTranscription(
     };
 
     preWarmedWsRef.current = ws;
-  }, [baseUrl, model, language, intent, backend, activeEndpointCoords, activateWireSession, sendConnectionSetup]);
+  }, [baseUrl, model, language, intent, apiToken, backend, activeEndpointCoords, activateWireSession, openWireSocket, sendConnectionSetup]);
 
   // ---------------------------------------------------------------------
   // Start transcription
@@ -1209,57 +1258,65 @@ export function useRealtimeTranscription(
       if (!useExternalAudio) {
         await setupRealtimeTranscription();
       } else {
-        // For external audio, set up WebSocket — reuse pre-warmed connection if available
-        let ws: WebSocket;
+        // For external audio, set up the transport — reuse a pre-warmed
+        // connection if one is available.
+        let ws: SttSocketLike;
         // Protocol adapter for this session (setup payloads may be re-sent
-        // with current params on a reused pre-warmed socket). The endpoint
+        // with current params on a reused pre-warmed transport). The endpoint
         // resolves to the primary — or the failover target once moved over.
         const endpoint = activeEndpointCoords();
-        const connection = backend.openConnection({ baseUrl: endpoint.baseUrl, model: endpoint.model, language, intent });
+        const connection = backend.openConnection({
+          baseUrl: endpoint.baseUrl,
+          model: endpoint.model,
+          language,
+          intent,
+          ...(apiToken ? { apiToken } : {}),
+        });
         activateWireSession(connection);
+
+        const openFresh = async (): Promise<SttSocketLike> => {
+          const fresh = openWireSocket(connection);
+          await new Promise<void>((resolve, reject) => {
+            fresh.onopen = () => resolve();
+            fresh.onclose = () => reject(new Error('STT transport closed before opening'));
+            fresh.onerror = () => reject(new Error('STT transport error'));
+          });
+          sendConnectionSetup(fresh, connection);
+          return fresh;
+        };
 
         if (preWarmedWsRef.current) {
           const preWarmed = preWarmedWsRef.current;
           preWarmedWsRef.current = null;
 
-          if (preWarmed.readyState === WebSocket.OPEN) {
+          if (preWarmed.readyState === SOCKET_OPEN) {
             // Reuse pre-warmed connection — re-send session.update in case
             // the language or model changed since the connection was warmed
             ws = preWarmed;
             sendConnectionSetup(ws, connection);
-          } else if (preWarmed.readyState === WebSocket.CONNECTING) {
+          } else if (preWarmed.readyState === SOCKET_CONNECTING) {
             // Wait for the in-flight pre-warm to finish (or fail)
             await new Promise<void>((resolve, reject) => {
               preWarmed.onopen = () => resolve();
-              preWarmed.onclose = () => reject(new Error('Realtime WebSocket closed'));
-              preWarmed.onerror = () => reject(new Error('Realtime WebSocket error'));
+              preWarmed.onclose = () => reject(new Error('STT transport closed before opening'));
+              preWarmed.onerror = () => reject(new Error('STT transport error'));
             });
             ws = preWarmed;
             sendConnectionSetup(ws, connection);
           } else {
             // CLOSING/CLOSED — clean up and fall through to a fresh connection
-            if (preWarmed.readyState === WebSocket.CLOSING) {
+            if (preWarmed.readyState === SOCKET_CLOSING) {
               preWarmed.close();
             }
-            ws = new WebSocket(connection.url);
-            await new Promise<void>((resolve, reject) => {
-              ws.onopen = () => resolve();
-              ws.onclose = () => reject(new Error('Realtime WebSocket closed'));
-              ws.onerror = () => reject(new Error('Realtime WebSocket error'));
-            });
-            sendConnectionSetup(ws, connection);
+            ws = await openFresh();
           }
         } else {
-          ws = new WebSocket(connection.url);
-
-          await new Promise<void>((resolve, reject) => {
-            ws.onopen = () => resolve();
-            ws.onclose = () => reject(new Error('Realtime WebSocket closed'));
-            ws.onerror = () => reject(new Error('Realtime WebSocket error'));
-          });
-
-          sendConnectionSetup(ws, connection);
+          ws = await openFresh();
         }
+
+        // Batch capture needs client-side utterance boundaries on the desktop
+        // path too: warm the VAD (passthrough until ready).
+        initializeVadInBackground();
 
         wsRef.current = ws;
 
@@ -1284,21 +1341,7 @@ export function useRealtimeTranscription(
         lastSttFailureRef.current = null;
         startKeepalive();
         setIsRealtime(true);
-
-        // Start loading VAD model in background (don't await — audio passes through until ready)
-        if (useVAD) {
-          console.error('[RealtimeTranscription] Starting VAD model initialization...');
-          const vadService = getVadService();
-          vadService.initialize()
-            .then(() => {
-              vadInitializedRef.current = true;
-              console.error('[RealtimeTranscription] VAD service initialized successfully');
-            })
-            .catch((err) => {
-              console.error('[RealtimeTranscription] VAD initialization failed, audio will pass through without VAD:', err);
-              vadInitializedRef.current = false;
-            });
-        }
+        // (VAD warm-up already kicked off via initializeVadInBackground above.)
       }
       
       // Start health check after successful connection
@@ -1320,7 +1363,7 @@ export function useRealtimeTranscription(
       console.error('Error starting transcription:', err);
       throw err;
     }
-  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, backend, activateWireSession, handleWireMessage, sendConnectionSetup, startKeepalive, reportSttProblem, activeEndpointCoords, useVAD]);
+  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, apiToken, backend, activateWireSession, openWireSocket, handleWireMessage, sendConnectionSetup, initializeVadInBackground, startKeepalive, reportSttProblem, activeEndpointCoords]);
 
   // ---------------------------------------------------------------------
   // Handle visibility change (tab focus/blur)

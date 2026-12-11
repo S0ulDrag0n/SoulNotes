@@ -4,9 +4,12 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { isDesktopMode } from '@/utils/platform';
+// DEPRECATED-SPEACHES-COMPAT — client-safe shim module (load-config imports fs).
+import { LEGACY_RUST_AUDIO_MODELS_COMMAND, mapLegacyRustAudioConfig } from '@/lib/deprecated-audio-config';
 import {
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   DEFAULT_REALTIME_CONFIG,
+  DEFAULT_TTS_CONFIG,
 } from '@/lib/constants';
 
 interface ModelInfo {
@@ -21,8 +24,13 @@ interface Settings {
   openai_compatible_conversation_model: string;
   openai_compatible_translate_model: string;
   openai_compatible_summarize_model: string;
-  speaches_base_url: string;
-  speaches_transcribe_model: string;
+  stt_base_url: string;
+  stt_transcribe_model: string;
+  /** BCP-47 pinned transcription language — audio.cpp rejects bare `zh`. */
+  stt_transcribe_language: string;
+  tts_model: string;
+  tts_voice: string;
+  stt_api_token: string;
 }
 
 interface SettingsModalProps {
@@ -36,8 +44,12 @@ const DEFAULT_SETTINGS: Settings = {
   openai_compatible_conversation_model: '',
   openai_compatible_translate_model: '',
   openai_compatible_summarize_model: '',
-  speaches_base_url: DEFAULT_REALTIME_CONFIG.baseUrl,
-  speaches_transcribe_model: DEFAULT_REALTIME_CONFIG.transcribeModel,
+  stt_base_url: DEFAULT_REALTIME_CONFIG.baseUrl,
+  stt_transcribe_model: DEFAULT_REALTIME_CONFIG.transcribeModel,
+  stt_transcribe_language: DEFAULT_REALTIME_CONFIG.defaultLanguage,
+  tts_model: DEFAULT_TTS_CONFIG.model,
+  tts_voice: DEFAULT_TTS_CONFIG.voice,
+  stt_api_token: '',
 };
 
 /** Per-provider model fetch state */
@@ -171,10 +183,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showOpenAIToken, setShowOpenAIToken] = useState(false);
+  const [showSttToken, setShowSttToken] = useState(false);
 
   // Per-provider model state
   const [openaiModelState, setOpenaiModelState] = useState<ProviderModelState>(initialModelState);
-  const [speachesModelState, setSpeachesModelState] = useState<ProviderModelState>(initialModelState);
+  const [audioModelState, setAudioModelState] = useState<ProviderModelState>(initialModelState);
 
   // Load settings on mount
   useEffect(() => {
@@ -190,8 +203,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     if (settings.openai_compatible_base_url && openaiModelState.models.length === 0 && !openaiModelState.isLoading) {
       fetchModels('openai-compatible');
     }
-    if (settings.speaches_base_url && speachesModelState.models.length === 0 && !speachesModelState.isLoading) {
-      fetchModels('speaches');
+    if (settings.stt_base_url && audioModelState.models.length === 0 && !audioModelState.isLoading) {
+      fetchModels('audio');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -199,23 +212,36 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const loadSettings = async () => {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      const config = await invoke<{
+      // Current Rust binaries return the new stt_*/tts_* names; the mapper is a
+      // defense against OLD pre-Phase-2 binaries still emitting the legacy
+      // triple. No-op on the new shape.
+      const raw = await invoke<Record<string, unknown>>('get_config');
+      const config = mapLegacyRustAudioConfig(raw) as {
         openai_compatible_base_url?: string;
         openai_compatible_api_token?: string;
         openai_compatible_conversation_model?: string;
         openai_compatible_translate_model?: string;
         openai_compatible_summarize_model?: string;
-        speaches_base_url?: string;
-        speaches_transcribe_model?: string;
-      }>('get_config');
+        stt_base_url?: string;
+        stt_transcribe_model?: string;
+        stt_transcribe_language?: string;
+        stt_api_token?: string;
+        tts_model?: string;
+        tts_voice?: string;
+        tts_base_url?: string;
+      };
       setSettings({
         openai_compatible_base_url: config.openai_compatible_base_url || DEFAULT_SETTINGS.openai_compatible_base_url,
         openai_compatible_api_token: config.openai_compatible_api_token || '',
         openai_compatible_conversation_model: config.openai_compatible_conversation_model || '',
         openai_compatible_translate_model: config.openai_compatible_translate_model || '',
         openai_compatible_summarize_model: config.openai_compatible_summarize_model || '',
-        speaches_base_url: config.speaches_base_url || DEFAULT_SETTINGS.speaches_base_url,
-        speaches_transcribe_model: config.speaches_transcribe_model || DEFAULT_SETTINGS.speaches_transcribe_model,
+        stt_base_url: config.stt_base_url || DEFAULT_SETTINGS.stt_base_url,
+        stt_transcribe_model: config.stt_transcribe_model || DEFAULT_SETTINGS.stt_transcribe_model,
+        stt_transcribe_language: config.stt_transcribe_language || DEFAULT_SETTINGS.stt_transcribe_language,
+        tts_model: config.tts_model || DEFAULT_SETTINGS.tts_model,
+        tts_voice: config.tts_voice || DEFAULT_SETTINGS.tts_voice,
+        stt_api_token: config.stt_api_token || '',
       });
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -250,35 +276,42 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   };
 
   // Unified model fetch for any provider
-  const fetchModels = useCallback(async (provider: 'openai-compatible' | 'speaches') => {
+  const fetchModels = useCallback(async (provider: 'openai-compatible' | 'audio') => {
     if (!isDesktopMode()) return;
 
     const setModelState = {
       'openai-compatible': setOpenaiModelState,
-      'speaches': setSpeachesModelState,
+      'audio': setAudioModelState,
     }[provider];
 
     setModelState(prev => ({ ...prev, isLoading: true, error: null }));
 
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      const commandMap = {
-        'openai-compatible': 'fetch_openai_compatible_models',
-        'speaches': 'fetch_speaches_models',
-      } as const;
-
       const argsMap = {
         'openai-compatible': { baseUrl: settings.openai_compatible_base_url, apiToken: settings.openai_compatible_api_token || null },
-        'speaches': { baseUrl: settings.speaches_base_url, apiToken: null },
+        'audio': { baseUrl: settings.stt_base_url, apiToken: settings.stt_api_token || null },
       } as const;
 
-      const models = await invoke<ModelInfo[]>(commandMap[provider], argsMap[provider]);
+      let models: ModelInfo[];
+      if (provider === 'audio') {
+        // Prefer the Phase-2 Rust command name; fall back to the legacy one
+        // while the shipped binary still exposes it (removed with the Rust swap).
+        try {
+          models = await invoke<ModelInfo[]>('fetch_stt_models', argsMap['audio']);
+        } catch {
+          // Pre-Phase-2 binaries still expose the legacy command name (centralized in the labelled loader shim).
+          models = await invoke<ModelInfo[]>(LEGACY_RUST_AUDIO_MODELS_COMMAND, argsMap['audio']);
+        }
+      } else {
+        models = await invoke<ModelInfo[]>('fetch_openai_compatible_models', argsMap['openai-compatible']);
+      }
       setModelState({ models, isLoading: false, error: null });
     } catch (error) {
       const msg = error instanceof Error ? error.message : `Failed to fetch ${provider} models`;
       setModelState({ models: [], isLoading: false, error: msg });
     }
-  }, [settings.openai_compatible_base_url, settings.openai_compatible_api_token, settings.speaches_base_url]);
+  }, [settings.openai_compatible_base_url, settings.openai_compatible_api_token, settings.stt_base_url, settings.stt_api_token]);
 
   if (!isOpen) return null;
 
@@ -288,13 +321,13 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   // Section header with inline refresh icon
   const renderSectionHeader = (
     title: string,
-    provider: 'openai-compatible' | 'speaches',
+    provider: 'openai-compatible' | 'audio',
     state: ProviderModelState,
     disabled: boolean,
   ) => {
     const label = {
       'openai-compatible': 'OpenAI Compatible',
-      'speaches': 'Speaches',
+      'audio': 'audio.cpp server',
     }[provider];
 
     return (
@@ -420,33 +453,85 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     </div>
   );
 
-  // Speaches section (always shown — it's independent of LLM provider)
-  const renderSpeachesSection = () => (
+  // Audio server section (STT + TTS on one audio.cpp endpoint — independent of the LLM backend)
+  const renderAudioSection = () => (
     <div className="space-y-3">
-      {renderSectionHeader('Speaches (Transcription)', 'speaches', speachesModelState, false)}
+      {renderSectionHeader('Audio Server (Transcription + Speech)', 'audio', audioModelState, false)}
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Base URL</span>
+        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Server URL</span>
         <input
           type="text"
-          value={settings.speaches_base_url}
-          onChange={(e) => handleChange('speaches_base_url', e.target.value)}
+          value={settings.stt_base_url}
+          onChange={(e) => handleChange('stt_base_url', e.target.value)}
           className={inputClass}
-          placeholder="http://localhost:10300"
+          placeholder="http://10.61.46.95:10109"
         />
       </label>
 
-      {renderModelError(speachesModelState)}
+      <label className="block">
+        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
+          API Token <span className="text-[#9c8a6f]">(leave empty if the server needs no token)</span>
+        </span>
+        <div className="relative mt-1">
+          <input
+            type={showSttToken ? 'text' : 'password'}
+            value={settings.stt_api_token}
+            onChange={(e) => handleChange('stt_api_token', e.target.value)}
+            className={`${inputClass} pr-10`}
+            placeholder="Optional bearer token"
+          />
+          {renderTokenToggle(showSttToken, () => setShowSttToken(!showSttToken))}
+        </div>
+      </label>
+
+      {renderModelError(audioModelState)}
 
       <label className="block">
         <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Transcribe Model</span>
         <ModelComboInput
-          value={settings.speaches_transcribe_model}
-          onChange={(v) => handleChange('speaches_transcribe_model', v)}
-          models={speachesModelState.models}
-          placeholder="Systran/faster-whisper-large-v3"
+          value={settings.stt_transcribe_model}
+          onChange={(v) => handleChange('stt_transcribe_model', v)}
+          models={audioModelState.models}
+          placeholder="nemotron-asr-stream"
           disabled={false}
-          isLoading={speachesModelState.isLoading}
+          isLoading={audioModelState.isLoading}
+        />
+      </label>
+
+      <label className="block">
+        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
+          Transcribe Language <span className="text-[#9c8a6f]">(e.g. zh-CN — a bare "zh" is rejected)</span>
+        </span>
+        <input
+          type="text"
+          value={settings.stt_transcribe_language}
+          onChange={(e) => handleChange('stt_transcribe_language', e.target.value)}
+          className={inputClass}
+          placeholder="zh-CN"
+        />
+      </label>
+
+      <label className="block">
+        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">TTS Model</span>
+        <ModelComboInput
+          value={settings.tts_model}
+          onChange={(v) => handleChange('tts_model', v)}
+          models={audioModelState.models}
+          placeholder="breeze-tts2"
+          disabled={false}
+          isLoading={audioModelState.isLoading}
+        />
+      </label>
+
+      <label className="block">
+        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">TTS Voice</span>
+        <input
+          type="text"
+          value={settings.tts_voice}
+          onChange={(e) => handleChange('tts_voice', e.target.value)}
+          className={inputClass}
+          placeholder="alloy"
         />
       </label>
     </div>
@@ -484,8 +569,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           {/* LLM backend (OpenAI-compatible /v1 endpoints — includes Ollama's /v1 surface) */}
           {renderOpenAISection()}
 
-          {/* Speaches — always shown */}
-          {renderSpeachesSection()}
+          {/* Audio server — always shown */}
+          {renderAudioSection()}
         </div>
 
         {/* Save message */}

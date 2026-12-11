@@ -5,30 +5,46 @@
 # Default: localhost (override in config.local.yml for production server)
 
 # STT (Speech-to-Text) Backend Selection
-# Names the engine the WebSocket capture pipeline drives. Registered backends
-# live in src/lib/stt (registry); today: "speaches". An unknown value falls
-# back to speaches and surfaces a warning on the STT health badge.
-stt_backend: "speaches"
+# Names the engine the capture pipeline drives. Registered backends live in
+# src/lib/stt (registry); the only engine since the 2026-12 audio.cpp cutover
+# is "audio-cpp". An unknown value falls back to the default and surfaces a
+# warning on the STT health badge.
+stt_backend: "audio-cpp"
 
-# Speaches primary settings — the GPU instance (STT + Kokoro TTS colocated)
-speaches_base_url: "http://127.0.0.1:10300"
-speaches_transcribe_model: "Systran/faster-whisper-large-v3"
-speaches_transcribe_language: "zh"
+# Audio server (audio.cpp) — STT + TTS
+# One server hosts both batch transcription (/v1/audio/transcriptions) and
+# speech (/v1/audio/speech). Web capture/TTS ride the app's server relays
+# (/api/stt/transcribe, /api/tts); the browser never calls this origin.
+# NOTE: this server REJECTS language "zh" (500) — use "zh-CN" (or "en");
+# empty/"auto" = server auto-detect. "vibevoice-asr" is broken on the server
+# — do not pin it. Cold model loads take tens of seconds after a restart.
+stt_base_url: "http://10.61.46.95:10109"
+stt_transcribe_model: "nemotron-asr-stream"
+stt_transcribe_language: "zh-CN"
+# Optional bearer token for the audio server (attached by the server relays;
+# never sent to the browser). Leave null while the server needs no auth.
+stt_api_token: null
 
-# STT GPU-contention fallback posture
-# When the primary STT server is down — or another GPU workload (e.g. Strata
-# holding the graphics card) makes STT inference fail — the capture panel
-# says so (amber badge + banner), live capture keeps retrying in the
-# background, and, with a fallback server configured, moves onto the CPU
-# sidecar after the fast retry budget (3 consecutive failures) is
-# exhausted — counting both failed reconnect attempts and consecutive STT
-# server-error frames on an open connection (Speaches can keep accepting
-# sockets while inference 500s).
+# TTS (Speech) — same audio.cpp server (override base only for split deploys)
+# "breeze-tts2" is the verified pin; "vibevoice-tts" is broken — do not pin.
+# The server ignores response_format and always answers audio/wav.
+tts_model: "breeze-tts2"
+tts_voice: "alloy"                   # GET /v1/audio/voices enumerates the rest
+tts_base_url: null                   # defaults to stt_base_url
+
+# STT contention fallback posture
+# audio.cpp serves ONE inference slot per model: while a live session holds
+# it, other requests 503 (server_busy). When the primary is down — or keeps
+# bouncing a session — the capture panel says so (amber badge + banner), live
+# capture keeps retrying in the background, and, with a fallback endpoint
+# configured, moves onto it after the fast retry budget (3 consecutive
+# failures) is exhausted — counting both failed reconnect attempts and
+# consecutive STT server-error frames on an open connection.
 #
-# Recommended sidecar (STT backend survey 2026-11-29): a second Speaches
-# instance on the official CPU image — ghcr.io/speaches-ai/speaches:latest-cpu
-# with a small or medium multilingual whisper model. It speaks the same
-# /v1/realtime WebSocket API, so only these keys change.
+# Recommended fallback: a second audio.cpp endpoint (own machine or a
+# different model pin — note "vibevoice-asr" is not a usable model). It
+# speaks the same /v1/audio/transcriptions batch API, so only these keys
+# change.
 #
 # Capture sessions always start on the primary; a session that exhausts the
 # fast retry budget switches to the fallback until you stop and restart
@@ -37,10 +53,14 @@ speaches_transcribe_language: "zh"
 # Env mirrors: STT_FALLBACK_BACKEND, STT_FALLBACK_BASE_URL, STT_FALLBACK_MODEL,
 # STT_FALLBACK_ON_GPU_FAILURE, STT_DEGRADED_UI_BANNER.
 stt_fallback_on_gpu_failure: true    # auto-failover when the primary keeps failing (default true)
-stt_fallback_base_url: null          # CPU sidecar origin, e.g. "http://127.0.0.1:10301"
-stt_fallback_backend: "speaches"     # any registered backend id; defaults to stt_backend
-stt_fallback_model: "Systran/faster-whisper-small"  # sidecar runs small/medium
+stt_fallback_base_url: null          # second audio.cpp origin, e.g. "http://127.0.0.1:10109"
+stt_fallback_backend: "audio-cpp"    # any registered backend id; defaults to stt_backend
+stt_fallback_model: "nemotron-asr-stream"  # fallback endpoint's model pin
 stt_degraded_ui_banner: true         # capture panel banner while degraded / on fallback
+
+# DEPRECATED-SPEACHES-COMPAT: legacy speaches_* keys are still read (mapped to
+# stt_*, warn-once naming the stale value) until 2027-06. New configs use only
+# the keys above.
 
 # LLM (Translation, Summarization & Conversation) Settings
 # Single backend: any server implementing the OpenAI /v1/chat/completions API —

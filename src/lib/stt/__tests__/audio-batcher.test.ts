@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // PCM16 send-frame batcher tests — the 5.3ms → ~100ms wire coalescing fix
 // ---------------------------------------------------------------------------
-// Live-verified against the deployed Speaches (2026-11-29): 5.3ms-paced
-// frames stalled completions (zero in 38s); 100ms cadence completed ~1.5s
-// after speech end. The batcher is protocol-free PCM16 concatenation.
+// Live-verified against the deployed legacy realtime backend (2026-11-29):
+// 5.3ms-paced frames stalled completions (zero in 38s); 100ms cadence
+// completed ~1.5s after speech end. The batcher is protocol-free PCM16
+// concatenation (and simply amortizes base64 cost for the batch adapter).
 // ---------------------------------------------------------------------------
 import { describe, it, expect } from 'vitest';
 import { createPcm16FrameBatcher } from '../audio-batcher';

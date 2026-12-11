@@ -15,7 +15,7 @@
 
 export const runtime = 'nodejs';
 
-import { selectSttBackend, mapHealthStatus } from '@/lib/stt';
+import { selectSttBackend, mapHealthStatus, inflightSttCount } from '@/lib/stt';
 import type { SttBackend, SttProbeResult } from '@/lib/stt';
 import { resolveSttRuntimeConfig } from '@/lib/stt/runtime-config';
 import type { SttEndpointSource } from '@/lib/stt/failover';
@@ -59,6 +59,7 @@ async function runCachedProbe(input: {
   deep: boolean;
   forceRefresh: boolean;
   now: number;
+  apiToken?: string | null;
 }): Promise<{ result: SttProbeResult; at: number }> {
   const key = probeCacheKey(input.baseUrl, input.model, input.deep);
   const cached = getProbeCache(key);
@@ -72,6 +73,7 @@ async function runCachedProbe(input: {
       baseUrl: input.baseUrl,
       model: input.model,
       deep: input.deep,
+      ...(input.apiToken ? { apiToken: input.apiToken } : {}),
     });
   } catch (error) {
     probeResult = {
@@ -111,7 +113,10 @@ export async function GET(request: Request) {
   const selection = selectSttBackend(runtime.backendId);
 
   const params = new URL(request.url).searchParams;
-  const deep = params.get('deep') !== '0';
+  // Deep probes grab audio.cpp's single per-model inference lock. While the
+  // transcribe relay has a batch in flight (live capture mid-utterance) we
+  // stay shallow so the badge never contends with (or 503-bounces) a session.
+  const deep = params.get('deep') !== '0' && inflightSttCount() === 0;
   const forceRefresh = params.get('refresh') === '1';
   const now = Date.now();
 
@@ -133,6 +138,7 @@ export async function GET(request: Request) {
           deep,
           forceRefresh,
           now,
+          apiToken: runtime.apiToken,
         })
       : Promise.resolve(null);
 
@@ -144,6 +150,7 @@ export async function GET(request: Request) {
       deep,
       forceRefresh,
       now,
+      apiToken: runtime.apiToken,
     }),
     fbProbePromise,
   ]);

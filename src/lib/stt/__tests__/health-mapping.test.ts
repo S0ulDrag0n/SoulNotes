@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mapHealthStatus, STT_HEALTH_PROBE_TTL_MS, type ReportedSttEvent } from '../health';
+import { probeAudioCppHealth } from '../audiocpp';
 import {
   recordSttClientEvent,
   getReportedSttEvent,
@@ -299,19 +300,19 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
   });
 
   it('maps a probe against an unreachable STT server to status down', async () => {
-    // Stubbed fetch fails the /v1/models probe: the route must report a
-    // real, reachable: false state instead of pretending the STT is fine.
+    // Stubbed fetch fails the GET /health reachability probe: the route must
+    // report a real, reachable: false state instead of pretending fine.
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
-    vi.stubEnv('STT_BACKEND', 'speaches');
-    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
-    vi.stubEnv('SPEACHES_TRANSCRIBE_MODEL', 'Systran/faster-whisper-large-v3');
+    vi.stubEnv('STT_BACKEND', 'audio-cpp');
+    vi.stubEnv('STT_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_TRANSCRIBE_MODEL', 'nemotron-asr-stream');
 
     const { GET } = await import('../../../app/api/stt/health/route');
     const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
     expect(response.status).toBe(200);
 
     const body = await response.json();
-    expect(body.backend).toBe('speaches');
+    expect(body.backend).toBe('audio-cpp');
     expect(body.backendKnown).toBe(true);
     expect(body.probe.reachable).toBe(false);
     expect(body.probe.loadable).toBe(false);
@@ -330,13 +331,13 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
     const body = await response.json();
     expect(body.backendKnown).toBe(false);
     expect(body.backendWarning).toContain('does-not-exist');
-    expect(body.backend).toBe('speaches');
+    expect(body.backend).toBe('audio-cpp');
     expect(body.requestedBackend).toBe('does-not-exist');
   }, 15_000);
 
   it('probes the configured fallback alongside an unreachable primary', async () => {
-    // Primary (:59999) refuses connections; the CPU sidecar (:59998) answers
-    // its model registry + a real inference probe.
+    // Primary (:59999) refuses connections; the second audio.cpp instance
+    // (:59998) answers /health, its model registry, and a deep inference.
     vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
       const url = typeof input === 'string'
         ? input
@@ -347,17 +348,23 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
       if (url.includes('/v1/audio/transcriptions')) {
         return new Response(JSON.stringify({ text: '' }), { status: 200 });
       }
+      if (url.includes('/v1/audio/voices')) {
+        return new Response(JSON.stringify({ voices: ['demo_1_man'] }), { status: 200 });
+      }
       if (url.includes('/v1/models')) {
-        return new Response(JSON.stringify({ data: [{ id: 'Systran/faster-whisper-small' }] }), { status: 200 });
+        return new Response(JSON.stringify({ data: [{ id: 'nemotron-asr-stream' }] }), { status: 200 });
+      }
+      if (url.includes('/health')) {
+        return new Response(JSON.stringify({ status: 'ok', version: 'dev', models: ['nemotron-asr-stream'] }), { status: 200 });
       }
       throw new Error(`unexpected probe URL: ${url}`);
     }));
-    vi.stubEnv('STT_BACKEND', 'speaches');
-    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
-    vi.stubEnv('SPEACHES_TRANSCRIBE_MODEL', 'Systran/faster-whisper-large-v3');
+    vi.stubEnv('STT_BACKEND', 'audio-cpp');
+    vi.stubEnv('STT_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_TRANSCRIBE_MODEL', 'nemotron-asr-stream');
     vi.stubEnv('STT_FALLBACK_BASE_URL', 'http://127.0.0.1:59998');
-    vi.stubEnv('STT_FALLBACK_MODEL', 'Systran/faster-whisper-small');
-    // Flag unset → defaults to true (researcher posture).
+    vi.stubEnv('STT_FALLBACK_MODEL', 'nemotron-asr-stream');
+    // Flag unset → defaults to true (contention posture).
 
     const { GET } = await import('../../../app/api/stt/health/route');
     const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
@@ -368,9 +375,9 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
 
     expect(body.fallback.configured).toBe(true);
     expect(body.fallback.enabled).toBe(true);
-    expect(body.fallback.backend).toBe('speaches');
+    expect(body.fallback.backend).toBe('audio-cpp');
     expect(body.fallback.baseUrl).toBe('http://127.0.0.1:59998');
-    expect(body.fallback.model).toBe('Systran/faster-whisper-small');
+    expect(body.fallback.model).toBe('nemotron-asr-stream');
     expect(body.fallback.status).toBe('ok');
     expect(body.fallback.probe.inferenceOk).toBe(true);
   }, 15_000);
@@ -385,8 +392,9 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
       if (url.includes(':59999')) throw new Error('ECONNREFUSED');
       throw new Error(`fallback must not be probed: ${url}`);
     }));
-    vi.stubEnv('STT_BACKEND', 'speaches');
-    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_BACKEND', 'audio-cpp');
+    vi.stubEnv('STT_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_TRANSCRIBE_MODEL', 'nemotron-asr-stream');
     vi.stubEnv('STT_FALLBACK_BASE_URL', 'http://127.0.0.1:59998');
     vi.stubEnv('STT_FALLBACK_ON_GPU_FAILURE', 'false');
 
@@ -401,7 +409,8 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
 
   it('reports an unconfigured fallback as configured: false', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
-    vi.stubEnv('SPEACHES_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_BASE_URL', 'http://127.0.0.1:59999');
+    vi.stubEnv('STT_TRANSCRIBE_MODEL', 'nemotron-asr-stream');
 
     const { GET } = await import('../../../app/api/stt/health/route');
     const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
@@ -428,5 +437,170 @@ describe('GET /api/stt/health maps probe results for the badge', () => {
     }));
     expect(getReportedSttEvent('fallback')?.message).toBe('fallback also dropped');
     expect(getReportedSttEvent('primary')).toBeNull();
+  }, 15_000);
+});
+
+// ---------------------------------------------------------------------------
+// audio.cpp health probe policy (§9 of the migration plan)
+// ---------------------------------------------------------------------------
+
+/** Fetch stub answering a healthy audio.cpp server (pin registered). */
+function healthyServerFetch(overrides?: (url: string) => Response | null) {
+  return vi.fn(async (input: unknown) => {
+    const url = String(input instanceof URL ? input.href : input);
+    const custom = overrides?.(url);
+    if (custom) return custom;
+    if (url.includes('/health')) {
+      return new Response(
+        JSON.stringify({ status: 'ok', backend: 'cuda', version: 'dev', models: ['nemotron-asr-stream', 'breeze-tts2'] }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/v1/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'nemotron-asr-stream' }, { id: 'breeze-tts2' }] }), { status: 200 });
+    }
+    if (url.includes('/v1/audio/transcriptions')) {
+      return new Response(JSON.stringify({ text: '' }), { status: 200 });
+    }
+    if (url.includes('/v1/audio/voices')) {
+      return new Response(JSON.stringify({ voices: ['demo_1_man'] }), { status: 200 });
+    }
+    throw new Error(`unexpected probe URL: ${url}`);
+  });
+}
+
+describe('probeAudioCppHealth (audio.cpp probe policy)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('echoes the server version in the deep-probe detail (dev-build drift visibility)', async () => {
+    vi.stubGlobal('fetch', healthyServerFetch());
+    const result = await probeAudioCppHealth({
+      baseUrl: 'http://audio.test:10109',
+      model: 'nemotron-asr-stream',
+      deep: true,
+    });
+    expect(result.reachable).toBe(true);
+    expect(result.loadable).toBe(true);
+    expect(result.inferenceOk).toBe(true);
+    expect(result.detail).toContain('audio.cpp vdev');
+  });
+
+  it('deep 503/server_busy maps to ok-with-busy-detail (never false-degraded red)', async () => {
+    vi.stubGlobal('fetch', healthyServerFetch((url) =>
+      url.includes('/v1/audio/transcriptions')
+        ? new Response(JSON.stringify({ error: { code: 'server_busy' } }), { status: 503 })
+        : null,
+    ));
+    const result = await probeAudioCppHealth({
+      baseUrl: 'http://audio.test:10109',
+      model: 'nemotron-asr-stream',
+      deep: true,
+    });
+    expect(result.reachable).toBe(true);
+    expect(result.loadable).toBe(true); // still ok on the badge…
+    expect(result.inferenceOk).toBe(false); // …but the probe knows it bounced
+    expect(result.error).toBeUndefined();
+    expect(result.detail).toContain('busy');
+
+    // mapHealthStatus renders that shape as ok, not degraded/down.
+    const mapped = mapHealthStatus({ probe: result, probeAt: NOW, reported: null, now: NOW });
+    expect(mapped.status).toBe('ok');
+    expect(mapped.detail).toContain('busy');
+  });
+
+  it('401 on reachability answers as a distinct actionable token error', async () => {
+    vi.stubGlobal('fetch', healthyServerFetch((url) =>
+      url.includes('/health') ? new Response('{}', { status: 401 }) : null,
+    ));
+    const result = await probeAudioCppHealth({
+      baseUrl: 'http://audio.test:10109',
+      model: 'nemotron-asr-stream',
+      deep: false,
+    });
+    expect(result.reachable).toBe(true);
+    expect(result.loadable).toBe(false);
+    expect(result.error).toContain('rejected the API token (401)');
+
+    const mapped = mapHealthStatus({ probe: result, probeAt: NOW, reported: null, now: NOW });
+    expect(mapped.status).toBe('degraded');
+    expect(mapped.detail).toContain('token');
+  });
+
+  it('falls back to the /health models array when /v1/models is empty', async () => {
+    vi.stubGlobal('fetch', healthyServerFetch((url) =>
+      url.includes('/v1/models')
+        ? new Response(JSON.stringify({ data: [] }), { status: 200 })
+        : null,
+    ));
+    const result = await probeAudioCppHealth({
+      baseUrl: 'http://audio.test:10109',
+      model: 'nemotron-asr-stream',
+      deep: false,
+    });
+    expect(result.loadable).toBe(true);
+    expect(result.availableModels).toContain('nemotron-asr-stream');
+  });
+
+  it('an unregistered pin is reported loadable:false with the model name', async () => {
+    vi.stubGlobal('fetch', healthyServerFetch());
+    const result = await probeAudioCppHealth({
+      baseUrl: 'http://audio.test:10109',
+      model: 'vibevoice-asr', // known-broken pin
+      deep: false,
+    });
+    expect(result.reachable).toBe(true);
+    expect(result.loadable).toBe(false);
+    expect(result.error).toContain('vibevoice-asr');
+  });
+
+  it('shallow probes never touch the inference endpoint', async () => {
+    const fetchMock = healthyServerFetch((url) => {
+      if (url.includes('/v1/audio/transcriptions')) throw new Error('deep probe must not fire');
+      return null;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await probeAudioCppHealth({
+      baseUrl: 'http://audio.test:10109',
+      model: 'nemotron-asr-stream',
+      deep: false,
+    });
+    expect(result.loadable).toBe(true);
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/v1/audio/transcriptions'))).toBe(false);
+  });
+});
+
+describe('GET /api/stt/health deep-probe gate (in-flight contention policy)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('stays shallow while the transcribe relay has a batch in flight', async () => {
+    vi.stubEnv('STT_BASE_URL', 'http://audio.test:10109');
+    vi.stubEnv('STT_TRANSCRIBE_MODEL', 'nemotron-asr-stream');
+    vi.stubGlobal('fetch', healthyServerFetch((url) => {
+      if (url.includes('/v1/audio/transcriptions')) throw new Error('deep probe must not fire during live capture');
+      return null;
+    }));
+
+    const { trackInflightStt } = await import('../server-inflight');
+    const { GET } = await import('../../../app/api/stt/health/route');
+
+    // Hold an "in-flight" batch while the health route runs.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const inflight = trackInflightStt(() => gate);
+
+    const response = await GET(new Request('http://localhost/api/stt/health?refresh=1'));
+    const body = await response.json();
+    release();
+    await inflight;
+
+    expect(body.probe.deep).toBe(false); // gated despite no deep=0 param
+    expect(body.probe.inferenceOk).toBeNull();
+    expect(body.status).toBe('ok');
   }, 15_000);
 });

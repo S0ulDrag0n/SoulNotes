@@ -112,18 +112,18 @@ OPENAI_COMPATIBLE_CONVERSATION_MODEL=my-chat-model
 # Build the image
 docker build -t soulnotes:latest .
 
-# Run with Ollama (default)
+# Run with Ollama (default) — the audio.cpp defaults need no env at all;
+# pass STT_*/TTS_* only to point at a different audio server
 docker run --rm -p 3000:3000 \
-  -e SPEACHES_BASE_URL=http://127.0.0.1:10300 \
-  -e SPEACHES_TRANSCRIBE_MODEL=Systran/faster-whisper-large-v3 \
-  -e SPEACHES_TRANSCRIBE_LANGUAGE=zh \
+  -e STT_BASE_URL=http://10.61.46.95:10109 \
+  -e STT_TRANSCRIBE_MODEL=nemotron-asr-stream \
+  -e STT_TRANSCRIBE_LANGUAGE=zh-CN \
+  -e TTS_MODEL=breeze-tts2 \
+  -e TTS_VOICE=alloy \
   -e OLLAMA_BASE_URL=http://127.0.0.1:10102 \
   -e OLLAMA_TRANSLATE_MODEL=aya-expanse:latest \
   -e OLLAMA_SUMMARIZE_MODEL=phi4:latest \
   -e OLLAMA_CONVERSATION_MODEL=aya-expanse:latest \
-  -e NEXT_PUBLIC_SPEACHES_BASE_URL=http://127.0.0.1:10300 \
-  -e NEXT_PUBLIC_SPEACHES_TRANSCRIBE_MODEL=Systran/faster-whisper-large-v3 \
-  -e NEXT_PUBLIC_SPEACHES_TTS_MODEL=kokoro-tts \
   soulnotes:latest
 
 # Run with OpenAI-compatible provider
@@ -133,12 +133,9 @@ docker run --rm -p 3000:3000 \
   -e OPENAI_COMPATIBLE_TRANSLATE_MODEL=my-translate-model \
   -e OPENAI_COMPATIBLE_SUMMARIZE_MODEL=my-summarize-model \
   -e OPENAI_COMPATIBLE_CONVERSATION_MODEL=my-chat-model \
-  -e SPEACHES_BASE_URL=http://127.0.0.1:10300 \
-  -e SPEACHES_TRANSCRIBE_MODEL=Systran/faster-whisper-large-v3 \
-  -e SPEACHES_TRANSCRIBE_LANGUAGE=zh \
-  -e NEXT_PUBLIC_SPEACHES_BASE_URL=http://127.0.0.1:10300 \
-  -e NEXT_PUBLIC_SPEACHES_TRANSCRIBE_MODEL=Systran/faster-whisper-large-v3 \
-  -e NEXT_PUBLIC_SPEACHES_TTS_MODEL=kokoro-tts \
+  -e STT_BASE_URL=http://10.61.46.95:10109 \
+  -e STT_TRANSCRIBE_MODEL=nemotron-asr-stream \
+  -e STT_TRANSCRIBE_LANGUAGE=zh-CN \
   soulnotes:latest
 ```
 
@@ -172,29 +169,55 @@ Create a `.env.local` file with the following variables:
 | `OPENAI_COMPATIBLE_SUMMARIZE_MODEL` | Summarization model | (must set) |
 | `OPENAI_COMPATIBLE_CONVERSATION_MODEL` | Conversation model | (must set) |
 
-### Speech/Transcription Configuration
+### Audio Server (audio.cpp — STT + TTS)
+
+Transcription and text-to-speech are served by one
+[audio.cpp](https://github.com/0xShug0/audio.cpp) server (`audiocpp_server`).
+The built-in default `http://10.61.46.95:10109` works out of the box — the
+desktop app boots with **no config file at all**. Server health:
+`GET /health`; model inventory: `GET /v1/models`.
+
+> <!-- DEPRECATED-SPEACHES-COMPAT --> **Breaking change (2026-12):** the old audio backend was removed; the legacy `speaches_*` and `NEXT_PUBLIC_SPEACHES_*` names are dead.
+> <!-- DEPRECATED-SPEACHES-COMPAT --> Old `speaches_*` keys in `config.yml` are still read (mapped to `stt_*`, warned once, until 2027-06) — and a config value still beats the new default, so update any file that pins the retired `:10300` host (Settings or edit the file). Migration record: [`plans/audiocpp-stt-migration.md`](plans/audiocpp-stt-migration.md).
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SPEACHES_BASE_URL` | Speeches API endpoint (server) | `http://127.0.0.1:10300` |
-| `SPEACHES_TRANSCRIBE_MODEL` | Transcription model | `Systran/faster-whisper-large-v3` |
-| `SPEACHES_TRANSCRIBE_LANGUAGE` | Source language code | `zh` |
+| `STT_BACKEND` | STT engine (only registered backend: `audio-cpp`) | `audio-cpp` |
+| `STT_BASE_URL` | audio.cpp origin — serves both STT and TTS | `http://10.61.46.95:10109` |
+| `STT_TRANSCRIBE_MODEL` | Transcription model pin (`vibevoice-asr` is broken server-side — do not pin) | `nemotron-asr-stream` |
+| `STT_TRANSCRIBE_LANGUAGE` | Source language — full locales only (`zh-CN`, `en`); bare `zh` is rejected by the server; empty/`auto` = auto-detect | `zh-CN` |
+| `STT_API_TOKEN` | Optional bearer token. The server needs **no auth today**; set it the day bearer auth is enabled. Attached by the server-side relays — never sent to the browser. | (none) |
+| `TTS_MODEL` | Speech model pin (`vibevoice-tts` is broken server-side — do not pin) | `breeze-tts2` |
+| `TTS_VOICE` | Voice id; enumerate the rest from `GET /v1/audio/voices` | `alloy` |
+| `TTS_BASE_URL` | Optional override for split STT/TTS deployments | (= `STT_BASE_URL`) |
 
-### Client-side Variables (NEXT_PUBLIC_ prefix)
+Behavior notes:
 
-These variables are exposed to the browser and are required for realtime transcription and TTS:
+- **Live capture is VAD-bounded and finals-only.** The server exposes no
+  WebSocket, so each client-VAD-delimited utterance is sent as one batch
+  `POST /v1/audio/transcriptions`; text lands ~1–2 s after you pause.
+- **TTS always replies `audio/wav` 24 kHz mono** — the server ignores
+  `response_format`.
+- The server runs **one inference slot per model**; a second simultaneous
+  session gets `503 server_busy` and the UI shows a degraded badge (the
+  optional `stt_fallback_*` keys can point at a second audio.cpp instance).
+- First request after a server restart may take tens of seconds (lazy
+  model load).
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `NEXT_PUBLIC_SPEACHES_BASE_URL` | Speeches API endpoint (client) | `http://127.0.0.1:10300` |
-| `NEXT_PUBLIC_SPEACHES_TRANSCRIBE_MODEL` | Realtime transcription model | `Systran/faster-whisper-large-v3` |
-| `NEXT_PUBLIC_SPEACHES_TTS_MODEL` | Text-to-speech model | `kokoro-tts` |
+Web pages call the app's own relays (`/api/stt/transcribe`, `/api/tts`,
+`/api/tts/voices`); the browser never contacts the audio server directly
+(CORS is disabled there). The desktop app talks to it directly through
+Tauri's HTTP plugin.
 
 ## API Endpoints
 
-- `POST /api/transcribe` - Transcribe audio file
+- `POST /api/stt/transcribe` - audio.cpp relay: batch transcription (web live capture)
+- `POST /api/tts` - audio.cpp relay: text-to-speech (replies audio/wav 24 kHz)
+- `GET /api/tts/voices` - audio.cpp relay: enumerate TTS voices
+- `GET /api/stt/health` - audio server health (STT badge)
 - `POST /api/translate` - Translate text between languages
 - `POST /api/summarize` - Summarize text content
+- `POST /api/meeting-report` - Generate meeting report
 - `POST /api/conversation` - AI conversation partner endpoint
 - `GET /api/config` - Get frontend configuration
 

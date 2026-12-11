@@ -14,8 +14,13 @@
 
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
-import type { ChineseVariant, RealtimeConfig, ActivePanel } from './types';
-import { DEFAULT_REALTIME_CONFIG, DEFAULT_LANGUAGE_SETTINGS } from '@/lib/constants';
+import type { ChineseVariant, RealtimeConfig, TtsConfig, ActivePanel } from './types';
+import {
+  API_ROUTES,
+  DEFAULT_REALTIME_CONFIG,
+  DEFAULT_LANGUAGE_SETTINGS,
+  DEFAULT_TTS_CONFIG,
+} from '@/lib/constants';
 import { DEFAULT_STT_BACKEND_ID } from '@/lib/stt';
 
 interface AppState {
@@ -29,12 +34,15 @@ interface AppState {
   
   // Config
   realtimeConfig: RealtimeConfig;
+  /** Speech-synthesis pin (audio.cpp), resolved via /api/config on web. */
+  ttsConfig: TtsConfig;
   
   // Actions
   setSourceLanguage: (lang: string, variant?: ChineseVariant) => void;
   setTargetLanguage: (lang: string) => void;
   setActivePanel: (panel: ActivePanel) => void;
   updateRealtimeConfig: (config: Partial<RealtimeConfig>) => void;
+  updateTtsConfig: (config: Partial<TtsConfig>) => void;
   resetToDefaults: () => void;
 }
 
@@ -48,10 +56,17 @@ const initialState = {
     transcribeModel: DEFAULT_REALTIME_CONFIG.transcribeModel,
     defaultLanguage: DEFAULT_REALTIME_CONFIG.defaultLanguage,
     backendId: DEFAULT_STT_BACKEND_ID,
+    // Web capture rides the server relay (the audio.cpp host has no CORS).
+    relayPath: API_ROUTES.sttTranscribe,
+    hasApiToken: false,
     // Fallback posture stays empty server-default; /api/config resolves the
     // stt_fallback_* keys on mount.
     sttFallback: null,
     sttDegradedUiBanner: true,
+  },
+  ttsConfig: {
+    model: DEFAULT_TTS_CONFIG.model,
+    voice: DEFAULT_TTS_CONFIG.voice,
   },
 };
 
@@ -90,6 +105,14 @@ export const useAppStoreInternal = create<AppState>()(
         'updateRealtimeConfig'
       ),
       
+      updateTtsConfig: (config) => set(
+        (state) => ({
+          ttsConfig: { ...state.ttsConfig, ...config },
+        }),
+        false,
+        'updateTtsConfig'
+      ),
+      
       resetToDefaults: () => set(
         initialState,
         false,
@@ -116,12 +139,14 @@ export function useAppState() {
     targetLanguage: store.targetLanguage,
     activePanel: store.activePanel,
     realtimeConfig: store.realtimeConfig,
+    ttsConfig: store.ttsConfig,
     
     // Actions
     setSourceLanguage: store.setSourceLanguage,
     setTargetLanguage: store.setTargetLanguage,
     setActivePanel: store.setActivePanel,
     updateRealtimeConfig: store.updateRealtimeConfig,
+    updateTtsConfig: store.updateTtsConfig,
     resetToDefaults: store.resetToDefaults,
   };
 }

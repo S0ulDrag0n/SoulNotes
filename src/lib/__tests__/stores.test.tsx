@@ -15,6 +15,10 @@ vi.mock('../../lib/constants', async (importOriginal) => ({
     transcribeModel: 'whisper',
     defaultLanguage: 'en',
   },
+  DEFAULT_TTS_CONFIG: {
+    model: 'mock-tts-model',
+    voice: 'mock-tts-voice',
+  },
 }));
 
 // Import after mocks are set up
@@ -33,11 +37,12 @@ function TestComponent() {
     chineseVariant,
     activePanel,
     realtimeConfig,
-    setSourceLanguage, 
-    setTargetLanguage, 
+    ttsConfig,
+    setSourceLanguage,
+    setTargetLanguage,
     setActivePanel,
     updateRealtimeConfig,
-    resetToDefaults 
+    resetToDefaults
   } = useAppStoreInternal();
   
   return (
@@ -47,6 +52,9 @@ function TestComponent() {
       <span data-testid="chinese-variant">{chineseVariant}</span>
       <span data-testid="active-panel">{activePanel}</span>
       <span data-testid="base-url">{realtimeConfig.baseUrl}</span>
+      <span data-testid="backend-id">{realtimeConfig.backendId}</span>
+      <span data-testid="tts-model">{ttsConfig.model}</span>
+      <span data-testid="tts-voice">{ttsConfig.voice}</span>
       <button onClick={() => setSourceLanguage('fr')} data-testid="set-french">
         Set French
       </button>
@@ -157,6 +165,19 @@ describe('useAppState', () => {
       render(<TestComponent />);
       
       expect(screen.getByTestId('base-url').textContent).toBe('http://localhost:8000');
+    });
+
+    it('defaults the STT engine to the audio.cpp seam', () => {
+      render(<TestComponent />);
+
+      expect(screen.getByTestId('backend-id').textContent).toBe('audio-cpp');
+    });
+
+    it('carries a ttsConfig slice defaulting from DEFAULT_TTS_CONFIG', () => {
+      render(<TestComponent />);
+
+      expect(screen.getByTestId('tts-model').textContent).toBe('mock-tts-model');
+      expect(screen.getByTestId('tts-voice').textContent).toBe('mock-tts-voice');
     });
 
     it('should update realtime config', async () => {

@@ -9,6 +9,31 @@ import type {
   AudioDevice,
 } from './types';
 import type { LearningProfile } from '@/types/conversation';
+// DEPRECATED-SPEACHES-COMPAT — client-safe shim module (load-config imports fs).
+import { mapLegacyRustAudioConfig } from './deprecated-audio-config';
+
+/**
+ * Shape of the Rust `get_config` command as consumed by JS. The audio keys
+ * are the NEW names; Phase 2's Rust field swap makes this exact (until then
+ * the compat mapper in `load-config.ts` rewrites the old triple).
+ */
+export interface TauriAppConfig {
+  mic_device?: string;
+  system_audio_device?: string;
+  capture_mode?: string;
+  openai_compatible_base_url?: string;
+  openai_compatible_api_token?: string;
+  openai_compatible_translate_model?: string;
+  openai_compatible_summarize_model?: string;
+  openai_compatible_conversation_model?: string;
+  stt_base_url?: string;
+  stt_transcribe_model?: string;
+  stt_transcribe_language?: string;
+  stt_api_token?: string;
+  tts_model?: string;
+  tts_voice?: string;
+  tts_base_url?: string;
+}
 
 // ---------------------------------------------------------------------
 // Lazy import Tauri APIs to avoid errors in browser mode
@@ -144,34 +169,14 @@ export const tauriAudioDeviceService: IAudioDeviceService = {
     });
   },
 
-  async getConfig(): Promise<{
-    mic_device?: string;
-    system_audio_device?: string;
-    capture_mode?: string;
-    openai_compatible_base_url?: string;
-    openai_compatible_api_token?: string;
-    openai_compatible_translate_model?: string;
-    openai_compatible_summarize_model?: string;
-    openai_compatible_conversation_model?: string;
-    speaches_base_url?: string;
-    speaches_transcribe_model?: string;
-    speaches_transcribe_language?: string;
-  }> {
+  async getConfig(): Promise<TauriAppConfig> {
     const { invoke } = await getTauri();
     try {
-      return await invoke<{
-        mic_device?: string;
-        system_audio_device?: string;
-        capture_mode?: string;
-        openai_compatible_base_url?: string;
-        openai_compatible_api_token?: string;
-        openai_compatible_translate_model?: string;
-        openai_compatible_summarize_model?: string;
-        openai_compatible_conversation_model?: string;
-        speaches_base_url?: string;
-        speaches_transcribe_model?: string;
-        speaches_transcribe_language?: string;
-      }>('get_config');
+      const raw = await invoke<Record<string, unknown>>('get_config');
+      // Current Rust binaries emit the new stt_*/tts_* key names directly; the
+      // mapper below is defense-only, rewriting the legacy triple an OLD
+      // pre-Phase-2 binary might still return. No-op on the new shape.
+      return mapLegacyRustAudioConfig(raw) as TauriAppConfig;
     } catch {
       return {};
     }

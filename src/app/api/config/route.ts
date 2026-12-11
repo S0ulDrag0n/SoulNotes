@@ -3,12 +3,13 @@ export const runtime = 'nodejs';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import {
+  API_ROUTES,
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   DEFAULT_TRANSLATE_PROMPT,
   DEFAULT_SUMMARIZE_PROMPT,
   CONFIG_PATHS,
 } from '@/lib/constants';
-import { resolveSttRuntimeConfig } from '@/lib/stt/runtime-config';
+import { resolveSttRuntimeConfig, resolveTtsRuntimeConfig } from '@/lib/stt/runtime-config';
 
 interface AppConfig {
   openai_compatible_base_url?: string;
@@ -95,19 +96,34 @@ function loadConfig(): AppConfig {
 export async function GET() {
   const fileConfig = loadConfig();
   const stt = resolveSttRuntimeConfig();
+  const tts = resolveTtsRuntimeConfig();
 
   return Response.json({
     // STT backend selection (the capture pipeline's engine seam), resolved
-    // through the shared runtime config so /api/config and /api/stt/health
-    // agree on the endpoint set (primary + fallback posture).
+    // through the shared runtime config so /api/config, /api/stt/health and
+    // the relays agree on the endpoint set (primary + fallback posture).
     sttBackend: stt.backendId,
-    speachesBaseUrl: stt.baseUrl,
-    speachesTranscribeModel: stt.model,
-    speachesTranscribeLanguage: stt.language,
+    sttBaseUrl: stt.baseUrl,
+    sttTranscribeModel: stt.model,
+    sttTranscribeLanguage: stt.language,
+    /**
+     * Web capture/TTS always ride these server relays (the audio.cpp host has
+     * no CORS), so clients get paths rather than an origin to fetch.
+     */
+    sttRelayPath: API_ROUTES.sttTranscribe,
+    // True when a bearer token is configured — the token itself is NEVER
+    // emitted (same non-exposure posture as openaiCompatibleApiToken).
+    sttHasApiToken: Boolean(stt.apiToken),
     // GPU-contention fallback posture (stt_fallback_* keys); null when no
     // fallback server is configured.
     sttFallback: stt.fallback,
     sttDegradedUiBanner: stt.degradedUiBanner,
+
+    // Speech synthesis (audio.cpp /v1/audio/speech — always answers WAV).
+    ttsModel: tts.model,
+    ttsVoice: tts.voice,
+    ttsRelayPath: API_ROUTES.tts,
+    ttsVoicesPath: API_ROUTES.ttsVoices,
 
     // LLM config (OpenAI-compatible /v1 endpoints — includes Ollama's /v1 surface)
     openaiCompatibleBaseUrl: process.env.OPENAI_COMPATIBLE_BASE_URL ?? fileConfig.openai_compatible_base_url ?? DEFAULT_OPENAI_COMPATIBLE_CONFIG.baseUrl,

@@ -18,6 +18,7 @@
     "@tauri-apps/api": "^2.2.0",
     "@tauri-apps/plugin-dialog": "^2.6.0",
     "@tauri-apps/plugin-fs": "^2.4.5",
+    "@tauri-apps/plugin-http": "^2.10.0",
     "jszip": "^3.10.1",
     "next": "16.1.6",
     "onnxruntime-web": "^1.21.0",

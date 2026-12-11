@@ -1,5 +1,7 @@
 # Low-Latency Live Transcription Plan
 
+> **NOTE (2026-12-11)**: the Speaches realtime-WS pipeline described here was replaced by the audio.cpp VAD-boundary batch design — see plans/audiocpp-stt-migration.md.
+
 ## Problem
 
 SoulNotes feels slower than Zoom's live captions. Zoom shows words as the person speaks; SoulNotes has visible latency between speech and text appearing on screen.

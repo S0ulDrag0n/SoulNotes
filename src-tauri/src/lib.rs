@@ -117,9 +117,23 @@ struct AudioChunk {
 // Config structure for YAML file
 #[derive(Clone, serde::Serialize, serde::Deserialize, Debug)]
 pub struct AppConfig {
-    pub speaches_base_url: Option<String>,
-    pub speaches_transcribe_model: Option<String>,
-    pub speaches_transcribe_language: Option<String>,
+    // STT (audio.cpp batch transcriptions). Renamed from the retired-vendor
+    // fields in Phase 2; the serde aliases below keep existing user config.yml
+    // files loading unchanged.
+    #[serde(alias = "speaches_base_url")] // DEPRECATED-SPEACHES-COMPAT (sunset 2027-06)
+    pub stt_base_url: Option<String>,
+    #[serde(alias = "speaches_transcribe_model")] // DEPRECATED-SPEACHES-COMPAT (sunset 2027-06)
+    pub stt_transcribe_model: Option<String>,
+    #[serde(alias = "speaches_transcribe_language")] // DEPRECATED-SPEACHES-COMPAT (sunset 2027-06)
+    pub stt_transcribe_language: Option<String>,
+    /// Optional bearer token for the STT/TTS origin (the server has no auth
+    /// today; forward-compatible with the future-auth posture in plan §7).
+    pub stt_api_token: Option<String>,
+    // TTS (audio.cpp /v1/audio/speech — always answers 24k mono WAV). When
+    // tts_base_url is unset the JS bootstrap uses stt_base_url as the origin.
+    pub tts_model: Option<String>,
+    pub tts_voice: Option<String>,
+    pub tts_base_url: Option<String>,
     // LLM backend: any server implementing the OpenAI /v1 API (includes
     // Ollama's /v1 compatibility surface).
     pub openai_compatible_base_url: Option<String>,
@@ -144,9 +158,15 @@ impl Default for AppConfig {
         let summarize_prompt = "Analyze the following transcribed content and create a comprehensive summary. First, identify the content type, then structure your response accordingly.\n\n## CONTENT TYPE DETECTION\nDetermine if this is:\n- MEETING: Multi-party discussion with decisions/action items\n- LECTURE: Educational presentation with concepts to learn\n- INTERVIEW: Q&A format between parties\n- PERSONAL: Single speaker notes, thoughts, or reminders\n- DISCUSSION: Multiple viewpoints on topics without formal decisions\n\n## OUTPUT FORMAT\n\n# [Appropriate Title Based on Content]\n\n## CONTENT TYPE: [Detected Type]\n\n## EXECUTIVE SUMMARY\n[2-3 sentence overview of the main purpose and outcome]\n\n## KEY INFORMATION\n\n### Main Topics Covered\n- [Topic with brief context]\n\n### Important Points\n- [Key point with attribution if identifiable]\n\n## ACTION ITEMS & COMMITMENTS\n- [ ] [Action item] - [Owner if identifiable] - [Due date if mentioned]\n- [ ] [Action item] - [Owner if identifiable] - [Due date if mentioned]\n\n## DECISIONS MADE\n- **Decision**: [What was decided]\n  - **Context**: [Why this decision was made]\n  - **Impact**: [Who/what is affected]\n\n## DEADLINES & TIME REFERENCES\n| When | What | Context |\n|------|------|---------|\n| [Date/Time] | [Event/Deadline] | [Additional context] |\n\n## SPEAKERS & CONTRIBUTIONS\n[If multiple speakers identified]\n- **[Speaker identifier]**: [Key points they made]\n\n## TECHNICAL TERMS & CONCEPTS\n- **[Term]**: [Definition or context from content]\n\n## OPEN QUESTIONS & FOLLOW-UPS\n- [ ] [Unresolved question requiring follow-up]\n- [ ] [Topic that needs further discussion]\n\n## PROACTIVE RECOMMENDATIONS\nBased on the content, consider:\n1. [Suggested next step]\n2. [Related topic to explore]\n3. [Potential risk or opportunity to address]\n\n## TONE & URGENCY\n- **Overall Tone**: [Formal/Casual/Technical/Collaborative/etc.]\n- **Urgency Level**: [High/Medium/Low] - [Reasoning]\n- **Emotional Indicators**: [Any notable emotional context]\n\n---\n\n## RULES:\n1. Adapt sections based on content type - omit irrelevant sections\n2. Extract ALL dates, times, and deadlines mentioned\n3. Preserve speaker attribution when identifiable\n4. Capture technical terms with their contextual meaning\n5. Be proactive - suggest follow-ups and highlight risks\n6. Use concrete, specific language - avoid vague statements\n7. If information is unclear, note it rather than guessing\n8. Maintain chronological order for events/deadlines\n9. Format action items as checkboxes for usability\n10. Output ONLY the summary - no meta-commentary\n\n## CONTENT TO ANALYZE:\n{text}".to_string();
         
         AppConfig {
-            speaches_base_url: Some("http://127.0.0.1:10300".to_string()),
-            speaches_transcribe_model: Some("Systran/faster-whisper-large-v3".to_string()),
-            speaches_transcribe_language: Some("zh".to_string()),
+            // audio.cpp posture (plans/audiocpp-stt-migration.md): the desktop
+            // boots with NO config file at all against this host.
+            stt_base_url: Some("http://10.61.46.95:10109".to_string()),
+            stt_transcribe_model: Some("nemotron-asr-stream".to_string()),
+            stt_transcribe_language: Some("zh-CN".to_string()), // bare `zh` is rejected
+            stt_api_token: None, // server has no auth today
+            tts_model: Some("breeze-tts2".to_string()),
+            tts_voice: Some("alloy".to_string()),
+            tts_base_url: None, // JS uses stt_base_url as the TTS origin
             openai_compatible_base_url: Some("http://127.0.0.1:8080".to_string()),
             openai_compatible_api_token: None,
             openai_compatible_translate_model: None,
@@ -778,39 +798,42 @@ async fn fetch_openai_compatible_models(base_url: String, api_token: Option<Stri
     Ok(models)
 }
 
-/// Fetch available models from a Speaches server (OpenAI-compatible /v1/models)
+/// Fetch available models from the configured STT server (OpenAI-compatible
+/// /v1/models — the same envelope the audio.cpp host serves). Renamed from
+/// the retired-vendor command in Phase 2; body semantics are unchanged.
 #[tauri::command]
-async fn fetch_speaches_models(base_url: String, _api_token: Option<String>) -> Result<Vec<ModelInfo>, String> {
+async fn fetch_stt_models(base_url: String, _api_token: Option<String>) -> Result<Vec<ModelInfo>, String> {
     let client = reqwest::Client::new();
     let normalized_url = base_url.trim_end_matches('/');
     let normalized_url = normalized_url.strip_suffix("/v1").unwrap_or(normalized_url);
     let url = format!("{}/v1/models", normalized_url);
     
-    // Speaches doesn't require auth, but we accept the arg for API consistency
+    // The audio.cpp host requires no auth today, but we accept the arg for
+    // API consistency with the other model-listing commands.
     let response = client
         .get(&url)
         .send()
         .await
-        .map_err(|e| format!("Failed to connect to Speaches server: {}", e))?;
+        .map_err(|e| format!("Failed to connect to STT server: {}", e))?;
     
     if !response.status().is_success() {
         let status = response.status();
         let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
-        return Err(format!("Speaches API error ({}): {}", status, error_text));
+        return Err(format!("STT API error ({}): {}", status, error_text));
     }
     
-    // Speaches returns the same OpenAI-style format
+    // The host returns the standard OpenAI-style format
     let body: OpenAIModelsResponse = response
         .json()
         .await
-        .map_err(|e| format!("Failed to parse Speaches response: {}", e))?;
+        .map_err(|e| format!("Failed to parse STT response: {}", e))?;
     
     let models = body.data
         .into_iter()
         .map(|m| ModelInfo {
             id: m.id.clone(),
             name: m.id,
-            provider: "speaches".to_string(),
+            provider: "audio-cpp".to_string(),
         })
         .collect();
     
@@ -1342,7 +1365,7 @@ pub fn run() {
         save_config,
         get_default_config,
         fetch_openai_compatible_models,
-        fetch_speaches_models,
+        fetch_stt_models,
         save_device_settings,
         translate_text,
         summarize_text,
@@ -1369,8 +1392,10 @@ mod tests {
         fn should_create_default_config_with_proper_values() {
             let config = AppConfig::default();
             // Default config should have actual values for service URLs and models
-            assert!(config.speaches_base_url.is_some());
-            assert!(config.speaches_transcribe_model.is_some());
+            assert!(config.stt_base_url.is_some());
+            assert!(config.stt_transcribe_model.is_some());
+            assert!(config.tts_model.is_some());
+            assert!(config.tts_voice.is_some());
             assert!(config.openai_compatible_base_url.is_some());
             // Prompts should now be included in defaults
             assert!(config.translate_prompt.is_some());
@@ -1388,13 +1413,14 @@ mod tests {
         #[test]
         fn should_serialize_config_to_yaml() {
             let config = AppConfig {
-                speaches_base_url: Some("http://localhost:10300".to_string()),
+                stt_base_url: Some("http://localhost:10109".to_string()),
                 openai_compatible_base_url: Some("http://localhost:8080".to_string()),
                 mic_device: Some("device1".to_string()),
                 ..Default::default()
             };
             let yaml = serde_yaml::to_string(&config).unwrap();
-            assert!(yaml.contains("speaches_base_url: http://localhost:10300"));
+            // Serde emits the renamed key (aliases only apply when reading).
+            assert!(yaml.contains("stt_base_url: http://localhost:10109"));
             assert!(yaml.contains("openai_compatible_base_url: http://localhost:8080"));
             assert!(yaml.contains("mic_device: device1"));
         }
@@ -1402,14 +1428,38 @@ mod tests {
         #[test]
         fn should_deserialize_config_from_yaml() {
             let yaml = r#"
-speaches_base_url: http://test:10300
+stt_base_url: http://test:10109
 openai_compatible_base_url: http://test:8080
 mic_device: test-device
 "#;
             let config: AppConfig = serde_yaml::from_str(yaml).unwrap();
-            assert_eq!(config.speaches_base_url, Some("http://test:10300".to_string()));
+            assert_eq!(config.stt_base_url, Some("http://test:10109".to_string()));
             assert_eq!(config.openai_compatible_base_url, Some("http://test:8080".to_string()));
             assert_eq!(config.mic_device, Some("test-device".to_string()));
+        }
+
+        // DEPRECATED-SPEACHES-COMPAT — configs written before the Phase-2
+        // rename must keep loading via the serde aliases until the 2027-06
+        // sunset removes them.
+        #[test]
+        fn should_deserialize_legacy_speaches_keyed_config_via_alias() {
+            let yaml = r#"
+speaches_base_url: http://old-server:10300
+speaches_transcribe_model: Systran/faster-whisper-large-v3
+speaches_transcribe_language: zh
+"#;
+            let config: AppConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(config.stt_base_url, Some("http://old-server:10300".to_string()));
+            assert_eq!(
+                config.stt_transcribe_model,
+                Some("Systran/faster-whisper-large-v3".to_string())
+            );
+            assert_eq!(config.stt_transcribe_language, Some("zh".to_string()));
+            // Fields that postdate the old files stay unset.
+            assert!(config.stt_api_token.is_none());
+            assert!(config.tts_model.is_none());
+            assert!(config.tts_voice.is_none());
+            assert!(config.tts_base_url.is_none());
         }
 
         #[test]
@@ -1425,11 +1475,11 @@ openai_compatible_translate_model: test-model
         #[test]
         fn should_clone_config_correctly() {
             let config = AppConfig {
-                speaches_base_url: Some("http://test".to_string()),
+                stt_base_url: Some("http://test".to_string()),
                 ..Default::default()
             };
             let cloned = config.clone();
-            assert_eq!(cloned.speaches_base_url, config.speaches_base_url);
+            assert_eq!(cloned.stt_base_url, config.stt_base_url);
         }
 
         #[test]
@@ -1438,8 +1488,10 @@ openai_compatible_translate_model: test-model
             let yaml = serde_yaml::to_string(&config).unwrap();
             
             // Verify all service URLs are present
-            assert!(yaml.contains("speaches_base_url:"), "speaches_base_url should be in YAML");
-            assert!(yaml.contains("speaches_transcribe_model:"), "speaches_transcribe_model should be in YAML");
+            assert!(yaml.contains("stt_base_url:"), "stt_base_url should be in YAML");
+            assert!(yaml.contains("stt_transcribe_model:"), "stt_transcribe_model should be in YAML");
+            assert!(yaml.contains("tts_model:"), "tts_model should be in YAML");
+            assert!(yaml.contains("tts_voice:"), "tts_voice should be in YAML");
             assert!(yaml.contains("openai_compatible_base_url:"), "openai_compatible_base_url should be in YAML");
             
             // Verify prompts are present
@@ -1455,13 +1507,13 @@ openai_compatible_translate_model: test-model
         fn should_deserialize_config_with_null_prompts() {
             // Test that null prompts in YAML are handled (backward compatibility)
             let yaml = r#"
-speaches_base_url: http://test:10300
+stt_base_url: http://test:10109
 openai_compatible_base_url: http://test:8080
 translate_prompt: null
 summarize_prompt: null
 "#;
             let config: AppConfig = serde_yaml::from_str(yaml).unwrap();
-            assert_eq!(config.speaches_base_url, Some("http://test:10300".to_string()));
+            assert_eq!(config.stt_base_url, Some("http://test:10109".to_string()));
             assert!(config.translate_prompt.is_none());
             assert!(config.summarize_prompt.is_none());
         }
@@ -1535,9 +1587,14 @@ summarize_prompt: "Custom summarize prompt"
         #[test]
         fn should_return_config_with_default_values() {
             let config = get_default_config();
-            assert_eq!(config.speaches_base_url, Some("http://127.0.0.1:10300".to_string()));
-            assert_eq!(config.speaches_transcribe_model, Some("Systran/faster-whisper-large-v3".to_string()));
-            assert_eq!(config.speaches_transcribe_language, Some("zh".to_string()));
+            // The no-config-file desktop boot targets the audio.cpp host.
+            assert_eq!(config.stt_base_url, Some("http://10.61.46.95:10109".to_string()));
+            assert_eq!(config.stt_transcribe_model, Some("nemotron-asr-stream".to_string()));
+            assert_eq!(config.stt_transcribe_language, Some("zh-CN".to_string()));
+            assert_eq!(config.tts_model, Some("breeze-tts2".to_string()));
+            assert_eq!(config.tts_voice, Some("alloy".to_string()));
+            assert!(config.stt_api_token.is_none());
+            assert!(config.tts_base_url.is_none());
             assert_eq!(config.openai_compatible_base_url, Some("http://127.0.0.1:8080".to_string()));
             assert!(config.openai_compatible_api_token.is_none());
         }
@@ -1547,7 +1604,7 @@ summarize_prompt: "Custom summarize prompt"
             let config1 = get_default_config();
             let config2 = get_default_config();
             // They should be equal but independent
-            assert_eq!(config1.speaches_base_url, config2.speaches_base_url);
+            assert_eq!(config1.stt_base_url, config2.stt_base_url);
         }
     }
 

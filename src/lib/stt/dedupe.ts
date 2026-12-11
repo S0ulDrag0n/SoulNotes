@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // Transcript echo suppression — dedupe re-delivered final transcript payloads
 // ---------------------------------------------------------------------------
-// Live QA (2026-11-29 drills) showed the deployed Speaches server echoing one
-// finalized segment's `input_audio_transcription.completed` event 2–4×: the
-// panel appended a duplicate item per echo and /api/translate fired per copy.
+// Live QA (2026-11-29 drills) showed the deployed realtime backend echoing
+// one finalized segment's `input_audio_transcription.completed` event 2–4×:
+// the panel appended a duplicate item per echo and /api/translate fired per
+// copy.
 // This module owns the suppression decision. It sits inside the STT seam and
 // consumes only seam-level data (opaque server item id, text, finality) — no
 // wire protocol details; any backend that echoes its finals can reuse it.

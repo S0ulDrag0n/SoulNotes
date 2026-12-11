@@ -1,27 +1,33 @@
 // ---------------------------------------------------------------------------
-// STT backend seam — the contract the WebSocket capture pipeline codes against
+// STT backend seam — the contract the capture pipeline codes against
 // ---------------------------------------------------------------------------
 // The capture pipeline (`useRealtimeTranscription`) must not know which STT
-// engine sits behind it. It opens a connection the backend hands it, sends
-// encoded audio/commit/clear frames, and parses whatever the backend's
-// `parseServerMessage` returns. Adding a second backend (whisper.cpp, an
-// OpenAI-compatible relay, …) means adding an entry to `STT_BACKENDS` in
-// `registry.ts` — capture logic does not change.
+// engine sits behind it. It opens a socket (native `WebSocket`, or whatever
+// the backend's optional `createSocket()` hands it), sends encoded
+// audio/commit/clear frames, and parses whatever the backend's
+// `parseServerMessage` returns. Adding a second backend means adding an
+// entry to `STT_BACKENDS` in `registry.ts` — capture logic does not change.
 //
-// Wire format today (Speaches / OpenAI Realtime protocol):
-//   24kHz PCM16 → base64, `input_audio_buffer.append` frames, 24000Hz.
+// Frame dialect (all backends): 24kHz PCM16 → base64,
+//   `input_audio_buffer.append` / `.commit` / `.clear` JSON frames.
 // ---------------------------------------------------------------------------
 
-/** Server coordinates for one realtime STT session. */
+/** Server coordinates for one STT session. */
 export interface SttServerParams {
-  /** HTTP origin of the STT server (e.g. `http://127.0.0.1:10300`). */
+  /** HTTP origin of the STT server (e.g. `http://10.61.46.95:10109`). */
   baseUrl: string;
-  /** Transcription model pin (e.g. `Systran/faster-whisper-large-v3`). */
+  /** Transcription model pin (e.g. `nemotron-asr-stream`). */
   model: string;
-  /** Source language hint (`en`, `zh`, …). */
+  /** Source language hint (`en`, `zh-CN`, …). Empty/`auto` = server auto-detect. */
   language: string;
-  /** Realtime intent (speaches/OpenAI realtime only; default `transcription`). */
+  /** Realtime intent (OpenAI-realtime-shaped backends only; default `transcription`). */
   intent?: string;
+  /**
+   * Optional bearer token for the STT server. Web never populates it (the
+   * Next relays attach the configured token server-side); desktop sources it
+   * from `get_config`.
+   */
+  apiToken?: string;
 }
 
 /** One transcript payload extracted from a server frame. */
@@ -47,12 +53,39 @@ export interface SttWireDecoded {
 }
 
 /**
- * A realtime session connection handed out by a backend.
- * Pure protocol data — the capture pipeline opens the WebSocket itself.
+ * Minimal structural WebSocket the capture pipeline actually relies on.
+ * Native `WebSocket` satisfies this; backends may supply their own transport
+ * (e.g. the `audio-cpp` batch shim, which speaks the same frame dialect over
+ * local function calls instead of a network socket).
+ */
+export interface SttSocketLike {
+  /** Mirrors WebSocket readyState: 0 CONNECTING, 1 OPEN, 2 CLOSING, 3 CLOSED. */
+  readonly readyState: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  // Handler params are deliberately loose (`any`) so a native WebSocket —
+  // whose handlers receive CloseEvent/MessageEvent — stays assignable to this
+  // structural shim type under strictFunctionTypes, while shim-emitted plain
+  // objects ({code, reason}) also typecheck at the call sites.
+  onopen: ((ev: any) => void) | null;
+  onclose: ((ev: any) => void) | null;
+  onerror: ((ev: any) => void) | null;
+  onmessage: ((ev: any) => void) | null;
+}
+
+/**
+ * A session connection handed out by a backend.
+ * Pure protocol data — the capture pipeline opens `WebSocket(url)` itself
+ * unless the backend provides `createSocket` (shim transports).
  */
 export interface SttConnection {
-  /** WebSocket URL to open (ws:// or wss://). */
+  /** WebSocket URL to open (ws:// or wss://). Pseudo-url for shims (log only). */
   url: string;
+  /**
+   * Backend-provided transport. Absent ⇒ the pipeline opens `WebSocket(url)`
+   * as before. Present ⇒ the pipeline calls this per wire session instead.
+   */
+  createSocket?(): SttSocketLike;
   /** Payloads sent immediately after the socket opens (session setup). */
   setupPayloads: string[];
   /** Encoded wire payload for one PCM16 audio chunk. */
@@ -70,6 +103,8 @@ export interface SttCheckHealthParams {
   baseUrl: string;
   /** Transcription model pin to validate on the server. */
   model: string;
+  /** Optional bearer token (same plumbing as `SttServerParams.apiToken`). */
+  apiToken?: string;
   /**
    * When true (default), run a real inference probe instead of only checking
    * the model registry. Deep probes catch "server up but STT broken" states.

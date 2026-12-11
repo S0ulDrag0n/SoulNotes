@@ -12,6 +12,9 @@ export const mockSave = vi.fn()
 // Mock writeTextFile
 export const mockWriteTextFile = vi.fn()
 
+// Mock @tauri-apps/plugin-http fetch (desktop-direct audio.cpp calls — Phase 2)
+export const mockPluginHttpFetch = vi.fn()
+
 // Setup default mock implementations
 export function setupTauriMocks() {
   vi.mock('@tauri-apps/api/core', () => ({
@@ -29,6 +32,10 @@ export function setupTauriMocks() {
   vi.mock('@tauri-apps/plugin-fs', () => ({
     writeTextFile: mockWriteTextFile,
   }))
+
+  vi.mock('@tauri-apps/plugin-http', () => ({
+    fetch: mockPluginHttpFetch,
+  }))
 }
 
 // Helper to reset all mocks between tests
@@ -37,6 +44,7 @@ export function resetTauriMocks() {
   mockListen.mockReset()
   mockSave.mockReset()
   mockWriteTextFile.mockReset()
+  mockPluginHttpFetch.mockReset()
 }
 
 // Helper to create mock event listener
@@ -62,10 +70,20 @@ export function createMockEventListener<T = unknown>() {
 export const defaultTauriResponses = {
   get_audio_devices: [['device-1', 'Microphone 1'], ['device-2', 'Microphone 2']] as [string, string][],
   get_system_audio_devices: [['speaker-1', 'Speakers']] as [string, string][],
+  // Post-Phase-2 Rust `get_config` shape (new key names; stt_api_token absent
+  // by default — the server has no auth today).
   get_config: {
-    speaches_base_url: 'http://localhost:10300',
+    stt_base_url: 'http://10.61.46.95:10109',
+    stt_transcribe_model: 'nemotron-asr-stream',
+    stt_transcribe_language: 'zh-CN',
+    tts_model: 'breeze-tts2',
+    tts_voice: 'alloy',
     openai_compatible_base_url: 'http://localhost:8080',
   },
+  fetch_stt_models: [
+    { id: 'nemotron-asr-stream', name: 'nemotron-asr-stream', provider: 'audio-cpp' },
+    { id: 'breeze-tts2', name: 'breeze-tts2', provider: 'audio-cpp' },
+  ],
   translate_text: 'Translated text result',
   summarize_text: 'Summary result',
 }

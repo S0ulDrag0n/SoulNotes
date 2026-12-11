@@ -67,20 +67,34 @@ export const DEFAULT_LANGUAGE_SETTINGS = {
 // API Configuration Defaults
 // ---------------------------------------------------------------------------
 
-/** Default configuration for realtime transcription service */
+/** Default configuration for realtime transcription service (audio.cpp server). */
 export const DEFAULT_REALTIME_CONFIG = {
-  baseUrl: 'http://127.0.0.1:10300',
-  transcribeModel: 'Systran/faster-whisper-large-v3',
-  defaultLanguage: 'zh',
+  baseUrl: 'http://10.61.46.95:10109',
+  transcribeModel: 'nemotron-asr-stream',
+  // Phase-0 probe: the batch endpoint REJECTS bare `zh` (500 "unsupported
+  // language prompt") but accepts `zh-CN`; empty/`auto` = server auto-detect.
+  defaultLanguage: 'zh-CN',
 } as const;
 
-/** Default STT model pin for the CPU fallback sidecar (small keeps RTF low; medium is the quality step-up). */
-export const DEFAULT_STT_FALLBACK_MODEL = 'Systran/faster-whisper-small';
+/** Default STT model pin for the optional fallback endpoint (a second audio.cpp instance). */
+export const DEFAULT_STT_FALLBACK_MODEL = 'nemotron-asr-stream';
 
-/** Default TTS configuration */
+/** Default TTS configuration (audio.cpp /v1/audio/speech — verified Phase 0). */
 export const DEFAULT_TTS_CONFIG = {
-  model: 'speaches-ai/Kokoro-82M-v1.0-ONNX',
+  model: 'breeze-tts2',
+  voice: 'alloy',
 } as const;
+
+/**
+ * Static TTS voice fallback used by /api/tts/voices when the server cannot
+ * be enumerated (GET /v1/audio/voices). Keeps the UI never-empty.
+ */
+export const STATIC_TTS_VOICES = [
+  'demo_1_man',
+  'demo_2_man',
+  'demo_3_woman',
+  'demo_4_woman',
+] as const;
 
 /**
  * Default configuration for the LLM service.
@@ -109,6 +123,12 @@ export const API_ROUTES = {
   translate: '/api/translate',
   summarize: '/api/summarize',
   sttHealth: '/api/stt/health',
+  /** Web relay to audio.cpp batch transcription (D2: web never calls the origin). */
+  sttTranscribe: '/api/stt/transcribe',
+  /** Web relay to audio.cpp speech synthesis. */
+  tts: '/api/tts',
+  /** Web relay enumerating speech voices. */
+  ttsVoices: '/api/tts/voices',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -129,22 +149,22 @@ export const AUDIO_DEFAULTS = {
 /** Realtime transcription audio settings */
 export const REALTIME_AUDIO = {
   /**
-   * 24kHz PCM16 — the wire format required by the OpenAI Realtime API
-   * (and Speaches, which decodes at 24kHz then resamples to 16kHz
-   * server-side for Whisper/VAD). Do NOT change this to 16kHz: the server
-   * would misinterpret the stream and produce no/garbled transcripts.
+   * 24kHz PCM16 — the capture-pipeline convention. Every stage (worklet
+   * capture, Tauri cpal chunks, the seam's append frames, VAD input for the
+   * transcript path) carries 24kHz; provider adapters resample INTERNALLY at
+   * their own boundary (audio.cpp's batch adapter downsamples 24→16 once
+   * when building the utterance WAV). Do NOT change this to 16kHz: the
+   * capture plumbing and batcher would disagree about the frame dialect.
    */
   sampleRate: 24000,
   processorBufferSize: 4096,
   /**
-   * Audio is coalesced to ~this many samples before hitting the realtime
-   * wire. The AudioWorklet quantum produces 128-sample (5.3ms) frames, and
-   * the deployed Speaches realtime pipeline stalls on that cadence: verified
-   * live against 10.61.46.95:10300 (2026-11-29), 5.3ms-paced frames produced
-   * zero transcription.completed events in 38s, while the same clip at
-   * 100ms cadence completed 1.5–1.7s after speech end and the QA drills all
-   * ran ≤1.2s. The 24kHz PCM16 → base64 wire format is unchanged — only the
-   * per-send chunk size is. 2400 samples = 100ms.
+   * Audio is coalesced to ~this many samples before hitting the wire. The
+   * AudioWorklet quantum produces 128-sample (5.3ms) frames; the legacy
+   * realtime backend stalled on that cadence (live-verified 2026-11-29 —
+   * zero completed events in 38s at 5.3ms pacing vs ~1.5s at 100ms), and
+   * for the batch adapter it simply amortizes base64 encode cost. 2400
+   * samples = 100ms.
    */
   sendBatchSamples: 2400,
 } as const;

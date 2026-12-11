@@ -2,19 +2,21 @@
 // STT backend registry + config-driven selection
 // ---------------------------------------------------------------------------
 // `stt_backend` in config.yml (or config.local.yml / STT_BACKEND env) names
-// the engine the WebSocket capture pipeline should use. Adding a second
-// backend = one entry in STT_BACKENDS + its config keys; capture logic
-// does not change.
+// the engine the capture pipeline drives. Adding a second backend = one
+// entry in STT_BACKENDS + its config keys; capture logic does not change.
+// Since the 2026-12 audio.cpp cutover the only registered engine is
+// `audio-cpp` — the previous WebSocket engine was fully purged (rollback is
+// git-revert based, never a config flip).
 // ---------------------------------------------------------------------------
 
-import { SPEACHES_BACKEND } from './speaches';
+import { AUDIO_CPP_BACKEND } from './audiocpp';
 import type { SttBackend } from './types';
 
-export const DEFAULT_STT_BACKEND_ID: string = SPEACHES_BACKEND.id;
+export const DEFAULT_STT_BACKEND_ID: string = AUDIO_CPP_BACKEND.id;
 
 /** All registered STT backends, keyed by config id. */
 export const STT_BACKENDS: Record<string, SttBackend> = {
-  [SPEACHES_BACKEND.id]: SPEACHES_BACKEND,
+  [AUDIO_CPP_BACKEND.id]: AUDIO_CPP_BACKEND,
 };
 
 export interface SttBackendSelection {

@@ -1,11 +1,13 @@
 // ---------------------------------------------------------------------------
-// STT failover posture (config-driven GPU-contention fallback)
+// STT failover posture (config-driven contention fallback)
 // ---------------------------------------------------------------------------
-// Recommended posture (STT backend survey, 2026-11-29): keep Speaches on the
-// GPU as primary and run a second Speaches instance on the official CPU image
-// (ghcr.io/speaches-ai/speaches:latest-cpu, small/medium model) as fallback.
-// Both instances speak the same OpenAI Realtime WS protocol, so no client
-// rework is needed — only these config keys make the fallback selectable.
+// Recommended posture (post audio.cpp cutover): the primary endpoint stays
+// the main audio.cpp server, and the fallback is a second audio.cpp endpoint
+// (own machine, or the same machine with a different model pin) configured
+// via the stt_fallback_* keys. Both speak the same batch transcription API,
+// so no client rework is needed — only these config keys make the fallback
+// selectable. (audio.cpp serializes inference per model, so contention
+// fallbacks matter: a busy primary 503s `server_busy`.)
 //
 // When the primary server is down — or another GPU workload (e.g. Strata
 // holding the card) makes STT inference 500 — live capture degrades

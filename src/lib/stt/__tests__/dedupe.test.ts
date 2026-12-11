@@ -1,10 +1,11 @@
 // ---------------------------------------------------------------------------
 // Transcript echo suppression (dedupe) tests — live-QA regressions
 // ---------------------------------------------------------------------------
-// The deployed Speaches server echoed one finalized segment 4× (live jq drill
-// 2026-11-29: duplicates within ~260ms of each other) while a legit repeat of
-// the same sentence arrived 6.3s apart with distinct items. These tests pin
-// both behaviors.
+// The legacy deployed realtime server echoed one finalized segment 4× (live
+// jq drill 2026-11-29: duplicates within ~260ms of each other) while a legit
+// repeat of the same sentence arrived 6.3s apart with distinct items. These
+// tests pin both behaviors — the synthesized `acpp-<n>` item ids from the
+// batch adapter ride the same key.
 // ---------------------------------------------------------------------------
 import { describe, it, expect } from 'vitest';
 import {

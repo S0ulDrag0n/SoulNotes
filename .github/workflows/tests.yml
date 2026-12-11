@@ -25,6 +25,9 @@ jobs:
         env:
           NODE_ENV: development
 
+      - name: Build (Next static export + Tauri static copy)
+        run: npm run build
+
   desktop-tests:
     name: Desktop (Rust)
     runs-on: ubuntu-latest
@@ -81,4 +84,4 @@ jobs:
 
       - name: Run Cargo tests
         working-directory: src-tauri
-        run: cargo test --lib
+        run: cargo test -p app --lib

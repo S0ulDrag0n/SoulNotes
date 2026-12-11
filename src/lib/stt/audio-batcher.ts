@@ -2,12 +2,13 @@
 // PCM16 frame coalescing — batch tiny capture frames before the realtime wire
 // ---------------------------------------------------------------------------
 // The AudioWorklet quantum yields 128-sample (5.3ms @ 24kHz) frames, and the
-// deployed Speaches realtime pipeline stalls on that cadence (live-verified:
-// zero transcription.completed in 38s; the same clip at 100ms cadence
-// completed in ~1.5s). This batcher coalesces capture frames to a target
-// chunk size (REALTIME_AUDIO.sendBatchSamples, ~100ms) before they reach the
-// seam's encodeAudioFrame — the wire format (24kHz PCM16 → base64) changes
-// not at all, only how much audio rides in each append frame.
+// deployed realtime pipeline stalls on that cadence (live-verified: zero
+// transcription.completed in 38s; the same clip at 100ms cadence completed
+// in ~1.5s). This batcher coalesces capture frames to a target chunk size
+// (REALTIME_AUDIO.sendBatchSamples, ~100ms) before they reach the seam's
+// encodeAudioFrame — the frame format (24kHz PCM16 → base64) changes not at
+// all, only how much audio rides in each append frame. For the batch adapter
+// it also amortizes base64 encode cost.
 //
 // Protocol-free on purpose: it holds and concatenates PCM16 buffers, nothing
 // else. The capture pipeline (useRealtimeTranscription) owns when to drain.

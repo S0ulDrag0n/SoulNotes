@@ -8,6 +8,15 @@
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { CONFIG_PATHS } from './constants';
+import { applyDeprecatedKeyMap } from './deprecated-audio-config';
+
+// DEPRECATED-SPEACHES-COMPAT — imported locally for the parse loops AND
+// re-exported so existing importers (and the shim's unit test) keep
+// resolving; the implementation lives in ./deprecated-audio-config
+// (dependency-free, client-safe). Remove 2027-06.
+import { DEPRECATED_KEY_MAP } from './deprecated-audio-config';
+
+export { DEPRECATED_KEY_MAP, __resetDeprecatedKeyWarning } from './deprecated-audio-config';
 
 export type RawAppConfig = {
   // LLM (OpenAI-compatible /v1 endpoints — includes Ollama's /v1 surface)
@@ -21,16 +30,20 @@ export type RawAppConfig = {
   summarize_prompt?: string;
   // STT
   stt_backend?: string;
+  // Audio server (audio.cpp) — STT + TTS
+  stt_base_url?: string;
+  stt_transcribe_model?: string;
+  stt_transcribe_language?: string;
+  stt_api_token?: string;
+  tts_model?: string;
+  tts_voice?: string;
+  tts_base_url?: string;
   // STT GPU-contention fallback posture
   stt_fallback_backend?: string;
   stt_fallback_base_url?: string;
   stt_fallback_model?: string;
   stt_fallback_on_gpu_failure?: string;
   stt_degraded_ui_banner?: string;
-  // Speaches
-  speaches_base_url?: string;
-  speaches_transcribe_model?: string;
-  speaches_transcribe_language?: string;
 };
 
 /** All known YAML config keys that map to RawAppConfig fields */
@@ -40,10 +53,14 @@ const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
   'openai_compatible_translate_model': 'openai_compatible_translate_model',
   'openai_compatible_summarize_model': 'openai_compatible_summarize_model',
   'openai_compatible_conversation_model': 'openai_compatible_conversation_model',
-  'speaches_base_url': 'speaches_base_url',
-  'speaches_transcribe_model': 'speaches_transcribe_model',
-  'speaches_transcribe_language': 'speaches_transcribe_language',
   'stt_backend': 'stt_backend',
+  'stt_base_url': 'stt_base_url',
+  'stt_transcribe_model': 'stt_transcribe_model',
+  'stt_transcribe_language': 'stt_transcribe_language',
+  'stt_api_token': 'stt_api_token',
+  'tts_model': 'tts_model',
+  'tts_voice': 'tts_voice',
+  'tts_base_url': 'tts_base_url',
   'stt_fallback_backend': 'stt_fallback_backend',
   'stt_fallback_base_url': 'stt_fallback_base_url',
   'stt_fallback_model': 'stt_fallback_model',
@@ -99,6 +116,9 @@ export function loadConfig(): RawAppConfig {
           const mappedKey = KNOWN_CONFIG_KEYS[key];
           if (mappedKey) {
             config[mappedKey] = value;
+          } else if (key in DEPRECATED_KEY_MAP) {
+            // DEPRECATED-SPEACHES-COMPAT — read legacy keys into a staging slot
+            (config as Record<string, string>)[key] = value;
           }
         }
 
@@ -124,10 +144,16 @@ export function loadConfig(): RawAppConfig {
             if (value === 'null' || value === '~') continue;
             if (mappedKey) {
               config[mappedKey] = value;
+            } else if (key in DEPRECATED_KEY_MAP) {
+              // DEPRECATED-SPEACHES-COMPAT
+              (config as Record<string, string>)[key] = value;
             }
           }
           console.log(`Merged local overrides from: ${localPath}`);
         }
+        // DEPRECATED-SPEACHES-COMPAT — resolve legacy aliases after merging so
+        // precedence stays env → yaml (new keys win over legacy aliases).
+        applyDeprecatedKeyMap(config);
         return config;
       } catch (error) {
         console.error(`Error loading config from ${configPath}:`, error);
