@@ -92,6 +92,8 @@ const STATE_DIMS = [2, 1, 128] as const;
 const STATE_SIZE = 2 * 1 * 128; // 256
 const FRAME_SIZE = 512; // Silero v4 requires exactly 512 samples at 16kHz
 
+const EMPTY_SAMPLES = new Int16Array(0);
+
 // Singleton VAD instance
 let vadServiceInstance: VadService | null = null;
 
@@ -114,6 +116,22 @@ export class VadService {
   private config: Required<VADServiceConfig>;
   private initialized = false;
   private modelLoading = false;
+  /**
+   * Audio received but not yet enough for a complete 512-sample Silero frame.
+   *
+   * Why this exists: on web the AudioWorklet posts ONE 128-sample render quantum
+   * every ~5.3ms (`public/worklets/audio-processor.worklet.js`), the hook
+   * downsamples that to ~85 samples at 16kHz, and the capture pipeline's VAD gate
+   * (`gateAndSend`) drops every chunk Silero does not classify as speech. With no
+   * carry, no chunk ever reached the 384-sample minimum, so NOTHING was ever
+   * inferred, `isSpeech` stayed false forever, and the gate threw away 100% of the
+   * microphone — no partials, no finals, and no error anywhere to show for it.
+   * Desktop never hit it because cpal hands over multi-ms buffers, and the wire's
+   * 100ms frame batcher sits AFTER this gate, so it never helped here.
+   *
+   * Invariant: always shorter than one frame (see `processInt16`).
+   */
+  private carry: Int16Array = new Int16Array(0);
 
   constructor(config: VADServiceConfig = {}) {
     this.config = {
@@ -219,16 +237,28 @@ export class VadService {
     return 0;
   }
 
+  /** Join `pcm16` onto whatever is still waiting for its next frame. */
+  private appendCarry(pcm16: Int16Array): Int16Array {
+    if (this.carry.length === 0) return pcm16;
+    const joined = new Int16Array(this.carry.length + pcm16.length);
+    joined.set(this.carry, 0);
+    joined.set(pcm16, this.carry.length);
+    return joined;
+  }
+
   /**
    * Process an audio chunk through VAD
    *
    * Handles:
-   * - Slicing the chunk into 512-sample frames for Silero
+   * - Buffering across chunks until a full 512-sample frame exists
+   * - Slicing the buffered audio into 512-sample frames for Silero
    * - Running inference on each frame
    * - Debouncing speech start/end based on min duration thresholds
    * - Pre-buffering audio before speech starts
    *
-   * @param pcm16 Int16Array of audio at 16kHz (any length, will be sliced into frames)
+   * @param pcm16 Int16Array of audio at 16kHz — any length, down to a single
+   *   sample. Frames are inferred only once complete, so a caller posting
+   *   render-quantum-sized chunks works exactly like one posting 100ms batches.
    * @returns VAD result with speech detection state
    */
   async processInt16(pcm16: Int16Array): Promise<VADResult> {
@@ -246,31 +276,25 @@ export class VadService {
     // Add to pre-buffer
     this.addToPreBuffer(pcm16);
 
+    // Silero classifies ONLY exact 512-sample frames, so anything partial waits
+    // in `carry` for the next chunk rather than being padded or skipped. Trim the
+    // carry up front: an early return below must not leave it double-counted.
+    const buffered = this.appendCarry(pcm16);
+    const fullFrames = Math.floor(buffered.length / FRAME_SIZE);
+    this.carry = fullFrames * FRAME_SIZE >= buffered.length
+      ? EMPTY_SAMPLES
+      : buffered.slice(fullFrames * FRAME_SIZE);
+
     // Process in 512-sample frames
     let lastSpeechProb = 0;
     let hadSpeech = false;
     let hadSilence = false;
 
-    for (let offset = 0; offset < pcm16.length; offset += FRAME_SIZE) {
-      const end = Math.min(offset + FRAME_SIZE, pcm16.length);
-      const frame = pcm16.slice(offset, end);
-
-      // Skip frames that are too short (< 75% of required size)
-      if (frame.length < FRAME_SIZE * 0.75) {
-        continue;
-      }
-
-      // Pad short frames with zeros (Silero requires exactly 512 samples)
-      let processFrame: Int16Array;
-      if (frame.length < FRAME_SIZE) {
-        processFrame = new Int16Array(FRAME_SIZE);
-        processFrame.set(frame);
-      } else {
-        processFrame = frame;
-      }
+    for (let index = 0; index < fullFrames; index++) {
+      const frame = buffered.subarray(index * FRAME_SIZE, (index + 1) * FRAME_SIZE);
 
       try {
-        const prob = await this.runInference(processFrame);
+        const prob = await this.runInference(frame);
         lastSpeechProb = prob;
 
         if (prob >= this.config.threshold) {
@@ -414,6 +438,9 @@ export class VadService {
       preBuffer: [],
       preBufferSamples: 0,
     };
+
+    // Stale sub-frame audio from the previous capture must not seed the next one.
+    this.carry = EMPTY_SAMPLES;
 
     // Reset Silero state tensor
     this.stateTensor = new Float32Array(STATE_SIZE);
