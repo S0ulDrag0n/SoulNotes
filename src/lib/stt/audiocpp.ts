@@ -36,7 +36,7 @@
 
 import { int16ToBase64 } from '@/utils/audio';
 import { downsample24to16 } from '@/lib/vad-service';
-import { REALTIME_AUDIO } from '@/lib/constants';
+import { REALTIME_AUDIO, API_ROUTES } from '@/lib/constants';
 import type {
   SttBackend,
   SttCheckHealthParams,
@@ -80,6 +80,35 @@ import {
  */
 function originFetch(): OriginFetch {
   return getDesktopOriginFetch() ?? ((input, init) => globalThis.fetch(input as RequestInfo, init));
+}
+
+/**
+ * Where the shim's OPEN gate asks "is the audio server up?".
+ *
+ * Desktop: the audio.cpp origin directly — plugin-http is a Rust fetch, so CORS
+ * never applies and `stt_api_token` travels here.
+ *
+ * Web: this app's OWN health route, never the audio origin. The audio.cpp host
+ * ships with CORS disabled and D2 made the Next relays the only web path, so a
+ * browser `GET http://<audio-host>/health` always dies as a CORS abort — which is
+ * exactly how web capture was broken end to end after the cutover: the gate failed,
+ * the socket reported a transport error, and recording never started. Nothing else
+ * in the web path was at fault (the badge and the batch/live relays all ride
+ * same-origin routes), which is why every headless gate stayed green.
+ *
+ * `?deep=0` keeps this shallow: opening a capture session must not run an inference
+ * probe and contend the model's single lock.
+ */
+export function openGateProbe(params: SttServerParams): { url: string; viaAppServer: boolean } {
+  if (getDesktopOriginFetch()) {
+    return { url: String(new URL('/health', params.baseUrl)), viaAppServer: false };
+  }
+  return { url: `${API_ROUTES.sttHealth}?deep=0`, viaAppServer: true };
+}
+
+/** The health route answers 200 and reports the server's state in the body. */
+function tokenProblemDetail(detail: string): boolean {
+  return /token|authori[sz]|unauthor|\b(401|403)\b/i.test(detail);
 }
 
 /** Per-utterance batch POST timeout (nemotron warm RTF ≈0.03; cold ≈5.6s). */
@@ -186,10 +215,15 @@ class AudioCppSocket implements SttSocketLike {
   }
 
   private async openWhenHealthy(): Promise<void> {
+    const probe = openGateProbe(this.params);
     const headers: Record<string, string> = {};
-    if (this.params.apiToken) headers.authorization = `Bearer ${this.params.apiToken}`;
+    // The bearer token only ever goes to the audio origin (desktop). On web the
+    // relay attaches the configured token server-side; /api/config never leaks it.
+    if (!probe.viaAppServer && this.params.apiToken) {
+      headers.authorization = `Bearer ${this.params.apiToken}`;
+    }
     try {
-      const res = await originFetch()(new URL('/health', this.params.baseUrl), {
+      const res = await originFetch()(probe.url, {
         method: 'GET',
         headers,
         signal: probeTimeoutSignal(PROBE_TIMEOUT_MS),
@@ -199,8 +233,27 @@ class AudioCppSocket implements SttSocketLike {
         return;
       }
       if (!res.ok) {
-        this.fail(`audio.cpp health check returned ${res.status}`);
+        this.fail(
+          probe.viaAppServer
+            ? `this server's health route returned ${res.status}`
+            : `audio.cpp health check returned ${res.status}`,
+        );
         return;
+      }
+      if (probe.viaAppServer) {
+        // Same-origin route: HTTP 200 carries the audio server's verdict.
+        const body = (await res.json().catch(() => null)) as
+          | { status?: string; detail?: string; lastError?: string | null }
+          | null;
+        if (body?.status !== 'ok') {
+          const detail = String(body?.detail ?? body?.lastError ?? '');
+          this.fail(
+            tokenProblemDetail(detail)
+              ? `AUTH_REQUIRED: audio.cpp rejected the API token — ${detail}`
+              : `audio.cpp server not reachable — ${detail || body?.status || 'no probe detail'}`,
+          );
+          return;
+        }
       }
       if (this.readyState === 3) return; // closed while probing
       this.readyState = 1; // OPEN
