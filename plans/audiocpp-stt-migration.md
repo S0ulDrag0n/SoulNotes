@@ -788,3 +788,57 @@ LLM/Ollama layer ([`llm-client.ts`](../src/lib/llm-client.ts)), gamification/voc
    `scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` streamed partials **on the
    production server for the first time** — first delta **390ms**, 34 deltas, 56/56
    characters, final +20ms. Previously the web relay had only ever run under `next dev`.
+
+## Manual QA found three real bugs (2026-12-12)
+
+Every headless gate in this plan was green while **web capture was 100% broken**. None of
+these were reachable from an API-level test: they live in browser-only code paths (CORS
+policy, AudioWorklet cadence, `public/models` binary pairing). The QA row that surfaced
+them is §Live capture QA row 10, run by a human.
+
+7. **The shim's OPEN gate called the audio origin from the browser** (`ebced80`) —
+   `openWhenHealthy` did `GET http://<audio-host>/health` to decide whether the socket may
+   open. Desktop is fine (plugin-http = Rust fetch, no CORS); in a browser the host's
+   disabled CORS makes it a guaranteed abort, so the socket reported "STT transport error"
+   and recording never started. Web now probes **this app's** `/api/stt/health?deep=0`
+   (shallow — opening a session must not contend the model's single inference lock) and
+   reads the audio server's verdict from the body, mapping a rejected-token `detail` to
+   `AUTH_REQUIRED` per §7; desktop keeps the direct origin probe with the bearer token, and
+   no bearer token ever goes to the app's own route. **Why the suite missed it:** the seam
+   tests stubbed fetch on a `url.includes('/health')` substring, which matched both URLs —
+   green while the product was broken. Pinned by
+   [`audiocpp-open-gate.test.ts`](../src/lib/stt/__tests__/audiocpp-open-gate.test.ts),
+   which asserts the **URL** on both platforms.
+   **Rule going forward: no browser code may fetch an audio.cpp origin directly.**
+
+8. **`public/models` wasm pair did not match `onnxruntime-web`** (`3b76353`) — the runtime
+   was 1.26.0, the committed binaries were 2026-05-24 (1.23-era), producing
+   `r._OrtGetInputOutputMetadata is not a function`. Consequence was nearly silent: Silero
+   never loaded and the pipeline logged "VAD initialization failed, audio will pass through
+   without VAD". Re-synced from `node_modules/onnxruntime-web/dist` (byte-identical), which
+   is what `public/models/README.md` already prescribed on upgrade. This is what was hiding
+   bug 9.
+
+9. **VAD swallowed the entire web microphone** (`74cc4d9`) — `processInt16` inferred only
+   frames of ≥384 samples and **kept no remainder**, while the web capture chain hands it one
+   AudioWorklet render quantum at a time (128 samples → ~85 after the 24→16kHz downsample).
+   So nothing was ever classified, `isSpeech` never flipped, and `gateAndSend` dropped every
+   chunk: **no partials, no finals, no error, blank panel** — and because the wire's 100 ms
+   batcher sits *after* the gate, finals-only capture died the same way. Desktop never hit
+   it (cpal delivers multi-ms buffers), and with bug 8 present the code took the passthrough
+   branch, which is why it read as a VAD-quality question rather than data loss.
+   `VadService` now carries sub-frame audio until a full 512-sample frame exists
+   (`resetFull` drops the remainder, `reset` keeps it), making chunk size the caller's
+   business. Pinned by
+   [`vad-service-frames.test.ts`](../src/lib/__tests__/vad-service-frames.test.ts), which
+   feeds the real 85-sample worklet cadence — 5 of its 7 cases fail against the old loop.
+   **Do-not-touch note:** the list above says leave the VAD service and the model files
+   alone; both were touched deliberately, and only because these were total-capture failures
+   and the new tests fail against the old code.
+
+**Also worth knowing (not bugs):** `npm start` cannot serve this app at all — `next start`
+refuses `output: 'standalone'` and 404s every API route — and the standalone bundle does
+**not** contain `.next/static` unless it is copied in, so
+`node .next/standalone/server.js` shows a blank page with asset 404s (its API routes are
+fine, which is why headless smokes never noticed). Use `npx next dev -p <port>` for
+interactive browser QA.

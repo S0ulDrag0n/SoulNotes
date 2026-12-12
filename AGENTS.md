@@ -48,6 +48,23 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `/api/tts/voices`), desktop rides `@tauri-apps/plugin-http` (Rust fetch —
   no CORS). The previous WS audio backend was purged 2026-12; migration
   record = `plans/audiocpp-stt-migration.md`.
+- **Browser code must never fetch an audio.cpp origin directly** (learned in manual QA
+  2026-12-12, when it broke 100% of web capture): that host ships with CORS disabled, so a
+  browser call to `http://<audio-host>/…` is always a CORS abort. Everything web goes
+  through this app's `/api/*` — including the shim's socket OPEN gate, which on web probes
+  `/api/stt/health?deep=0` and on desktop probes the origin directly over plugin-http
+  (`openGateProbe` in `src/lib/stt/audiocpp.ts`, URLs pinned by
+  `src/lib/stt/__tests__/audiocpp-open-gate.test.ts`). API-level tests cannot see this
+  class of bug; only a browser can.
+- **Capture-chain rates are load-bearing:** the web worklet posts one 128-sample render
+  quantum at a time (`public/worklets/audio-processor.worklet.js`), the pipeline convention
+  is 24kHz, and `VadService` resamples to 16kHz internally — so it must carry sub-frame
+  samples across calls or it classifies nothing and `gateAndSend` drops every chunk
+  silently (blank panel, no error anywhere). The 100ms `REALTIME_AUDIO.sendBatchSamples`
+  batcher sits AFTER that gate, so it never rescues VAD. Related: `public/models/ort-wasm-*`
+  must be re-copied from `node_modules/onnxruntime-web/dist` whenever that dependency
+  upgrades — mismatched glue⇄wasm shows up as `r._OrtGetInputOutputMetadata is not a
+  function` plus "VAD initialization failed".
 - **Ollama** for LLM work (translate/summarize/conversation). On Sarva, the
   native ollama is `<your-ollama-host>:10102 (LAN deployment)` (models: aya-expanse, llava,
   minicpm-v locally; deepseek-v4.1-flash:cloud, glm-5.3-flash:cloud,
@@ -112,10 +129,12 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-11)
 
-- `npx vitest run`: 46 files, 675 tests green (includes the audio-purge grep
+- `npx vitest run`: 48 files, 690 tests green (includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
-  live-capture seam tests, the web `/live` relay suite, and the
-  config-template⇄loader parse gate)
+  live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
+  parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
+  VAD frame-accounting pair that runs the real AudioWorklet cadence
+  (`vad-service-frames.test.ts`))
 - `npm run build`: clean (Next standalone + Tauri static copy + standalone prune);
   `/api/stt/live` and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
 - `node .next/standalone/server.js` with **no config file and no env overrides**:
@@ -155,6 +174,14 @@ node scripts/tts-smoke.mjs                  # live audio.cpp server smoke
 node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3457   # live /live partials
 npx next dev -p 3457   # then curl the /api/* routes
 ```
+
+**Do not hand a human tester `npm start`** (found 2026-12-12): `next start` refuses
+`output: 'standalone'` — it prints the refusal and then 404s every `/api/*` route — and
+`node .next/standalone/server.js`, while its API routes are fine, 404s every
+`/_next/static/*` asset because Next does not copy `.next/static` into the standalone
+bundle, so the page renders blank. Those two half-failures are why headless smokes never
+caught either. For browser QA use `npx next dev -p <port>`: it serves assets correctly and
+reads `config.yml` (a hand-booted standalone server falls back to built-in defaults).
 
 The microphone path (getUserMedia) cannot be exercised from a headless
 sandbox — audio needs a human at the wheel. Live capture itself CAN be driven
