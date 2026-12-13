@@ -63,7 +63,7 @@ describe(`${EXAMPLE} parses cleanly through the real loader scalar rules`, () =>
     };
     expect(value('stt_backend')).toBe('audio-cpp');
     expect(value('stt_transcribe_model')).toBe('nemotron-asr-stream');
-    expect(value('stt_transcribe_language')).toBe('zh-CN');
+    expect(value('stt_transcribe_language')).toBe('en');
     expect(value('tts_model')).toBe('breeze-tts2');
     expect(value('tts_voice')).toBe('alloy');
     expect(value('stt_live_enabled')).toBe('true');

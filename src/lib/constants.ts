@@ -85,9 +85,11 @@ export function fromSourceLocale(raw: string): { language: string; chineseVarian
   return { language: norm };
 }
 
-/** Default language settings */
+/** Default language settings — capture starts on English (operator call
+ * 2026-12-13); Chinese stays one dropdown pick away and config.yml can pin
+ * any locale (it is normalized via fromSourceLocale). */
 export const DEFAULT_LANGUAGE_SETTINGS = {
-  realtime: 'zh',
+  realtime: 'en',
   chineseVariant: CHINESE_VARIANTS.TRADITIONAL as ChineseVariant,
   target: 'en',
 } as const;
@@ -102,7 +104,9 @@ export const DEFAULT_REALTIME_CONFIG = {
   transcribeModel: 'nemotron-asr-stream',
   // Phase-0 probe: the batch endpoint REJECTS bare `zh` (500 "unsupported
   // language prompt") but accepts `zh-CN`; empty/`auto` = server auto-detect.
-  defaultLanguage: 'zh-CN',
+  // Default pin is English (2026-12-13); config.yml `stt_transcribe_language`
+  // overrides for any full locale.
+  defaultLanguage: 'en',
 } as const;
 
 /** Default STT model pin for the optional fallback endpoint (a second audio.cpp instance). */

@@ -169,7 +169,7 @@ impl Default for AppConfig {
             // boots with NO config file at all against this host.
             stt_base_url: Some("http://10.61.46.95:10109".to_string()),
             stt_transcribe_model: Some("nemotron-asr-stream".to_string()),
-            stt_transcribe_language: Some("zh-CN".to_string()), // bare `zh` is rejected
+            stt_transcribe_language: Some("en".to_string()), // full locales only; bare `zh` is rejected
             stt_api_token: None, // server has no auth today
             stt_live_enabled: Some(true), // in-app /live relay; batch finals as fallback
             tts_model: Some("breeze-tts2".to_string()),
@@ -1621,7 +1621,7 @@ summarize_prompt: "Custom summarize prompt"
             // The no-config-file desktop boot targets the audio.cpp host.
             assert_eq!(config.stt_base_url, Some("http://10.61.46.95:10109".to_string()));
             assert_eq!(config.stt_transcribe_model, Some("nemotron-asr-stream".to_string()));
-            assert_eq!(config.stt_transcribe_language, Some("zh-CN".to_string()));
+            assert_eq!(config.stt_transcribe_language, Some("en".to_string()));
             assert_eq!(config.tts_model, Some("breeze-tts2".to_string()));
             assert_eq!(config.tts_voice, Some("alloy".to_string()));
             assert!(config.stt_api_token.is_none());

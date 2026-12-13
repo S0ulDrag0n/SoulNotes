@@ -100,7 +100,7 @@ describe('bootstrapDesktopAudio', () => {
     expect(realtimeConfig.hasApiToken).toBe(false);
     expect(ttsConfig.model).toBe(DEFAULT_TTS_CONFIG.model);
     expect(ttsConfig.voice).toBe(DEFAULT_TTS_CONFIG.voice);
-    expect(sourceLanguage).toBe('zh');
+    expect(sourceLanguage).toBe('en');
   });
 
   it('TTS origin defaults to the (possibly overridden) STT origin', async () => {

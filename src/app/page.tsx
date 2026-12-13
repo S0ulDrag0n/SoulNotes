@@ -245,19 +245,32 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Trigger translation when transcript changes
+  // Trigger translation when transcript changes. With source === target
+  // there is nothing to translate (and the LLM 503s or echoes) — skip and
+  // let summarization fall back to the transcript below.
+  const translationNeeded = selectedLanguage !== targetLanguage;
   useEffect(() => {
-    if (transcript.trim()) {
+    if (translationNeeded && transcript.trim()) {
       triggerTranslate(transcript);
     }
-  }, [transcript, triggerTranslate]);
+  }, [transcript, triggerTranslate, translationNeeded]);
 
-  // Trigger summarization when translation changes (only when not recording)
+  // Summarization normally runs on the TRANSLATED text (so the summary is
+  // in the target language); with no translation step, run on the transcript.
   useEffect(() => {
-    if (!isRecording && translation.trim()) {
-      triggerSummarize(translation);
+    if (!translationNeeded) {
+      // Drop stale translations from a previous language pair.
+      clearTranslation();
     }
-  }, [isRecording, translation, triggerSummarize]);
+  }, [translationNeeded, clearTranslation]);
+
+  useEffect(() => {
+    if (isRecording) return;
+    const summaryInput = translationNeeded ? translation : transcript;
+    if (summaryInput.trim()) {
+      triggerSummarize(summaryInput);
+    }
+  }, [isRecording, translation, transcript, translationNeeded, triggerSummarize]);
 
   // ---------------------------------------------------------------------
   // Handlers

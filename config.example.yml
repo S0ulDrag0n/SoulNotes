@@ -20,7 +20,7 @@ stt_backend: "audio-cpp"
 # — do not pin it. Cold model loads take tens of seconds after a restart.
 stt_base_url: "http://10.61.46.95:10109"
 stt_transcribe_model: "nemotron-asr-stream"
-stt_transcribe_language: "zh-CN"
+stt_transcribe_language: "en"        # full locale — a bare "zh" gets a 500
 # Optional bearer token for the audio server (attached by the server relays;
 # never sent to the browser). Leave null while the server needs no auth.
 stt_api_token: null

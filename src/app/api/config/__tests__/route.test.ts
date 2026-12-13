@@ -61,7 +61,7 @@ describe('GET /api/config (audio surface)', () => {
     const body = await (await GET()).json();
     expect(body.sttBaseUrl).toBe('http://10.61.46.95:10109');
     expect(body.sttTranscribeModel).toBe('nemotron-asr-stream');
-    expect(body.sttTranscribeLanguage).toBe('zh-CN'); // bare 'zh' is rejected by the server
+    expect(body.sttTranscribeLanguage).toBe('en'); // default pin 2026-12-13; wire always uses full locales
     expect(body.sttBackend).toBe('audio-cpp');
     expect(body.ttsModel).toBe('breeze-tts2');
     expect(body.ttsVoice).toBe('alloy');

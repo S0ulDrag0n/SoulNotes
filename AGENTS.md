@@ -158,7 +158,8 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `/api/stt/live` and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
 - `node .next/standalone/server.js` with **no config file and no env overrides**:
   `/api/config` resolved the built-in defaults correctly (`audio-cpp`,
-  `http://10.61.46.95:10109`, `nemotron-asr-stream`, `zh-CN`, live on, `breeze-tts2`,
+  `http://10.61.46.95:10109`, `nemotron-asr-stream`, `zh-CN` → default since
+  2026-12-13 is `en`, live on, `breeze-tts2`,
   `alloy`) and `/api/stt/health` came back `ok` — the "works out of the box" gate,
   web half (desktop half is asserted in `src-tauri/src/lib.rs`)
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
