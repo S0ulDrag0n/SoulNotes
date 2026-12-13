@@ -442,16 +442,20 @@ export function useRealtimeTranscription(
   const flushStreamingUpdate = useCallback(() => {
     if (!pendingUpdateRef.current) return;
     const streamingText = streamingTextRef.current;
-    setTranscriptMessages((prev) => {
-      if (currentMessageRef.current) {
-        return prev.map((msg) =>
-          msg.id === currentMessageRef.current?.id
-            ? { ...msg, text: streamingText }
-            : msg
-        );
-      }
-      return prev;
-    });
+    // Capture the ref NOW. Updater functions run at React commit time — by
+    // then a final transcript may have already run `currentMessageRef.current
+    // = null`, and reading the ref inside the updater would map against a
+    // captured-null id (2026-12-13: this race put null entries into
+    // transcriptMessages and crashed the panel render after the FIRST
+    // utterance, killing capture UI until reload).
+    const streamingId = currentMessageRef.current?.id;
+    if (streamingId === undefined) {
+      pendingUpdateRef.current = false;
+      return;
+    }
+    setTranscriptMessages((prev) =>
+      prev.map((msg) => (msg.id === streamingId ? { ...msg, text: streamingText } : msg)),
+    );
     pendingUpdateRef.current = false;
   }, []);
 
@@ -528,8 +532,11 @@ export function useRealtimeTranscription(
           text: trimmed,
           timestamp: new Date(),
         };
-        // Add placeholder immediately so the list renders the new entry
-        setTranscriptMessages((prev) => [...prev, currentMessageRef.current!]);
+        // Add placeholder immediately so the list renders the new entry.
+        // Bind the message into the closure: the updater runs at commit
+        // time, when the ref may already be null (see flushStreamingUpdate).
+        const placeholder = currentMessageRef.current;
+        setTranscriptMessages((prev) => [...prev, placeholder]);
       }
 
       // Schedule a rAF flush if one isn't already pending
