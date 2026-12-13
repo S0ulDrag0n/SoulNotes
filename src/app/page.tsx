@@ -19,6 +19,7 @@ import {
   setSttLiveChannelFactory,
 } from '@/lib/stt/live';
 import { createHttpLiveChannel, LIVE_RELAY_PATH } from '@/lib/stt/live-http';
+import { toSourceLocale, fromSourceLocale } from '@/lib/constants';
 
 // Import stores
 import { useAppState } from '@/stores/appStore';
@@ -59,8 +60,8 @@ export default function Home() {
     setRecording,
   } = useTranscribeState();
 
-  // Derived language for API
-  const selectedLanguage = sourceLanguage === 'zh' ? `zh-${chineseVariant}` : sourceLanguage;
+  // Derived language for API — always the full locale the STT server accepts
+  const selectedLanguage = toSourceLocale(sourceLanguage, chineseVariant);
 
   // ---------------------------------------------------------------------
   // Hooks
@@ -114,7 +115,7 @@ export default function Home() {
   } = useRealtimeTranscription({
     baseUrl: realtimeConfig.baseUrl,
     model: realtimeConfig.transcribeModel,
-    language: sourceLanguage,
+    language: selectedLanguage,
     useExternalAudio: isDesktop,
     backendId: realtimeConfig.backendId,
     relayPath: realtimeConfig.relayPath,
@@ -228,9 +229,13 @@ export default function Home() {
             );
           }
         }
-        // Set initial language from config if available
+        // Set initial language from config if available — normalize the
+        // locale (zh-CN) to the store's (zh, variant) pair so the dropdown
+        // can actually DISPLAY it (a raw 'zh-CN' matches no option and the
+        // browser silently falls back to showing "English").
         if (data.sttTranscribeLanguage) {
-          setSourceLanguage(data.sttTranscribeLanguage);
+          const seed = fromSourceLocale(String(data.sttTranscribeLanguage));
+          setSourceLanguage(seed.language, seed.chineseVariant);
         }
       } catch {
         // Ignore config fetch failures

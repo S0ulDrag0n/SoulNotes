@@ -14,7 +14,7 @@
 //      by the shim's health gate and the shallow badge probes.
 // ---------------------------------------------------------------------------
 
-import { DEFAULT_REALTIME_CONFIG } from './constants';
+import { DEFAULT_REALTIME_CONFIG, fromSourceLocale } from './constants';
 import { tauriAudioDeviceService, type TauriAppConfig } from './tauri';
 import { setDesktopOriginFetch, setTranscriptTransport } from '@/lib/stt/transport';
 import { createDesktopTranscriptTransport, desktopOriginFetch } from '@/lib/stt/transport-desktop';
@@ -72,8 +72,12 @@ export async function bootstrapDesktopAudio(
 
   if (transcribeLanguage) {
     // Mirror the web /api/config wiring (page.tsx) so the source-language
-    // selector starts on the configured language on both runtimes.
-    store.setSourceLanguage(transcribeLanguage);
+    // selector starts on the configured language on both runtimes — via
+    // fromSourceLocale, so a configured 'zh-CN' lands as (zh, simplified)
+    // and the dropdown can actually display it (raw 'zh-CN' matched no
+    // option and silently displayed "English" while capture sent zh-CN).
+    const seed = fromSourceLocale(transcribeLanguage);
+    store.setSourceLanguage(seed.language, seed.chineseVariant);
   }
 
   // --- TTS: origin shares STT unless tts_base_url overrides ----------------

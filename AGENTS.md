@@ -65,6 +65,25 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   must be re-copied from `node_modules/onnxruntime-web/dist` whenever that dependency
   upgrades — mismatched glue⇄wasm shows up as `r._OrtGetInputOutputMetadata is not a
   function` plus "VAD initialization failed".
+- **Silero model must be the official v4.0 ONNX export.** `public/models/silero_vad.onnx`
+  (1,807,522 bytes, sha256 `a35ebf52…`) uses the split `h`/`c` [2,1,64] state contract
+  that `vad-service.ts` now feeds. The file that shipped for a year (2,327,524 bytes,
+  from `cb084d1`) declared the combined-state signature the old code fed AND returned
+  valid-looking probabilities — but scored REAL speech at max 0.156, so the VAD gate
+  never opened and `gateAndSend` silently dropped 100% of the microphone (blank panel,
+  no error — the exact 2026-12-13 "no text ever appears" symptom). Both halves are now
+  pinned: `src/lib/__tests__/vad-model-contract.test.ts` checks the exact bytes AND the
+  `h`/`c`/`hn`/`cn` feed shapes. Any future model swap MUST re-verify max-probability on
+  real speech in a browser (API tests cannot see a mis-scoring model).
+- **Source language is always a full locale on the wire.** The store keeps the
+  `(zh, variant)` pair; `toSourceLocale`/`fromSourceLocale` in `constants.ts` are the ONLY
+  translators between that and the STT-server locale (`zh-CN`/`zh-TW`). The CapturePanel
+  dropdown options and the config seed (both `page.tsx` and `desktop-bootstrap.ts`) speak
+  the locale form. Never put a bare `zh` or the internal `zh-simplified`/`zh-traditional`
+  on the wire — the audio.cpp server 500s them ("unsupported language prompt"); and a raw
+  `zh-CN` in the store matched NO `<option>`, so the dropdown displayed "English" while
+  capture streamed zh-CN (the second half of the 2026-12-13 blank-panel bug). Guarded by
+  `src/lib/__tests__/source-locale.test.ts`.
 - **Ollama** for LLM work (translate/summarize/conversation). On Sarva, the
   native ollama is `<your-ollama-host>:10102 (LAN deployment)` (models: aya-expanse, llava,
   minicpm-v locally; deepseek-v4.1-flash:cloud, glm-5.3-flash:cloud,

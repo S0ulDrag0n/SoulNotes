@@ -5,6 +5,7 @@ import { AudioDeviceSelector } from './AudioDeviceSelector';
 import { SttHealthBadge } from './SttHealthBadge';
 import { useAppState } from '@/stores/appStore';
 import { useTranscribeState } from '@/stores/transcribeStore';
+import { toSourceLocale } from '@/lib/constants';
 import type { SttFallbackConfig } from '@/lib/stt/failover';
 import type { AudioDevice } from '@/lib/types';
 
@@ -58,8 +59,7 @@ export function CapturePanel({
     setCaptureMode,
   } = useTranscribeState();
 
-  const selectedLanguage =
-    sourceLanguage === 'zh' ? `zh-${chineseVariant}` : sourceLanguage;
+  const selectedLanguage = toSourceLocale(sourceLanguage, chineseVariant);
 
   const showDegradedBanner =
     sttShowDegradedBanner && (sttOnFallback || sttDegraded);
@@ -102,11 +102,11 @@ export function CapturePanel({
             value={selectedLanguage}
             onChange={(event) => {
               const value = event.target.value;
-              if (value === 'zh-simplified') {
+              if (value === 'zh-CN') {
                 setSourceLanguage('zh', 'simplified');
                 return;
               }
-              if (value === 'zh-traditional') {
+              if (value === 'zh-TW') {
                 setSourceLanguage('zh', 'traditional');
                 return;
               }
@@ -122,8 +122,8 @@ export function CapturePanel({
             <option value="pt">Portuguese</option>
             <option value="ja">Japanese</option>
             <option value="ko">Korean</option>
-            <option value="zh-simplified">Chinese (Simplified)</option>
-            <option value="zh-traditional">Chinese (Traditional)</option>
+            <option value="zh-CN">Chinese (Simplified)</option>
+            <option value="zh-TW">Chinese (Traditional)</option>
             <option value="ar">Arabic</option>
           </select>
         </label>

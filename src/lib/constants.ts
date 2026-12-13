@@ -56,6 +56,35 @@ export const CHINESE_VARIANTS = {
 
 export type ChineseVariant = typeof CHINESE_VARIANTS[keyof typeof CHINESE_VARIANTS];
 
+/**
+ * Store (language, variant) → the full-locale form the STT server accepts.
+ *
+ * The audio.cpp server validates `language` against a locale table: bare
+ * `zh` and the internal `zh-simplified`/`zh-traditional` forms are rejected
+ * outright (500 "unsupported language prompt"), while `zh-CN`/`zh-TW` pass
+ * (verified against the live server 2026-12-13). The Source Language
+ * dropdown, the capture hook and translation all speak THIS one form; the
+ * store keeps the (zh, variant) pair so the two Chinese options stay
+ * separate menu entries.
+ */
+export function toSourceLocale(sourceLanguage: string, chineseVariant: string): string {
+  if (sourceLanguage !== 'zh') return sourceLanguage;
+  return chineseVariant === CHINESE_VARIANTS.SIMPLIFIED ? 'zh-CN' : 'zh-TW';
+}
+
+/** Inverse: a locale from config/env → the store's (language, variant) pair. */
+export function fromSourceLocale(raw: string): { language: string; chineseVariant?: ChineseVariant } {
+  const norm = String(raw).trim();
+  if (/^zh-(CN|SG|HANS|HANS-CN)$/i.test(norm)) {
+    return { language: 'zh', chineseVariant: CHINESE_VARIANTS.SIMPLIFIED };
+  }
+  if (/^zh-(TW|HK|MO|HANT|HANT-TW|HANT-HK)$/i.test(norm)) {
+    return { language: 'zh', chineseVariant: CHINESE_VARIANTS.TRADITIONAL };
+  }
+  if (/^zh$/i.test(norm)) return { language: 'zh' };
+  return { language: norm };
+}
+
 /** Default language settings */
 export const DEFAULT_LANGUAGE_SETTINGS = {
   realtime: 'zh',
