@@ -8,12 +8,23 @@
 // Model requirements:
 // - Input: 512 samples at 16kHz (32ms frames)
 // - Output: Speech probability (0.0-1.0)
-// - Stateful: combined state tensor [2, 1, 128] carried across frames
+// - Stateful: two LSTM state tensors (h, c) carried across frames
 // - Sample rate: 16kHz
 //
-// Model format (v4):
-//   Inputs:  input [1, 512], state [2, 1, 128], sr [1] (int64)
-//   Outputs: output [1, 1], stateN [2, 1, 128]
+// Model format (official Silero v4.0 ONNX export — snakers4/silero-vad
+// v4.0/files/silero_vad.onnx, 1,807,522 bytes, sha256 A35EBF52…):
+//   Inputs:  input [1, 512], sr [1] (int64), h [2, 1, 64], c [2, 1, 64]
+//   Outputs: output [1, 1], hn [2, 1, 64], cn [2, 1, 64]
+//
+// PROVENANCE (2026-12-13): the silero_vad.onnx that shipped here before
+// (2,327,524 bytes, from commit cb084d1) declared the combined-state
+// signature [2,1,128] that this file used to feed — and scored REAL speech
+// at max 0.156, i.e. never crossed any threshold. Live capture therefore
+// silently dropped 100% of the microphone (gateAndSend only sends speech).
+// The official v4.0 export scores the same audio at max 0.9993 with 92% of
+// frames ≥0.5. If a future model swap touches this file, re-verify the
+// probability floors in __tests__/vad-service-frames.test.ts before
+// trusting the gate.
 // ---------------------------------------------------------------------------
 
 import { VAD_CONFIG } from './constants';
@@ -87,9 +98,9 @@ interface VADDebounceState {
   preBufferSamples: number;
 }
 
-// Silero model state dimensions
-const STATE_DIMS = [2, 1, 128] as const;
-const STATE_SIZE = 2 * 1 * 128; // 256
+// Silero v4 model state dimensions (two separate LSTM tensors, not combined)
+const STATE_DIMS = [2, 1, 64] as const;
+const STATE_SIZE = 2 * 1 * 64; // 128 each (h and c)
 const FRAME_SIZE = 512; // Silero v4 requires exactly 512 samples at 16kHz
 
 const EMPTY_SAMPLES = new Int16Array(0);
@@ -100,18 +111,19 @@ let vadServiceInstance: VadService | null = null;
 /**
  * Service for Voice Activity Detection using Silero ONNX model
  *
- * The Silero VAD model is a small recurrent neural network (~2.2MB) that
+ * The Silero VAD model is a small recurrent neural network (~1.8MB) that
  * provides accurate speech detection. It requires:
  * - ONNX Runtime Web (loaded lazily, WASM backend)
  * - silero_vad.onnx model file in public/models/
  * - Audio at 16kHz, in frames of exactly 512 samples (32ms)
  *
- * The model is stateful — it carries a combined state tensor [2,1,128]
- * across frames for accurate continuous detection.
+ * The model is stateful — it carries the two LSTM state tensors (h, c),
+ * each [2,1,64], across frames for accurate continuous detection.
  */
 export class VadService {
   private session: any | null = null; // InferenceSession
-  private stateTensor: Float32Array;  // Combined state [2, 1, 128]
+  private hState: Float32Array;  // LSTM hidden state [2, 1, 64]
+  private cState: Float32Array;  // LSTM cell state [2, 1, 64]
   private debounce: VADDebounceState;
   private config: Required<VADServiceConfig>;
   private initialized = false;
@@ -143,8 +155,9 @@ export class VadService {
       preBufferMs: config.preBufferMs ?? VAD_CONFIG.preBufferMs,
     };
 
-    // Initialize Silero combined state tensor (zeros)
-    this.stateTensor = new Float32Array(STATE_SIZE);
+    // Initialize Silero LSTM states (zeros)
+    this.hState = new Float32Array(STATE_SIZE);
+    this.cState = new Float32Array(STATE_SIZE);
 
     // Initialize debounce state
     this.debounce = {
@@ -212,21 +225,24 @@ export class VadService {
       floatData[i] = (i < frame.length ? frame[i] : 0) / 32768.0;
     }
 
-    // Create input tensors
+    // Create input tensors (official Silero v4 contract: input/sr/h/c)
     const inputTensor = new ortModule.Tensor('float32', floatData, [1, FRAME_SIZE]);
-    const stateTensor = new ortModule.Tensor('float32', this.stateTensor, [...STATE_DIMS]);
+    const hTensor = new ortModule.Tensor('float32', this.hState, [...STATE_DIMS]);
+    const cTensor = new ortModule.Tensor('float32', this.cState, [...STATE_DIMS]);
     const srTensor = new ortModule.Tensor('int64', BigInt64Array.from([BigInt(this.config.sampleRate)]), [1]);
 
     // Run inference
     const results = await this.session.run({
       input: inputTensor,
-      state: stateTensor,
+      h: hTensor,
+      c: cTensor,
       sr: srTensor,
     });
 
-    // Update state tensor from model output
-    if (results.stateN) {
-      this.stateTensor = new Float32Array(results.stateN.data);
+    // Carry the recurrent states into the next frame
+    if (results.hn && results.cn) {
+      this.hState = new Float32Array(results.hn.data);
+      this.cState = new Float32Array(results.cn.data);
     }
 
     // Extract speech probability
@@ -442,8 +458,9 @@ export class VadService {
     // Stale sub-frame audio from the previous capture must not seed the next one.
     this.carry = EMPTY_SAMPLES;
 
-    // Reset Silero state tensor
-    this.stateTensor = new Float32Array(STATE_SIZE);
+    // Reset Silero LSTM states
+    this.hState = new Float32Array(STATE_SIZE);
+    this.cState = new Float32Array(STATE_SIZE);
   }
 
   /**
