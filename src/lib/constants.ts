@@ -85,6 +85,22 @@ export function fromSourceLocale(raw: string): { language: string; chineseVarian
   return { language: norm };
 }
 
+/**
+ * Capture locale → translation-target code form.
+ *
+ * Capture speaks STT-server locales (`zh-CN`/`zh-TW`); the Translation panel
+ * targets (and LANGUAGE_LABELS) speak the store variant codes
+ * (`zh-simplified`/`zh-traditional`). The same-language comparison in
+ * page.tsx needs this — raw string comparison let `zh-CN` vs `zh-simplified`
+ * slip through as "different" and fire a pointless Chinese→Chinese LLM call
+ * (2026-12-13 follow-up to the English-default change).
+ */
+export function toTargetForm(sourceLocale: string): string {
+  if (/^zh-(CN|SG|HANS|HANS-CN)$/i.test(sourceLocale)) return 'zh-simplified';
+  if (/^zh-(TW|HK|MO|HANT|HANT-TW|HANT-HK)$/i.test(sourceLocale)) return 'zh-traditional';
+  return sourceLocale;
+}
+
 /** Default language settings — capture starts on English (operator call
  * 2026-12-13); Chinese stays one dropdown pick away and config.yml can pin
  * any locale (it is normalized via fromSourceLocale). */
@@ -290,6 +306,11 @@ export const LANGUAGE_LABELS: Record<string, string> = {
   zh: 'Chinese',
   'zh-simplified': 'Simplified Chinese',
   'zh-traditional': 'Traditional Chinese',
+  // Capture feeds the STT-server locale form as translation source (page
+  // passes selectedLanguage); without these keys the prompt would say
+  // "from zh-CN" instead of the proper label.
+  'zh-CN': 'Simplified Chinese',
+  'zh-TW': 'Traditional Chinese',
 } as const;
 
 /** Default translation prompt template */
@@ -519,7 +540,7 @@ export const AUDIO_ENCODING = {
 // VAD (Voice Activity Detection) Constants
 // ---------------------------------------------------------------------------
 
-/** VAD configuration for energy-based voice activity detection */
+/** VAD configuration for the Silero-v4 voice activity gate */
 export const VAD_CONFIG = {
   /** Speech detection threshold (0.0-1.0) - higher = less sensitive */
   threshold: 0.5,
@@ -533,7 +554,13 @@ export const VAD_CONFIG = {
   sampleRate: 16000,
   /** Frame size in samples for VAD processing (512, 768, or 1024 for 16kHz) */
   frameSize: 512,
-  /** Pre-buffer duration in ms - audio to keep before speech starts */
-  preBufferMs: 200,
+  /** Pre-buffer duration in ms - audio to keep before speech starts.
+   *  MUST cover the start-detection lag: speechStart only fires after
+   *  minSpeechDurationMs of above-threshold frames quantized to 32ms frames
+   *  (≥256ms), and softer onsets push it further. 200ms could not cover that,
+   *  so the first consonant/vowel was dropped before the gate opened —
+   *  browser QA heard "Good morning" as "I morning" (2026-12-13). 600ms
+   *  = 19KB of 16kHz Int16; the leading audio is harmless server-side. */
+  preBufferMs: 600,
 } as const;
 

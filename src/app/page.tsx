@@ -19,7 +19,7 @@ import {
   setSttLiveChannelFactory,
 } from '@/lib/stt/live';
 import { createHttpLiveChannel, LIVE_RELAY_PATH } from '@/lib/stt/live-http';
-import { toSourceLocale, fromSourceLocale } from '@/lib/constants';
+import { toSourceLocale, fromSourceLocale, toTargetForm } from '@/lib/constants';
 
 // Import stores
 import { useAppState } from '@/stores/appStore';
@@ -247,8 +247,11 @@ export default function Home() {
 
   // Trigger translation when transcript changes. With source === target
   // there is nothing to translate (and the LLM 503s or echoes) — skip and
-  // let summarization fall back to the transcript below.
-  const translationNeeded = selectedLanguage !== targetLanguage;
+  // let summarization fall back to the transcript below. The comparison
+  // normalizes forms first: capture speaks 'zh-CN'/'zh-TW' while the target
+  // dropdown speaks 'zh-simplified'/'zh-traditional', and raw string
+  // equality let Chinese→Chinese slip through as "different".
+  const translationNeeded = toTargetForm(selectedLanguage) !== targetLanguage;
   useEffect(() => {
     if (translationNeeded && transcript.trim()) {
       triggerTranslate(transcript);

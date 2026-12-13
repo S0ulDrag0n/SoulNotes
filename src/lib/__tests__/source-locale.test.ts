@@ -11,7 +11,7 @@
  * only translators between the two worlds.
  */
 import { describe, it, expect } from 'vitest';
-import { toSourceLocale, fromSourceLocale, CHINESE_VARIANTS } from '../constants';
+import { toSourceLocale, fromSourceLocale, toTargetForm, CHINESE_VARIANTS } from '../constants';
 
 describe('toSourceLocale (store → wire)', () => {
   it('maps Chinese to the locales the STT server accepts', () => {
@@ -59,5 +59,33 @@ describe('fromSourceLocale (config/env → store)', () => {
     expect(toSourceLocale(seed.language, seed.chineseVariant ?? '')).toBe('zh-CN');
     const seedTw = fromSourceLocale('zh-TW');
     expect(toSourceLocale(seedTw.language, seedTw.chineseVariant ?? '')).toBe('zh-TW');
+  });
+});
+
+describe('toTargetForm (capture locale → translation-target form)', () => {
+  // page.tsx compares capture language vs translation target to decide
+  // whether there is anything to translate. Raw comparison treated
+  // 'zh-CN' vs 'zh-simplified' as different and fired a pointless
+  // Chinese→Chinese LLM request (2026-12-13).
+  it('maps Chinese locales onto the Translation panel target codes', () => {
+    expect(toTargetForm('zh-CN')).toBe('zh-simplified');
+    expect(toTargetForm('zh-TW')).toBe('zh-traditional');
+  });
+
+  it('passes every other code through so same-language comparison works', () => {
+    for (const lang of ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'ar']) {
+      expect(toTargetForm(lang)).toBe(lang);
+    }
+  });
+
+  it('same-language pairs compare EQUAL after normalization', () => {
+    // Capture locale | Translation panel target → must be "no translation".
+    expect(toSourceLocale('zh', CHINESE_VARIANTS.SIMPLIFIED)).toBe('zh-CN');
+    expect(toTargetForm(toSourceLocale('zh', CHINESE_VARIANTS.SIMPLIFIED))).toBe('zh-simplified');
+    expect(toTargetForm(toSourceLocale('zh', CHINESE_VARIANTS.TRADITIONAL))).toBe('zh-traditional');
+    expect(toTargetForm(toSourceLocale('en', ''))).toBe('en');
+    // And a real pair still compares DIFFERENT:
+    expect(toTargetForm('zh-CN')).not.toBe('en');
+    expect(toTargetForm('en')).not.toBe('zh-simplified');
   });
 });
