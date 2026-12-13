@@ -17,13 +17,16 @@ export async function POST(req: Request) {
   const rawConfig = loadConfig();
   const llmConfig = buildLLMConfig(rawConfig);
   const llm = new LLMClient(llmConfig);
-  await llm.assertModelAvailable(llmConfig.summarizeModel);
 
   // Use configured prompt or default
   const promptTemplate = rawConfig.summarize_prompt ?? DEFAULT_SUMMARIZE_PROMPT;
   const prompt = promptTemplate.replace(/{text}/g, text);
 
   try {
+    // Inside the try: the pre-flight ModelNotFoundError must surface as its
+    // own 503 ("model X not available"), not as Next's generic 500 — the
+    // translate and conversation routes already do it this way (2026-12-13).
+    await llm.assertModelAvailable(llmConfig.summarizeModel);
     const response = await llm.summarize([{ role: 'user', content: prompt }]);
     return new Response(response.content, {
       headers: { 'Content-Type': 'text/plain' }
