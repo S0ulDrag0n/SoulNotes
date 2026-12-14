@@ -9,6 +9,7 @@ import { useGamification } from './useGamification';
 import { useVocabulary } from './useVocabulary';
 import { useAppState } from '@/stores';
 import { isDesktopMode } from '@/utils/platform';
+import { toSttLocale } from '@/lib/constants';
 import { tauriConversation } from '@/lib/tauri';
 import type {
   ConversationSession,
@@ -66,7 +67,10 @@ export function useConversation(): UseConversationReturn {
   } = useRealtimeTranscription({
     baseUrl: realtimeConfig.baseUrl,
     model: realtimeConfig.transcribeModel,
-    language: currentSession?.language || realtimeConfig.defaultLanguage,
+    // The audio.cpp STT table is stricter than ISO: the scenario's bare code
+    // ('zh', 'fr'…) must go through toSttLocale or the transcription dies
+    // SILENTLY (2026-12-14 measured — see constants.ts).
+    language: (currentSession && toSttLocale(currentSession.language)) || realtimeConfig.defaultLanguage,
     backendId: realtimeConfig.backendId,
     relayPath: realtimeConfig.relayPath,
     ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
@@ -90,6 +94,62 @@ export function useConversation(): UseConversationReturn {
   const sessionStartTime = useRef<Date | null>(null);
   const messageQueue = useRef<ConversationMessage[]>([]);
   const lastTranscriptRef = useRef<string>('');
+
+  // Live mirror of the transcript array + the ids already consumed by a
+  // previous submit (2026-12-14 audit). stopRecording used to read
+  // transcriptMessages SYNCHRONOUSLY right after stopTranscription(), but
+  // the last utterance's final lands ~0.3-2s after the stop click (the live
+  // relay commits on stream close; a live fault re-submits to batch, which
+  // trails further). Speak-then-click-immediately silently sent NOTHING to
+  // the partner — the ref mirror lets the settle loop below see finals that
+  // arrive after the click.
+  const transcriptMessagesRef = useRef(transcriptMessages);
+  useEffect(() => {
+    transcriptMessagesRef.current = transcriptMessages;
+  }, [transcriptMessages]);
+  const seenTranscriptIdsRef = useRef<Set<string>>(new Set());
+  // Bumped whenever the session changes, so a slow TTS reply from a PREVIOUS
+  // session can never start speaking after End Session (fire-and-forget
+  // playback needs this generation guard).
+  const speakSeqRef = useRef(0);
+
+  /**
+   * Wait out the finals of the just-finished take, then return their joined
+   * text. Ends when nothing changed for `quietMs` (hard cap `maxMs` so a
+   * batch fallback still gets collected).
+   */
+  const collectPendingFinals = useCallback(async (): Promise<string> => {
+    type Entry = { id: string; text: string };
+    const unseen = (): Entry[] =>
+      (transcriptMessagesRef.current as Entry[]).filter(
+        (m) => !seenTranscriptIdsRef.current.has(m.id),
+      );
+    const signature = (list: Entry[]) => list.map((m) => `${m.id}:${m.text}`).join('|');
+
+    const started = Date.now();
+    let lastSig = signature(unseen());
+    let lastChange = Date.now();
+    const quietMs = 700; // something already arrived — a bit more and it's done
+    const emptyQuietMs = 2500; // nothing yet — batch fallback can trail ~2-3s
+    const maxMs = 6000;
+
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const current = unseen();
+      const sig = signature(current);
+      if (sig !== lastSig) {
+        lastSig = sig;
+        lastChange = Date.now();
+      } else if (Date.now() - lastChange >= (current.length === 0 ? emptyQuietMs : quietMs)) {
+        break;
+      }
+      if (Date.now() - started >= maxMs) break;
+    }
+
+    const finals = unseen();
+    for (const m of finals) seenTranscriptIdsRef.current.add(m.id);
+    return finals.map((m) => m.text).join(' ').trim();
+  }, []);
 
   // Update session when transcript changes
   useEffect(() => {
@@ -128,7 +188,10 @@ export function useConversation(): UseConversationReturn {
     messageQueue.current = [];
     setError(null);
     lastTranscriptRef.current = '';
-  }, []);
+    // A new session supersedes anything still speaking from the old one.
+    speakSeqRef.current += 1;
+    stopAudio();
+  }, [stopAudio]);
 
   const endSession = useCallback(async (): Promise<ConversationSession> => {
     if (!currentSession) {
@@ -140,10 +203,13 @@ export function useConversation(): UseConversationReturn {
       stopTranscription();
     }
     
-    // Stop any playing audio
+    // Stop any playing audio — and veto any TTS still synthesizing for this
+    // session (see speakSeqRef).
+    speakSeqRef.current += 1;
     stopAudio();
     
-    // Calculate final analytics
+    // Calculate final analytics. (The session type has no status field —
+    // endedAt is the completion marker.)
     const endedSession: ConversationSession = {
       ...currentSession,
       endedAt: new Date(),
@@ -151,18 +217,29 @@ export function useConversation(): UseConversationReturn {
       analytics: calculateAnalytics(messageQueue.current),
     };
     
-    // Update learning profile
+    // Update learning profile — best-effort (2026-12-14 audit): when these
+    // IndexedDB steps threw, endSession() rejected, the page only
+    // console.error'd it, and the user was stuck IN the session with no
+    // summary. The summary must always render.
     const corrections = messageQueue.current
       .filter(m => m.role === 'assistant' && m.corrections)
       .flatMap(m => m.corrections || []);
     
-    await recordConversationMistakes(corrections as Correction[], currentSession.language);
+    try {
+      await recordConversationMistakes(corrections as Correction[], currentSession.language);
+    } catch (err) {
+      console.error('Learning profile update failed:', err);
+    }
     
-    // Add XP
+    // Add XP — best-effort, same reasoning.
     const durationMinutes = Math.round(
       (endedSession.endedAt!.getTime() - endedSession.startedAt.getTime()) / 60000
     );
-    await addConversationXP(Math.max(1, durationMinutes));
+    try {
+      await addConversationXP(Math.max(1, durationMinutes));
+    } catch (err) {
+      console.error('Conversation XP update failed:', err);
+    }
     
     setCurrentSession(null);
     return endedSession;
@@ -282,11 +359,16 @@ export function useConversation(): UseConversationReturn {
         messages: [...messageQueue.current],
       } : null);
       
-      // Generate and play TTS
-      const audio = await generateAudio(data.content, currentSession.language);
-      if (audio) {
-        playAudio(audio);
-      }
+      // Speak the reply WITHOUT blocking on synthesis (2026-12-14 audit):
+      // awaiting here kept isProcessing (and a disabled mic) alive for
+      // another second after the reply text was already on screen.
+      const speakSeq = speakSeqRef.current;
+      generateAudio(data.content, currentSession.language)
+        .then((audio) => {
+          // Session ended (or a new one started) while we were synthesizing.
+          if (audio && speakSeqRef.current === speakSeq) playAudio(audio);
+        })
+        .catch((err) => console.error('Conversation TTS failed:', err));
       
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
@@ -297,6 +379,13 @@ export function useConversation(): UseConversationReturn {
 
   const startRecording = useCallback(async (micDevice?: string) => {
     lastTranscriptRef.current = '';
+    // Everything already in the transcript belongs to PREVIOUS takes — mark
+    // it seen so this take only submits what it newly produces. (The real
+    // startTranscription clears the array as well; this is the ordering-
+    // proof belt: the ref mirror can lag the clear by one commit.)
+    seenTranscriptIdsRef.current = new Set(
+      (transcriptMessagesRef.current as Array<{ id: string }>).map((m) => m.id),
+    );
     await startTranscription();
     
     // Start Tauri audio capture in desktop mode
@@ -308,23 +397,30 @@ export function useConversation(): UseConversationReturn {
 
   const stopRecording = useCallback(async () => {
     stopTranscription();
-    
+
     // Stop Tauri audio capture in desktop mode
     if (isDesktopMode()) {
       await stopCapture();
     }
-    
-    // Get the final transcript from transcriptMessages
-    const finalTranscript = transcriptMessages
-      .map(m => m.text)
-      .join(' ')
-      .trim();
-    
-    // Process the transcript
-    if (finalTranscript) {
-      await processUserMessage(finalTranscript);
+
+    // Finals TRAIL the stop click (the live relay commits on stream close;
+    // the batch fallback trails further) — wait for this take's finals to
+    // settle instead of reading the array synchronously (2026-12-14 audit:
+    // speak-then-click-immediately silently submitted nothing). The flag
+    // makes the trailing wait show as "Processing…" and keeps the record
+    // button disabled so a second take cannot start mid-settle.
+    setIsProcessing(true);
+    try {
+      const finalTranscript = await collectPendingFinals();
+
+      // Process the transcript
+      if (finalTranscript) {
+        await processUserMessage(finalTranscript);
+      }
+    } finally {
+      setIsProcessing(false);
     }
-  }, [stopTranscription, stopCapture, transcriptMessages, processUserMessage]);
+  }, [stopTranscription, stopCapture, collectPendingFinals, processUserMessage]);
 
   // Use refs to track current state for cleanup (avoids stale closure issues)
   const isRecordingRef = useRef(isRecording);

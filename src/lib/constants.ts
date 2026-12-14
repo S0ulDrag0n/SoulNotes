@@ -86,6 +86,44 @@ export function fromSourceLocale(raw: string): { language: string; chineseVarian
 }
 
 /**
+ * Conversation-mode practice language → audio.cpp STT prompt code.
+ *
+ * ScenarioSelector speaks bare ISO codes ('es', 'ja', 'zh'), but the
+ * nemotron_asr server table is neither bare- nor region-only: it was
+ * measured probe-by-probe on the live server (stt-live-smoke --direct,
+ * 2026-12-14) because BOTH wrong shapes fail SILENTLY (200 + empty
+ * transcript — bare 'zh' even after the 500 era):
+ *   PASS: en, it, es (bare), fr-FR, pt-BR, zh-CN/zh-TW, en-GB
+ *   SILENT: es-ES, de, de-DE (even with real German speech — this server
+ *           build is older than the full Nemotron prompt table), bare zh
+ *   UNVERIFIABLE here (breeze TTS only speaks zh/en): ja-JP, ko-KR, ar-SA —
+ *           use the docs-canonical region form (audio.cpp --language
+ *           examples are en-US/da-DK style).
+ * `auto` is NOT the fallback for known languages: it mistranscribed French
+ * speech as Cyrillic transliteration. Unknown codes get '' (server auto).
+ */
+const STT_PROMPT_CODES: Record<string, string> = {
+  en: 'en',
+  es: 'es',
+  it: 'it',
+  fr: 'fr-FR',
+  pt: 'pt-BR',
+  zh: 'zh-CN',
+  de: 'de-DE',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  ar: 'ar-SA',
+};
+
+export function toSttLocale(code: string): string {
+  if (!code) return '';
+  const mapped = STT_PROMPT_CODES[code.toLowerCase()];
+  if (mapped) return mapped;
+  if (code.includes('-')) return code; // already a region form (zh-TW…)
+  return ''; // unknown bare code → server auto-detect beats a silent pin
+}
+
+/**
  * Capture locale → translation-target code form.
  *
  * Capture speaks STT-server locales (`zh-CN`/`zh-TW`); the Translation panel

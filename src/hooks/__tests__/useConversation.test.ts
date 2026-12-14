@@ -11,8 +11,34 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 let realtimeOptions: Record<string, unknown> | null = null;
 
+// Mutable state the mocked hooks read at RENDER time, so a test can deliver
+// transcript finals / stall TTS while the hook under test is mid-flight.
+let hookTranscriptMessages: Array<{ id: string; text: string; timestamp: Date }> = [];
+
 const startTranscription = vi.fn(async () => {});
 const stopTranscription = vi.fn();
+const recordConversationMistakes = vi.fn(async () => {});
+const addConversationXP = vi.fn(async () => {});
+const generateAudio = vi.fn(async () => null as ArrayBuffer | null);
+const playAudio = vi.fn();
+// toApiLearningProfile dereferences every list — a stubbed {} profile used
+// to throw INSIDE processUserMessage's try (silent no-send; surfaced only as
+// an error banner), so the mock returns the real service shape.
+const updateProfile = vi.fn(async () => ({
+  id: 'p1',
+  language: 'es',
+  grammarWeaknesses: [],
+  vocabularyGaps: [],
+  pronunciationIssues: [],
+  confidenceAreas: [],
+  overallScore: 80,
+  grammarScore: 80,
+  vocabularyScore: 80,
+  pronunciationScore: 80,
+  fluencyScore: 80,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+}));
 
 vi.mock('../useRealtimeTranscription', () => ({
   useRealtimeTranscription: (options: Record<string, unknown>) => {
@@ -23,7 +49,7 @@ vi.mock('../useRealtimeTranscription', () => ({
       stopTranscription,
       sendAudioData: vi.fn(),
       transcript: '',
-      transcriptMessages: [],
+      transcriptMessages: hookTranscriptMessages,
     };
   },
 }));
@@ -39,8 +65,8 @@ vi.mock('../useTauriAudioCapture', () => ({
 
 vi.mock('../useTTS', () => ({
   useTTS: () => ({
-    generateAudio: vi.fn(async () => null),
-    playAudio: vi.fn(),
+    generateAudio,
+    playAudio,
     isPlaying: false,
     stopAudio: vi.fn(),
   }),
@@ -48,13 +74,13 @@ vi.mock('../useTTS', () => ({
 
 vi.mock('../useLearningProfile', () => ({
   useLearningProfile: () => ({
-    updateProfile: vi.fn(async () => ({})),
-    recordConversationMistakes: vi.fn(async () => {}),
+    updateProfile,
+    recordConversationMistakes,
   }),
 }));
 
 vi.mock('../useGamification', () => ({
-  useGamification: () => ({ addConversationXP: vi.fn(async () => {}) }),
+  useGamification: () => ({ addConversationXP }),
 }));
 
 vi.mock('../useVocabulary', () => ({
@@ -115,7 +141,201 @@ describe('useConversation config sourcing', () => {
     act(() => {
       result.current.startSession('ja', 'casual_chat', 'beginner');
     });
-    expect(realtimeOptions?.language).toBe('ja');
+    // Raw 'ja' is NOT on the audio.cpp STT prompt table (measured dead —
+    // silent empty transcript), so the seam must receive the mapped form.
+    expect(realtimeOptions?.language).toBe('ja-JP');
+    vi.unstubAllEnvs();
+  });
+
+  // The nemotron_asr table accepts neither all bare nor all region codes;
+  // each mapping below was measured live (scripts/stt-live-smoke --direct,
+  // 2026-12-14). Wrong shape = 200 with an EMPTY transcript, so the capture
+  // panel stays blank with no error anywhere — these pins are the only net.
+  it.each([
+    ['zh', 'zh-CN'], // bare 'zh' silently yields nothing
+    ['fr', 'fr-FR'], // bare 'fr' silently yields nothing
+    ['pt', 'pt-BR'],
+    ['de', 'de-DE'], // only form this server build accepts for German
+    ['es', 'es'], // bare passes; es-ES does NOT
+    ['en', 'en'],
+  ])('session language %s reaches the seam as %s', (session, expected) => {
+    const { result } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession(session, 'casual_chat', 'beginner');
+    });
+    expect(realtimeOptions?.language).toBe(expected);
+    vi.unstubAllEnvs();
+  });
+
+  // A throwing IndexedDB step (learning profile / XP) used to reject
+  // endSession() itself: the page only logged it, and the user stayed stuck
+  // in the session with no summary screen (2026-12-14 audit).
+  it('endSession still ends (and reports) when profile/XP persistence fails', async () => {
+    const { result } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession('es', 'casual_chat', 'beginner');
+    });
+    recordConversationMistakes.mockRejectedValueOnce(new Error('IDB down'));
+    addConversationXP.mockRejectedValueOnce(new Error('IDB down'));
+
+        let ended: Awaited<ReturnType<typeof result.current.endSession>> | null = null;
+    await act(async () => {
+      ended = await result.current.endSession();
+    });
+
+    expect(ended).not.toBeNull();
+    expect(ended?.endedAt).toBeTruthy();
+    expect(result.current.currentSession).toBeNull();
+    expect(recordConversationMistakes).toHaveBeenCalled();
+    expect(addConversationXP).toHaveBeenCalled();
     vi.unstubAllEnvs();
   });
 });
+
+// ---------------------------------------------------------------------------
+// stopRecording finals timing (2026-12-14 audit)
+// ---------------------------------------------------------------------------
+// The mic finals TRAIL the stop click (the /live relay commits its final when
+// the stream closes; a live fault re-submits to batch and trails further).
+// The old code read transcriptMessages synchronously right after
+// stopTranscription(), so speak-then-click-immediately silently submitted
+// NOTHING to the partner — and there was no error anywhere to notice.
+// ---------------------------------------------------------------------------
+describe('useConversation stopRecording finals timing', () => {
+  const okResponse = (content: string) => ({
+    ok: true,
+    json: async () => ({ content, corrections: [], vocabulary: [] }),
+  });
+
+  const transcriptMsg = (id: string, text: string) => ({ id, text, timestamp: new Date() });
+
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    hookTranscriptMessages = [];
+    generateAudio.mockReset();
+    generateAudio.mockResolvedValue(null);
+    playAudio.mockClear();
+    fetchMock = vi.fn(async () => okResponse('¡Hola! ¿Y tú?'));
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const sentUserTexts = () =>
+    fetchMock.mock.calls.map((call) => {
+      const body = JSON.parse((call[1] as { body: string }).body);
+      const users = body.messages.filter((m: { role: string }) => m.role === 'user');
+      return users[users.length - 1]?.content;
+    });
+
+  it('submits the final that lands AFTER the stop click', async () => {
+    // Fake timers: the settle windows (700/2500ms) must not race real-clock
+    // drift when the full suite runs this under load (it flaked once at the
+    // 2500ms empty-window boundary, then went green alone).
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(() => useConversation());
+      act(() => {
+        result.current.startSession('es', 'casual_chat', 'beginner');
+      });
+      await act(async () => {
+        await result.current.startRecording();
+      });
+
+      let finished = false;
+      let stopPromise: Promise<void> | undefined;
+      act(() => {
+        stopPromise = result.current.stopRecording().finally(() => {
+          finished = true;
+        });
+      });
+
+      // Measured relay behavior: the final of the sentence spoken right up to
+      // the click arrives hundreds of ms later — the hook must still wait.
+      await vi.advanceTimersByTimeAsync(300);
+      expect(finished).toBe(false);
+
+      act(() => {
+        hookTranscriptMessages = [transcriptMsg('m1', 'Buenos días, qué tal')];
+        rerender();
+      });
+      await vi.advanceTimersByTimeAsync(1000); // past the 700ms quiet window
+      await act(async () => {
+        await stopPromise;
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sentUserTexts()).toEqual(['Buenos días, qué tal']);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15000);
+
+  it('a second take submits only its own utterance, not take one again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(() => useConversation());
+      act(() => {
+        result.current.startSession('es', 'casual_chat', 'beginner');
+      });
+
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      hookTranscriptMessages = [transcriptMsg('m1', 'Primera frase')];
+      act(() => rerender());
+      let stopPromise: Promise<void> | undefined;
+      act(() => {
+        stopPromise = result.current.stopRecording();
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await act(async () => {
+        await stopPromise;
+      });
+
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      // Worst case kept on purpose: the mirror still shows take one's entry.
+      // The real startTranscription clears the array, but the id-scoping must
+      // survive BOTH orderings of that clear.
+      hookTranscriptMessages = [
+        transcriptMsg('m1', 'Primera frase'),
+        transcriptMsg('m2', 'Segunda frase'),
+      ];
+      act(() => rerender());
+      act(() => {
+        stopPromise = result.current.stopRecording();
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await act(async () => {
+        await stopPromise;
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sentUserTexts()).toEqual(['Primera frase', 'Segunda frase']);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15000);
+
+  it('does not hold isProcessing hostage to TTS synthesis', async () => {
+    generateAudio.mockReturnValueOnce(new Promise<ArrayBuffer>(() => {})); // never resolves
+    const { result } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession('es', 'casual_chat', 'beginner');
+    });
+
+    await act(async () => {
+      await result.current.sendMessage('hola');
+    });
+
+    expect(generateAudio).toHaveBeenCalled();
+    expect(result.current.isProcessing).toBe(false);
+  });
+});
+
+
