@@ -48,6 +48,12 @@ export const SelectableText = memo(function SelectableText({
       {children}
       {selection && (
         <TextSelectionToolbar
+          // Remount per selection: the same toolbar instance survived across
+          // selections within a panel, so an editedTranslation (or deck
+          // picker state) from selection #1 leaked into selection #2 and
+          // overrode its streamed translation (2026-12-14 audit). The chosen
+          // deck survives via useVocabulary's module-level memory.
+          key={`${source}|${selection.selectedText}|${translateFrom}->${translateTo}`}
           selectedText={selection.selectedText}
           context={selection.context}
           sourceLanguage={translateFrom}

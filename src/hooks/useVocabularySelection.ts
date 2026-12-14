@@ -24,6 +24,22 @@ export interface UseVocabularySelectionReturn {
 
 // Translation cache to avoid repeated API calls
 const translationCache = new Map<string, string>();
+// Module-level cache: bound it so a long meeting (auto-translate fires on
+// EVERY selection) can't grow it without limit (2026-12-14 audit).
+const TRANSLATION_CACHE_MAX = 200;
+
+function cacheTranslation(key: string, value: string): void {
+  if (translationCache.has(key)) {
+    translationCache.delete(key); // re-insert so it counts as most-recent
+  }
+  translationCache.set(key, value);
+  if (translationCache.size > TRANSLATION_CACHE_MAX) {
+    const oldest = translationCache.keys().next().value;
+    if (oldest !== undefined) {
+      translationCache.delete(oldest);
+    }
+  }
+}
 
 export function useVocabularySelection(options: UseVocabularySelectionOptions): UseVocabularySelectionReturn {
   const { sourceLanguage, targetLanguage } = options;
@@ -85,13 +101,22 @@ export function useVocabularySelection(options: UseVocabularySelectionOptions): 
         setTranslation(result);
       });
 
-      // Cache the result
-      translationCache.set(cacheKey, result);
-      
+      // Cache the result — but ONLY if this request is still the current one.
+      // (2026-12-14 audit: when a newer selection supersedes this one, its
+      // onChunk callback starts dropping chunks mid-stream, so this line used
+      // to cache a PARTIAL (or empty) translation under the key. Selecting
+      // that text again later hit the poisoned entry: truncated/blank popup,
+      // and Add-to-flashcards would save the truncated text.)
+      if (requestId === currentRequestIdRef.current && result.trim()) {
+        cacheTranslation(cacheKey, result);
+      }
+
       return result;
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Translation failed';
-      setError(errorMessage);
+      if (requestId === currentRequestIdRef.current) {
+        const errorMessage = err instanceof Error ? err.message : 'Translation failed';
+        setError(errorMessage);
+      }
       return '';
     } finally {
       if (requestId === currentRequestIdRef.current) {

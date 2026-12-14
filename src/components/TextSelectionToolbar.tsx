@@ -12,7 +12,7 @@ export interface TextSelectionToolbarProps {
   readonly context: string;
   readonly sourceLanguage: string;
   readonly targetLanguage: string;
-  readonly position: { x: number; y: number };
+  readonly position: { x: number; y: number; below?: boolean };
   readonly source: 'transcript' | 'translation' | 'conversation';
   readonly onAddToFlashcards?: () => void;
   readonly onDismiss: () => void;
@@ -48,10 +48,15 @@ export function TextSelectionToolbar({
   // Use edited translation if user has modified it, otherwise use the translation from API
   const displayTranslation = editedTranslation ?? translation;
 
-  // Translate on mount
+  // Translate on mount / when the selected text or language pair changes.
+  // `context` is deliberately NOT a dependency: during live capture the
+  // panel text mutates with every incoming word, which used to re-run this
+  // effect and re-translate the same selection on every stream update
+  // (2026-12-14 audit — wasted LLM calls while a popup sat open).
   useEffect(() => {
     translateText(selectedText, context);
-  }, [selectedText, context, translateText]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedText, translateText]);
 
   // Handle click outside to dismiss
   useEffect(() => {
@@ -110,12 +115,20 @@ export function TextSelectionToolbar({
     setShowDeckSelector(false);
   }, [setCurrentDeck]);
 
-  // Calculate position to keep toolbar in viewport
+  // Calculate position to keep toolbar in viewport. w-80 = 320px; clamp BOTH
+  // edges (2026-12-14 audit: only the right edge was clamped, so a selection
+  // near the left edge on a narrow window pulled the popup off-screen), and
+  // honour the hook's `below` flag instead of clipping off the top.
+  const halfWidth = 172;
+  const left = Math.min(
+    Math.max(position.x, halfWidth),
+    Math.max(halfWidth, window.innerWidth - halfWidth)
+  );
   const toolbarStyle: React.CSSProperties = {
     position: 'fixed',
-    left: Math.min(position.x, window.innerWidth - 320),
-    top: Math.max(position.y - 10, 10),
-    transform: 'translate(-50%, -100%)',
+    left,
+    top: position.below ? position.y + 34 : Math.max(position.y - 10, 10),
+    transform: position.below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
     zIndex: 50, // Reasonable z-index since portal escapes stacking contexts
   };
 

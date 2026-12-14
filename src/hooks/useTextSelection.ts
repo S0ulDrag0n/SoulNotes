@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 export interface TextSelection {
   selectedText: string;
   context: string;
-  position: { x: number; y: number };
+  position: { x: number; y: number; below?: boolean };
 }
 
 export interface UseTextSelectionReturn {
@@ -15,6 +15,7 @@ export interface UseTextSelectionReturn {
 }
 
 const CONTEXT_WORDS_COUNT = 5; // Number of words to extract before and after selection
+const CONTEXT_CHAR_CAP = 200; // Space-less runs (CJK) are ONE "word" to split(/\s+/), so a word-count-only cap let the whole preceding transcript leak into the LLM prompt (and into saved flashcard context).
 
 /**
  * Extracts surrounding context from text based on selection
@@ -22,19 +23,29 @@ const CONTEXT_WORDS_COUNT = 5; // Number of words to extract before and after se
 function extractContext(
   fullText: string,
   selectedText: string,
-  selectionStart: number
+  selectionStart: number,
+  selectedLength: number
 ): string {
   // Find words before the selection
   const beforeText = fullText.slice(0, selectionStart);
   const beforeWords = beforeText.trim().split(/\s+/).filter(Boolean);
-  const contextBefore = beforeWords.slice(-CONTEXT_WORDS_COUNT).join(' ');
+  let contextBefore = beforeWords.slice(-CONTEXT_WORDS_COUNT).join(' ');
 
   // Find words after the selection
-  const afterText = fullText.slice(selectionStart + selectedText.length);
+  const afterText = fullText.slice(selectionStart + selectedLength);
   const afterWords = afterText.trim().split(/\s+/).filter(Boolean);
-  const contextAfter = afterWords.slice(0, CONTEXT_WORDS_COUNT).join(' ');
+  let contextAfter = afterWords.slice(0, CONTEXT_WORDS_COUNT).join(' ');
 
-  // Build context string
+  // Hard character caps, keeping the text CLOSEST to the selection.
+  if (contextBefore.length > CONTEXT_CHAR_CAP) {
+    contextBefore = contextBefore.slice(-CONTEXT_CHAR_CAP);
+  }
+  if (contextAfter.length > CONTEXT_CHAR_CAP) {
+    contextAfter = contextAfter.slice(0, CONTEXT_CHAR_CAP);
+  }
+
+  // Build context string — the full sentence AROUND the selection, with the
+  // selected text kept in the middle (flashcards store and display this).
   const parts: string[] = [];
   if (contextBefore) parts.push(contextBefore);
   parts.push(selectedText);
@@ -87,27 +98,45 @@ export function useTextSelection(): UseTextSelectionReturn {
       // Get the full text content of the container
       const fullText = containerElement.textContent || '';
 
-      // Find the selection start position in the full text
-      // This is approximate - we find where the selected text appears
-      let selectionStart = fullText.indexOf(selectedText);
-      
-      // If the selected text appears multiple times, try to find the exact position
-      if (selectionStart === -1) {
-        // Fallback: use the range to get position
+      // Exact character offset of the selection within the container, measured
+      // with a Range (2026-12-14: this used to be the FALLBACK for
+      // `fullText.indexOf(selectedText)` — which finds the FIRST occurrence,
+      // so selecting a repeated word ("the", a repeated phrase) extracted the
+      // context around the wrong sentence, mistranslated it and saved the
+      // wrong context onto the flashcard).
+      const rawSelectionLength = range.toString().length;
+      let selectionStart = -1;
+      try {
         const preSelectionRange = document.createRange();
         preSelectionRange.selectNodeContents(containerElement);
         preSelectionRange.setEnd(range.startContainer, range.startOffset);
         selectionStart = preSelectionRange.toString().length;
+      } catch {
+        // Range measurement failed (e.g. start node outside container)
+      }
+      if (selectionStart < 0) {
+        // Fallback: approximate via first occurrence.
+        selectionStart = Math.max(0, fullText.indexOf(selectedText));
       }
 
-      // Extract context
-      const context = extractContext(fullText, selectedText, selectionStart);
+      // Extract context (lengths come from the Range itself, not the trimmed
+      // display text, so the after-text slice starts at the true end).
+      const context = extractContext(
+        fullText,
+        selectedText,
+        selectionStart,
+        rawSelectionLength || selectedText.length
+      );
 
       // Get position for toolbar
       const rect = range.getBoundingClientRect();
       const position = {
         x: rect.left + rect.width / 2,
         y: rect.top,
+        // The popup renders ABOVE the selection by default; near the top of
+        // the viewport that pushed it off-screen entirely (2026-12-14 audit)
+        // — flip it below instead.
+        below: rect.top < 320,
       };
 
       setSelection({

@@ -22,6 +22,17 @@ interface UseVocabularyReturn {
   recalculateDeckStats: (deckId?: string) => Promise<void>;
 }
 
+// Module-level memory (2026-12-14 audit): the selection popup mounts a FRESH
+// useVocabulary for EVERY text selection, so
+//  - the deck the user picked was forgotten on the next selection (the popup
+//    silently reverted to the FIRST deck — cards landed in the wrong deck), and
+//  - the mount-time deck-stats repair ran a full IndexedDB scan+rewrite on
+//    every drag over text, mid-meeting.
+// The repair is now once per page load; the chosen deck is remembered here
+// and re-applied by every new instance.
+let rememberedDeckId: string | null = null;
+let statsRepairedThisPageLoad = false;
+
 export function useVocabulary(): UseVocabularyReturn {
   const [decks, setDecks] = useState<LanguageDeck[]>([]);
   const [currentDeck, setCurrentDeck] = useState<LanguageDeck | null>(null);
@@ -35,9 +46,9 @@ export function useVocabulary(): UseVocabularyReturn {
       const allDecks = await db.getDecks();
       setDecks(allDecks);
       
-      // Set current deck to first deck if not set
+      // Set current deck to remembered (or first) deck if not set
       if (!currentDeck && allDecks.length > 0) {
-        setCurrentDeck(allDecks[0]);
+        setCurrentDeck(allDecks.find((d) => d.id === rememberedDeckId) ?? allDecks[0]);
       }
     } catch (err) {
       setError(String(err));
@@ -67,8 +78,12 @@ export function useVocabulary(): UseVocabularyReturn {
       try {
         const db = await getVocabularyDB();
         
-        // Recalculate all deck stats to fix any inconsistencies
-        await db.recalculateAllDeckStats();
+        // Repair deck stats ONCE per page load, not once per hook mount
+        // (2026-12-14 audit — see module comment above)
+        if (!statsRepairedThisPageLoad) {
+          statsRepairedThisPageLoad = true;
+          await db.recalculateAllDeckStats();
+        }
         
         const allDecks = await db.getDecks();
         
@@ -77,8 +92,10 @@ export function useVocabulary(): UseVocabularyReturn {
         setDecks(allDecks);
         
         if (allDecks.length > 0) {
-          setCurrentDeck(allDecks[0]);
-          const deckItems = await db.getItems(allDecks[0].id);
+          const initialDeck =
+            allDecks.find((d) => d.id === rememberedDeckId) ?? allDecks[0];
+          setCurrentDeck(initialDeck);
+          const deckItems = await db.getItems(initialDeck.id);
           if (mounted) {
             setItems(deckItems);
           }
@@ -100,6 +117,15 @@ export function useVocabulary(): UseVocabularyReturn {
       mounted = false;
     };
   }, []);
+
+  // Any deck change — from this instance or a sibling panel — updates the
+  // shared memory so popups that mount later open on the right deck
+  // (2026-12-14 audit; see module comment above).
+  useEffect(() => {
+    if (currentDeck) {
+      rememberedDeckId = currentDeck.id;
+    }
+  }, [currentDeck]);
 
   // Refresh items when deck changes
   useEffect(() => {
