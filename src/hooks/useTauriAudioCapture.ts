@@ -180,10 +180,13 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
       });
       console.error('[TauriAudio] Event listener registered, waiting for audio-chunk events...');
 
-      // Also listen for audio errors
+      // Also listen for audio errors. Registered into the ref IMMEDIATELY:
+      // a failing invoke below must not leave this listener subscribed
+      // forever (repeated failed starts stacked them — 2026-12-14 audit).
       const unlistenError = await listen<string>('audio-error', (event) => {
         console.error('[TauriAudio] Audio error:', event.payload);
       });
+      unlistenErrorRef.current = unlistenError;
 
       // Start the appropriate capture based on mode
       console.error('[TauriAudio] Invoking Tauri command for mode:', captureMode);
@@ -209,16 +212,18 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
       isCapturingRef.current = true;
       console.error('[TauriAudio] Capture started successfully');
 
-      // Store error unlistener for cleanup
-      unlistenErrorRef.current = unlistenError;
-
     } catch (error) {
-      // Clean up event listener on failure
+      // Clean up BOTH event listeners on failure (the error listener used
+      // to leak here — see registration comment above).
       if (unlistenRef.current) {
         unlistenRef.current();
         unlistenRef.current = null;
       }
-      
+      if (unlistenErrorRef.current) {
+        unlistenErrorRef.current();
+        unlistenErrorRef.current = null;
+      }
+
       throw error;
     } finally {
       isStartingRef.current = false;

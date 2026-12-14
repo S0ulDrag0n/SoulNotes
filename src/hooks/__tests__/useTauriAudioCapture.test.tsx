@@ -1,0 +1,290 @@
+// Vitest globals are available - no explicit imports needed
+import { renderHook, act } from '@testing-library/react';
+import { useTauriAudioCapture, type AudioChunkEvent } from '../useTauriAudioCapture';
+
+// ---------------------------------------------------------------------------
+// useTauriAudioCapture is the desktop capture path: Tauri events carry raw
+// little-endian f32 PCM that must be stereo-downmixed, resampled to the
+// 24kHz pipeline convention, i16-quantized, and buffered per SOURCE to 4096
+// samples before the transcription seam sees a chunk. Untested until
+// 2026-12-14. The Rust side is cargo-tested; this pins the TS half.
+// ---------------------------------------------------------------------------
+
+const h = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  listenMock: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => h.invokeMock(...args) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: (...args: unknown[]) => h.listenMock(...args) }));
+
+type Handler = (event: { payload: AudioChunkEvent | string }) => void;
+
+let handlers: Record<string, Handler>;
+let unlistens: Record<string, ReturnType<typeof vi.fn>[]>;
+
+function f32Bytes(samples: number[]): number[] {
+  return Array.from(new Uint8Array(new Float32Array(samples).buffer));
+}
+
+function monoPayload(sampleCount: number, value: number, source = 'mic', sampleRate = 24000): AudioChunkEvent {
+  return {
+    data: f32Bytes(Array(sampleCount).fill(value)),
+    sample_rate: sampleRate,
+    channels: 1,
+    source,
+  };
+}
+
+function emit(payload: AudioChunkEvent) {
+  act(() => {
+    handlers['audio-chunk']({ payload });
+  });
+}
+
+async function startCapture(
+  result: { current: ReturnType<typeof useTauriAudioCapture> },
+  mode: 'microphone' | 'system' | 'dual',
+  mic?: string,
+  system?: string
+) {
+  await act(async () => {
+    await result.current.startCapture(mode, mic, system);
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  handlers = {};
+  unlistens = {};
+  h.invokeMock.mockResolvedValue(undefined);
+  h.listenMock.mockImplementation(async (name: string, handler: Handler) => {
+    handlers[name] = handler;
+    const un = vi.fn();
+    (unlistens[name] ??= []).push(un);
+    return un;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function rendered() {
+  return renderHook(() => useTauriAudioCapture());
+}
+
+describe('useTauriAudioCapture', () => {
+  describe('startCapture command mapping', () => {
+    it('microphone mode passes the mic device with isSystemAudio=false', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'microphone', 'mic-1');
+
+      expect(h.invokeMock).toHaveBeenCalledWith('start_audio_capture', {
+        deviceName: 'mic-1',
+        isSystemAudio: false,
+      });
+      expect(result.current.isCapturing).toBe(true);
+    });
+
+    it('system mode passes the output device with isSystemAudio=true (null when unset)', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'system', undefined, 'speakers');
+
+      expect(h.invokeMock).toHaveBeenCalledWith('start_audio_capture', {
+        deviceName: 'speakers',
+        isSystemAudio: true,
+      });
+    });
+
+    it('dual mode invokes start_dual_audio_capture', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'dual', 'mic-1', 'speakers');
+
+      expect(h.invokeMock).toHaveBeenCalledWith('start_dual_audio_capture', {
+        micDevice: 'mic-1',
+        systemDevice: 'speakers',
+      });
+    });
+
+    it('restart while capturing stops the old session first', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'microphone', 'mic-1');
+      await startCapture(result, 'dual', 'mic-1', 'speakers');
+
+      const commands = h.invokeMock.mock.calls.map(c => c[0]);
+      expect(commands).toEqual(['start_audio_capture', 'stop_audio_capture', 'start_dual_audio_capture']);
+      // The old chunk listener was unlistened before the new one registered.
+      expect(unlistens['audio-chunk']).toHaveLength(2);
+      expect(unlistens['audio-chunk'][0]).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failed start unlistens BOTH event handlers (no listener stacking)', async () => {
+      h.invokeMock.mockRejectedValueOnce(new Error('no such device'));
+      const { result } = await rendered();
+
+      await expect(
+        act(async () => {
+          await result.current.startCapture('microphone', 'ghost');
+        })
+      ).rejects.toThrow('no such device');
+
+      expect(result.current.isCapturing).toBe(false);
+      expect(unlistens['audio-chunk'][0]).toHaveBeenCalledTimes(1);
+      // 2026-12-14 fix: the audio-error listener used to leak on this path.
+      expect(unlistens['audio-error'][0]).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('audio chunk pipeline', () => {
+    it('buffers to 4096 samples at 24kHz before invoking the callback once', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'microphone');
+
+      emit(monoPayload(2048, 0.5));
+      expect(onChunk).not.toHaveBeenCalled(); // below threshold: held
+
+      emit(monoPayload(2048, 0.5));
+      expect(onChunk).toHaveBeenCalledTimes(1);
+
+      const [combined, rate, source] = onChunk.mock.calls[0] as [Int16Array, number, string];
+      expect(combined).toBeInstanceOf(Int16Array);
+      expect(combined).toHaveLength(4096);
+      expect(combined[0]).toBe(16383); // 0.5 -> 0.5 * 0x7FFF, truncated
+      expect(rate).toBe(24000);
+      expect(source).toBe('mic');
+    });
+
+    it('downmixes stereo by averaging L/R before quantizing', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'microphone');
+
+      // 8192 interleaved f32 = 4096 stereo frames -> 4096 mono samples.
+      const interleaved = Array.from({ length: 8192 }, (_, i) => (i % 2 === 0 ? 0.4 : 0.6));
+      emit({
+        data: f32Bytes(interleaved),
+        sample_rate: 24000,
+        channels: 2,
+        source: 'system',
+      });
+
+      expect(onChunk).toHaveBeenCalledTimes(1);
+      const [combined, , source] = onChunk.mock.calls[0] as [Int16Array, number, string];
+      expect(combined).toHaveLength(4096);
+      expect(combined[0]).toBe(16383); // avg(0.4, 0.6) = 0.5
+      expect(source).toBe('system');
+    });
+
+    it('resamples 48kHz device audio down to the 24kHz convention', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'microphone');
+
+      // 8192 samples at 48kHz -> 4096 at 24kHz -> exactly one send.
+      emit(monoPayload(8192, 0.25, 'mic', 48000));
+
+      expect(onChunk).toHaveBeenCalledTimes(1);
+      const [combined, rate] = onChunk.mock.calls[0] as [Int16Array, number];
+      expect(combined).toHaveLength(4096);
+      expect(rate).toBe(24000);
+    });
+
+    it('keeps separate buffers per source in dual mode (no mic/system mixing)', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'dual', 'mic-1', 'speakers');
+
+      emit(monoPayload(2500, 0.5, 'mic'));
+      emit(monoPayload(2500, -0.5, 'system'));
+      emit(monoPayload(2000, 0.5, 'mic')); // mic crosses 4096 first
+
+      expect(onChunk).toHaveBeenCalledTimes(1);
+      const [combined, , source] = onChunk.mock.calls[0] as [Int16Array, number, string];
+      expect(source).toBe('mic');
+      expect(combined).toHaveLength(4500);
+
+      emit(monoPayload(2000, -0.5, 'system')); // system now crosses too
+      expect(onChunk).toHaveBeenCalledTimes(2);
+      const [, , source2] = onChunk.mock.calls[1] as [Int16Array, number, string];
+      expect(source2).toBe('system');
+    });
+
+    it('drops chunks while no callback is registered (they are not buffered)', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'microphone');
+
+      emit(monoPayload(4096, 0.5)); // no callback yet -> dropped
+
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      emit(monoPayload(4096, 0.5)); // fresh full buffer -> exactly one send
+
+      expect(onChunk).toHaveBeenCalledTimes(1);
+      const [combined] = onChunk.mock.calls[0] as [Int16Array];
+      expect(combined).toHaveLength(4096);
+    });
+  });
+
+  describe('stopCapture and teardown', () => {
+    it('stops the Rust side and unlistens both events', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'microphone');
+
+      await act(async () => {
+        await result.current.stopCapture();
+      });
+
+      expect(h.invokeMock).toHaveBeenLastCalledWith('stop_audio_capture');
+      expect(unlistens['audio-chunk'][0]).toHaveBeenCalledTimes(1);
+      expect(unlistens['audio-error'][0]).toHaveBeenCalledTimes(1);
+      expect(result.current.isCapturing).toBe(false);
+    });
+
+    it('restart clears the partial per-source buffer (no stale audio leaks into the new session)', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'microphone');
+
+      emit(monoPayload(3000, 0.5)); // partial, below the 4096 threshold
+      await startCapture(result, 'microphone', 'mic-2'); // restart clears buffers
+
+      emit(monoPayload(2000, 0.5)); // 2000 alone is below threshold;
+      expect(onChunk).not.toHaveBeenCalled(); // 3000+2000 would have crossed
+    });
+
+    it('double stop is a no-op', async () => {
+      const { result } = await rendered();
+      await startCapture(result, 'microphone');
+
+      await act(async () => {
+        await result.current.stopCapture();
+      });
+      await act(async () => {
+        await result.current.stopCapture();
+      });
+      // Exactly one stop beyond the initial start.
+      expect(h.invokeMock.mock.calls.filter(c => c[0] === 'stop_audio_capture')).toHaveLength(1);
+    });
+
+    it('unmount unlistens registered handlers', async () => {
+      const { result, unmount } = await rendered();
+      await startCapture(result, 'microphone');
+      expect(result.current.isCapturing).toBe(true);
+
+      const unChunk = unlistens['audio-chunk'][0];
+      const unError = unlistens['audio-error'][0];
+      unmount();
+
+      expect(unChunk).toHaveBeenCalledTimes(1);
+      expect(unError).toHaveBeenCalledTimes(1);
+    });
+  });
+});

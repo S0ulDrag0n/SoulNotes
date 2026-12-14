@@ -119,6 +119,11 @@ export class AnkiExporter {
     flashcards: Flashcard[],
     includeAudio: boolean = true
   ): Promise<Blob> {
+    // Media accumulates on this (singleton) instance; without clearing, the
+    // SECOND exported deck shipped the FIRST deck's audio in its .apkg
+    // (2026-12-14 audit).
+    this.mediaFiles.clear();
+
     // Dynamically import sql.js
     const SQL = await initSqlJs({
       locateFile: (file: string) => `https://sql.js.org/dist/${file}`
@@ -180,11 +185,19 @@ export class AnkiExporter {
     ]);
 
     // Insert notes and cards
+    // Note IDs must be unique within one export. The old scheme
+    // (Date.now() + rand(0..9999)) collided whenever two items landed in the
+    // same millisecond — a fast deck export randomly died mid-loop on a
+    // PRIMARY KEY error (2026-12-14 audit). Deterministic: notes sit 1000
+    // apart after modelId; a note's cards occupy noteId+1..noteId+k with
+    // k far below 1000 (one per card template).
+    let lastNoteId = modelId;
     for (const item of items) {
       const itemCards = flashcards.filter(c => c.vocabularyId === item.id);
       if (itemCards.length === 0) continue;
 
-      const noteId = Date.now() + Math.floor(Math.random() * 10000);
+      lastNoteId += 1000;
+      const noteId = lastNoteId;
       const audioField = item.audioUrl && includeAudio 
         ? `[sound:${item.audioUrl.split('/').pop()}]` 
         : '';

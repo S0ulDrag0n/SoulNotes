@@ -387,7 +387,13 @@ class BackupService {
       
       for (const deck of decks) {
         try {
-          await vocabDb.createDeck(deck);
+          // put-based updateDeck, NOT add-based createDeck: a restore must be
+          // an idempotent insert-or-replace (matching restoreProfiles'
+          // updateProfile). The Settings UI never wipes first, so restoring
+          // your own backup into the app that made it used to throw
+          // ConstraintError on every existing deck, swallow it in console.error,
+          // and return decksRestored:0 with success:true (2026-12-14 audit).
+          await vocabDb.updateDeck(deck);
           restored++;
         } catch (err) {
           console.error('Failed to restore deck:', err);
@@ -408,7 +414,7 @@ class BackupService {
       
       for (const item of items) {
         try {
-          await vocabDb.addItem(item);
+          await vocabDb.updateItem(item); // idempotent put by id (see restoreDecks note)
           restored++;
         } catch (err) {
           console.error('Failed to restore vocabulary item:', err);
@@ -429,7 +435,7 @@ class BackupService {
       
       for (const card of flashcards) {
         try {
-          await vocabDb.addFlashcard(card);
+          await vocabDb.updateFlashcard(card); // idempotent put by id (see restoreDecks note)
           restored++;
         } catch (err) {
           console.error('Failed to restore flashcard:', err);
