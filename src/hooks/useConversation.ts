@@ -386,35 +386,50 @@ export function useConversation(): UseConversationReturn {
     seenTranscriptIdsRef.current = new Set(
       (transcriptMessagesRef.current as Array<{ id: string }>).map((m) => m.id),
     );
-    await startTranscription();
-    
-    // Start Tauri audio capture in desktop mode
-    // Pass the device if specified, otherwise let Tauri use the default device
-    if (isDesktopMode()) {
-      await startCapture('microphone', micDevice || undefined);
+    // startTranscription rethrows (the capture page has a health badge for
+    // it); the conversation page has ONLY this error banner — without the
+    // catch here a denied mic permission / dead STT server left the button
+    // doing nothing visible (unhandled rejection in the page handler).
+    try {
+      await startTranscription();
+
+      // Start Tauri audio capture in desktop mode
+      // Pass the device if specified, otherwise let Tauri use the default device
+      if (isDesktopMode()) {
+        await startCapture('microphone', micDevice || undefined);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start recording');
     }
   }, [startTranscription, startCapture]);
 
   const stopRecording = useCallback(async () => {
-    stopTranscription();
-
-    // Stop Tauri audio capture in desktop mode
-    if (isDesktopMode()) {
-      await stopCapture();
-    }
-
-    // Finals TRAIL the stop click (the live relay commits on stream close;
-    // the batch fallback trails further) — wait for this take's finals to
-    // settle instead of reading the array synchronously (2026-12-14 audit:
-    // speak-then-click-immediately silently submitted nothing). The flag
-    // makes the trailing wait show as "Processing…" and keeps the record
-    // button disabled so a second take cannot start mid-settle.
+    // Hold the flag from the FIRST statement: stopTranscription()/stopCapture()
+    // flip the button back to "Start" asynchronously, and the settle wait below
+    // must never sit in a window where a second take could start.
     setIsProcessing(true);
+    // Generation of the session this take belongs to — if End Session (or
+    // unmount, or a new session) bumps it while we wait out the finals, the
+    // send below is dropped instead of landing in a dead conversation.
+    const speakSeq = speakSeqRef.current;
     try {
+      stopTranscription();
+
+      // Stop Tauri audio capture in desktop mode
+      if (isDesktopMode()) {
+        await stopCapture();
+      }
+
+      // Finals TRAIL the stop click (the live relay commits on stream close;
+      // the batch fallback trails further) — wait for this take's finals to
+      // settle instead of reading the array synchronously (2026-12-14 audit:
+      // speak-then-click-immediately silently submitted nothing). The flag
+      // also makes the trailing wait show as "Processing…" with the record
+      // button disabled.
       const finalTranscript = await collectPendingFinals();
 
       // Process the transcript
-      if (finalTranscript) {
+      if (finalTranscript && speakSeqRef.current === speakSeq) {
         await processUserMessage(finalTranscript);
       }
     } finally {
@@ -438,6 +453,9 @@ export function useConversation(): UseConversationReturn {
   // Cleanup on unmount only - stop recording and reset state
   useEffect(() => {
     return () => {
+      // Veto any in-flight settle/TTS from this session (see speakSeqRef):
+      // navigating away mid-settle must not send into a dead conversation.
+      speakSeqRef.current += 1;
       // Use refs to get current values at cleanup time
       if (isRecordingRef.current) {
         stopTranscription();
@@ -462,7 +480,14 @@ export function useConversation(): UseConversationReturn {
       setError('No vocabulary deck selected');
       return;
     }
-    await addItem(word, translation, context, 'conversation');
+    // Contained like everything else here: the chip click must not die as an
+    // unhandled IndexedDB rejection — the banner is the only feedback these
+    // buttons can give.
+    try {
+      await addItem(word, translation, context, 'conversation');
+    } catch (err) {
+      setError(`Failed to save "${word}" to flashcards: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }, [currentDeck, addItem]);
 
   return {

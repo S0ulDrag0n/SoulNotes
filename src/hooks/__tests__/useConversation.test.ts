@@ -83,8 +83,11 @@ vi.mock('../useGamification', () => ({
   useGamification: () => ({ addConversationXP }),
 }));
 
+const addItem = vi.fn(async () => {});
+let hookCurrentDeck: { id: string } | null = null;
+
 vi.mock('../useVocabulary', () => ({
-  useVocabulary: () => ({ addItem: vi.fn(async () => {}), currentDeck: null }),
+  useVocabulary: () => ({ addItem, currentDeck: hookCurrentDeck }),
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => false }));
@@ -322,6 +325,44 @@ describe('useConversation stopRecording finals timing', () => {
     }
   }, 15000);
 
+  it('drops the take when the session ends while finals are still settling', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(() => useConversation());
+      act(() => {
+        result.current.startSession('es', 'casual_chat', 'beginner');
+      });
+      await act(async () => {
+        await result.current.startRecording();
+      });
+
+      let stopPromise: Promise<void> | undefined;
+      act(() => {
+        stopPromise = result.current.stopRecording();
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      act(() => {
+        hookTranscriptMessages = [transcriptMsg('m1', 'Me voy a casa')];
+        rerender();
+      });
+      await vi.advanceTimersByTimeAsync(100);
+
+      // The user hits End Session while the settle window is still open.
+      await act(async () => {
+        await result.current.endSession();
+      });
+      await vi.advanceTimersByTimeAsync(1500);
+      await act(async () => {
+        await stopPromise;
+      });
+
+      // The text belonged to a finished conversation — never submit it.
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15000);
+
   it('does not hold isProcessing hostage to TTS synthesis', async () => {
     generateAudio.mockReturnValueOnce(new Promise<ArrayBuffer>(() => {})); // never resolves
     const { result } = renderHook(() => useConversation());
@@ -335,6 +376,51 @@ describe('useConversation stopRecording finals timing', () => {
 
     expect(generateAudio).toHaveBeenCalled();
     expect(result.current.isProcessing).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// error surfaces (2026-12-14 audit, last pass)
+// ---------------------------------------------------------------------------
+// These paths used to die as unhandled rejections in the page's raw awaits
+// (onStartRecording={handleStartRecording}, onSaveVocabulary={saveVocabulary}):
+// denied mic permission or an IndexedDB fault left the button silently dead —
+// the banner below the header is this page's ONLY feedback channel.
+// ---------------------------------------------------------------------------
+describe('useConversation error surfaces', () => {
+  afterEach(() => {
+    hookCurrentDeck = null;
+    addItem.mockReset();
+    addItem.mockResolvedValue(undefined);
+  });
+
+  it('surfaces a failed recording start on the banner (no silently dead button)', async () => {
+    startTranscription.mockRejectedValueOnce(new Error('Permission denied'));
+    const { result } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession('es', 'casual_chat', 'beginner');
+    });
+
+    await act(async () => {
+      await result.current.startRecording(); // must NOT reject — the page awaits it raw
+    });
+
+    expect(result.current.error).toContain('Permission denied');
+  });
+
+  it('surfaces a failed flashcard save on the banner', async () => {
+    hookCurrentDeck = { id: 'deck-1' };
+    addItem.mockRejectedValueOnce(new Error('quota exceeded'));
+    const { result } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession('es', 'casual_chat', 'beginner');
+    });
+
+    await act(async () => {
+      await result.current.saveVocabulary('casa', 'house', 'mi casa');
+    });
+
+    expect(result.current.error).toContain('Failed to save "casa"');
   });
 });
 
