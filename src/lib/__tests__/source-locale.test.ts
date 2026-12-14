@@ -11,7 +11,7 @@
  * only translators between the two worlds.
  */
 import { describe, it, expect } from 'vitest';
-import { toSourceLocale, fromSourceLocale, toTargetForm, CHINESE_VARIANTS } from '../constants';
+import { toSourceLocale, fromSourceLocale, toTargetForm, selectionTranslationPair, CHINESE_VARIANTS } from '../constants';
 
 describe('toSourceLocale (store → wire)', () => {
   it('maps Chinese to the locales the STT server accepts', () => {
@@ -87,5 +87,21 @@ describe('toTargetForm (capture locale → translation-target form)', () => {
     // And a real pair still compares DIFFERENT:
     expect(toTargetForm('zh-CN')).not.toBe('en');
     expect(toTargetForm('en')).not.toBe('zh-simplified');
+  });
+});
+
+describe('selectionTranslationPair (select-text popup direction)', () => {
+  // The Translation panel shows text ALREADY in the target language, so
+  // selecting it must translate the other way (the bug this pins: Spanish
+  // selections were sent through a "from English to Spanish" prompt and
+  // came back as Spanish echoes).
+  it('keeps the direction for transcript/conversation selections', () => {
+    expect(selectionTranslationPair('transcript', 'en', 'es')).toEqual({ from: 'en', to: 'es' });
+    expect(selectionTranslationPair('conversation', 'en', 'es')).toEqual({ from: 'en', to: 'es' });
+  });
+
+  it('flips the direction for translation-panel selections', () => {
+    expect(selectionTranslationPair('translation', 'en', 'es')).toEqual({ from: 'es', to: 'en' });
+    expect(selectionTranslationPair('translation', 'zh-CN', 'en')).toEqual({ from: 'en', to: 'zh-CN' });
   });
 });

@@ -101,6 +101,24 @@ export function toTargetForm(sourceLocale: string): string {
   return sourceLocale;
 }
 
+/**
+ * Language pair for the select-text popup, based on WHERE the selection was
+ * made. Text in the Transcript/Conversation panels is in the capture
+ * (source) language, so it translates source→target as usual. Text in the
+ * Translation panel is already in the TARGET language — selecting it means
+ * "what did this say originally", so the pair flips (2026-12-13: the popup
+ * reused the same-direction pair and Spanish→Spanish-echoed selections).
+ */
+export function selectionTranslationPair(
+  origin: 'transcript' | 'translation' | 'conversation',
+  sourceLanguage: string,
+  targetLanguage: string,
+): { from: string; to: string } {
+  return origin === 'translation'
+    ? { from: targetLanguage, to: sourceLanguage }
+    : { from: sourceLanguage, to: targetLanguage };
+}
+
 /** Default language settings — capture starts on English (operator call
  * 2026-12-13); Chinese stays one dropdown pick away and config.yml can pin
  * any locale (it is normalized via fromSourceLocale). */
