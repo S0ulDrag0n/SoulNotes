@@ -1,6 +1,16 @@
 // Test setup file for Vitest
 // This file runs before each test file
 
+import { configure } from '@testing-library/react'
+
+// Under full-suite parallel load (76 jsdom environments), testing-library's
+// default 1s waitFor budget is too tight for the heaviest render chains:
+// the resulting flakes moved files every run (FlashcardReview session
+// summary, realtime-streaming promotion) while each passed in isolation
+// (2026-12-14). A generous budget removes the timing tax; genuinely-wrong
+// assertions still fail deterministically.
+configure({ asyncUtilTimeout: 5000 })
+
 // Mock Web Audio API
 class MockAudioContext {
   sampleRate = 24000

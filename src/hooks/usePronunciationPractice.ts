@@ -108,7 +108,10 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
     return endedSession;
   }, [session]);
 
-  const playWord = useCallback(async () => {
+  // playWord and playWordSlow were a 15-line clone pair; the slow variant is
+  // a placeholder until TTS supports a rate parameter (2026-12-14 DRY pass —
+  // behavior, including the placeholder semantics, pinned by tests).
+  const playCurrentWord = useCallback(async () => {
     if (!currentWord) return;
     
     setIsPlaying(true);
@@ -122,21 +125,14 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
     }
   }, [currentWord, generateAudio, playAudio]);
 
+  const playWord = useCallback(async () => {
+    await playCurrentWord();
+  }, [playCurrentWord]);
+
+  // For slow playback, TTS would need a rate parameter; plays normally for now.
   const playWordSlow = useCallback(async () => {
-    if (!currentWord) return;
-    
-    setIsPlaying(true);
-    try {
-      // For slow playback, we'd need TTS to support rate parameter
-      // For now, just play normally
-      const audioData = await generateAudio(currentWord.word, currentWord.language);
-      if (audioData) {
-        await playAudio(audioData);
-      }
-    } finally {
-      setIsPlaying(false);
-    }
-  }, [currentWord, generateAudio, playAudio]);
+    await playCurrentWord();
+  }, [playCurrentWord]);
 
   const startRecording = useCallback(async () => {
     try {

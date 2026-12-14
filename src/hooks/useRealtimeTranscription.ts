@@ -664,6 +664,37 @@ export function useRealtimeTranscription(
   }, []);
 
   // ---------------------------------------------------------------------
+  // Release transport + audio graph (WS -> processor -> worklet -> context).
+  // stopTranscription and BOTH auto-reset paths (safety valve + silence-
+  // gated) each carried a copy of this exact sequence (2026-12-14 DRY pass).
+  // Refs-only, so no dependency churn. The MediaStream is deliberately NOT
+  // touched here: stopTranscription tears it down separately, while the
+  // auto-reset paths preserve it for the reconnect.
+  // ---------------------------------------------------------------------
+  const closeTransportAndAudioGraph = useCallback(() => {
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+
+    if (processorRef.current) {
+      processorRef.current.disconnect();
+      processorRef.current = null;
+    }
+
+    if (workletNodeRef.current) {
+      workletNodeRef.current.port.onmessage = null;
+      workletNodeRef.current.disconnect();
+      workletNodeRef.current = null;
+    }
+
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+      audioContextRef.current = null;
+    }
+  }, []);
+
+  // ---------------------------------------------------------------------
   // Stop transcription (defined early for use in other callbacks)
   // ---------------------------------------------------------------------
   const stopTranscription = useCallback(() => {
@@ -708,32 +739,13 @@ export function useRealtimeTranscription(
     // Drop any batch audio that couldn't ride the wire (socket already down).
     frameBatcherRef.current?.clear();
 
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
-
-    if (processorRef.current) {
-      processorRef.current.disconnect();
-      processorRef.current = null;
-    }
-
-    if (workletNodeRef.current) {
-      workletNodeRef.current.port.onmessage = null;
-      workletNodeRef.current.disconnect();
-      workletNodeRef.current = null;
-    }
-
-    if (audioContextRef.current) {
-      audioContextRef.current.close();
-      audioContextRef.current = null;
-    }
+    closeTransportAndAudioGraph();
 
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
-  }, [appendTranscript, clearTimers, discardStreamingPartial, sendCommit]);
+  }, [appendTranscript, clearTimers, closeTransportAndAudioGraph, discardStreamingPartial, sendCommit]);
 
   // ---------------------------------------------------------------------
   // Start keepalive ping interval
@@ -844,25 +856,9 @@ export function useRealtimeTranscription(
         console.log('[RealtimeTranscription] Auto-reset: max session time reached (safety valve)');
         // Commit and clear any pending audio buffer
         sendCommitAndClear();
-        
-        // Close the transport but preserve MediaStream
-        wsRef.current.close();
-        wsRef.current = null;
 
-        // Clean up audio processing but preserve MediaStream
-        if (processorRef.current) {
-          processorRef.current.disconnect();
-          processorRef.current = null;
-        }
-        if (workletNodeRef.current) {
-          workletNodeRef.current.port.onmessage = null;
-          workletNodeRef.current.disconnect();
-          workletNodeRef.current = null;
-        }
-        if (audioContextRef.current) {
-          audioContextRef.current.close();
-          audioContextRef.current = null;
-        }
+        // Release transport + audio graph, preserving the MediaStream
+        closeTransportAndAudioGraph();
 
         isAutoResetRef.current = true;
         isReconnectingRef.current = true;
@@ -897,25 +893,9 @@ export function useRealtimeTranscription(
       console.log(`[RealtimeTranscription] Auto-reset: audio silence detected (${audioSilenceMs}ms), no server messages for ${messageSilenceMs}ms, session duration ${sessionMs}ms`);
       // Commit and clear any pending audio buffer
       sendCommitAndClear();
-      
-      // Close the transport but preserve MediaStream
-      wsRef.current!.close();
-      wsRef.current = null;
 
-      // Clean up audio processing but preserve MediaStream
-      if (processorRef.current) {
-        processorRef.current.disconnect();
-        processorRef.current = null;
-      }
-      if (workletNodeRef.current) {
-        workletNodeRef.current.port.onmessage = null;
-        workletNodeRef.current.disconnect();
-        workletNodeRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-        audioContextRef.current = null;
-      }
+      // Release transport + audio graph, preserving the MediaStream
+      closeTransportAndAudioGraph();
 
       // Clear timers (including this interval and the safety valve)
       if (autoResetTimeoutRef.current) {
@@ -932,7 +912,7 @@ export function useRealtimeTranscription(
       reconnectAttemptsRef.current = 0;
       attemptReconnectRef.current();
     }, 5000); // Check every 5 seconds
-  }, [sendCommitAndClear]);
+  }, [sendCommitAndClear, closeTransportAndAudioGraph]);
 
   // ---------------------------------------------------------------------
   // VAD model warm-up (shared by web and desktop capture). Audio passes

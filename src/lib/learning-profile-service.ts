@@ -10,6 +10,7 @@ import type {
   PracticeSession,
   GrammarCategory,
 } from '@/types/learning-profile';
+import { openDatabase } from './idb';
 
 const DB_NAME = 'soulnotes-learning-profiles';
 const DB_VERSION = 1;
@@ -18,14 +19,7 @@ class LearningProfileService {
   private db: IDBDatabase | null = null;
 
   async init(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-      request.onerror = () => reject(request.error);
-
-      request.onupgradeneeded = (event) => {
-        const db = (event.target as IDBOpenDBRequest).result;
-
+    this.db = await openDatabase(DB_NAME, DB_VERSION, (db) => {
         if (!db.objectStoreNames.contains('profiles')) {
           const profileStore = db.createObjectStore('profiles', { keyPath: 'id' });
           profileStore.createIndex('language', 'language', { unique: false });
@@ -41,12 +35,6 @@ class LearningProfileService {
           const progressStore = db.createObjectStore('weeklyProgress', { keyPath: 'id' });
           progressStore.createIndex('profileId', 'profileId', { unique: false });
         }
-      };
-
-      request.onsuccess = (event) => {
-        this.db = (event.target as IDBOpenDBRequest).result;
-        resolve();
-      };
     });
   }
 
@@ -289,7 +277,14 @@ class LearningProfileService {
     await this.updateProfile(profile);
   }
 
-  async markVocabularyLearned(language: string, word: string): Promise<void> {
+  // markVocabularyLearned and markVocabularyMastered were one fold that
+  // differed only in which counter the removed gap credited (2026-12-14
+  // DRY pass); both remain pinned by learning-profile-service.test.ts.
+  private async resolveVocabularyGap(
+    language: string,
+    word: string,
+    creditedTo: 'wordsLearned' | 'wordsMastered'
+  ): Promise<void> {
     const profile = await this.getProfile(language);
     if (!profile) return;
 
@@ -299,7 +294,7 @@ class LearningProfileService {
 
     if (index >= 0) {
       profile.vocabularyGaps.splice(index, 1);
-      profile.wordsLearned += 1;
+      profile[creditedTo] += 1;
     }
 
     profile.vocabularyScore = this.calculateVocabularyScore(profile.vocabularyGaps);
@@ -308,23 +303,12 @@ class LearningProfileService {
     await this.updateProfile(profile);
   }
 
+  async markVocabularyLearned(language: string, word: string): Promise<void> {
+    await this.resolveVocabularyGap(language, word, 'wordsLearned');
+  }
+
   async markVocabularyMastered(language: string, word: string): Promise<void> {
-    const profile = await this.getProfile(language);
-    if (!profile) return;
-
-    const index = profile.vocabularyGaps.findIndex(
-      g => g.word.toLowerCase() === word.toLowerCase()
-    );
-
-    if (index >= 0) {
-      profile.vocabularyGaps.splice(index, 1);
-      profile.wordsMastered += 1;
-    }
-
-    profile.vocabularyScore = this.calculateVocabularyScore(profile.vocabularyGaps);
-    profile.overallScore = this.calculateOverallScore(profile);
-
-    await this.updateProfile(profile);
+    await this.resolveVocabularyGap(language, word, 'wordsMastered');
   }
 
   // ---------------------------------------------------------------------

@@ -3,6 +3,7 @@
  */
 
 import type { UserProgress, LanguageProgress, Achievement, ReviewSession } from '@/types/gamification';
+import { openDatabase } from './idb';
 
 const DB_NAME = 'soulnotes-gamification';
 const DB_VERSION = 1;
@@ -11,14 +12,7 @@ export class GamificationDatabase {
   private db: IDBDatabase | null = null;
 
   async init(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-      request.onerror = () => reject(request.error);
-
-      request.onupgradeneeded = (event) => {
-        const db = (event.target as IDBOpenDBRequest).result;
-
+    this.db = await openDatabase(DB_NAME, DB_VERSION, (db) => {
         if (!db.objectStoreNames.contains('userProgress')) {
           db.createObjectStore('userProgress', { keyPath: 'id' });
         }
@@ -38,12 +32,6 @@ export class GamificationDatabase {
           sessionStore.createIndex('deckId', 'deckId', { unique: false });
           sessionStore.createIndex('startedAt', 'startedAt', { unique: false });
         }
-      };
-
-      request.onsuccess = (event) => {
-        this.db = (event.target as IDBOpenDBRequest).result;
-        resolve();
-      };
     });
   }
 

@@ -3,6 +3,7 @@
  */
 
 import type { LanguageDeck, VocabularyItem, Flashcard } from '@/types/vocabulary';
+import { openDatabase } from './idb';
 
 const DB_NAME = 'soulnotes-vocabulary';
 const DB_VERSION = 1;
@@ -15,14 +16,7 @@ export class VocabularyDatabase {
   private db: IDBDatabase | null = null;
 
   async init(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-      request.onerror = () => reject(request.error);
-
-      request.onupgradeneeded = (event) => {
-        const db = (event.target as IDBOpenDBRequest).result;
-
+    this.db = await openDatabase(DB_NAME, DB_VERSION, (db) => {
         // Decks store
         if (!db.objectStoreNames.contains('decks')) {
           const deckStore = db.createObjectStore('decks', { keyPath: 'id' });
@@ -43,12 +37,6 @@ export class VocabularyDatabase {
           cardStore.createIndex('vocabularyId', 'vocabularyId', { unique: false });
           cardStore.createIndex('dueDate', 'dueDate', { unique: false });
         }
-      };
-
-      request.onsuccess = (event) => {
-        this.db = (event.target as IDBOpenDBRequest).result;
-        resolve();
-      };
     });
   }
 
