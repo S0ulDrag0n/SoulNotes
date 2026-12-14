@@ -50,10 +50,52 @@ function generateSummary(translation: string): string {
   return translation.slice(0, 200) + (translation.length > 200 ? '...' : '');
 }
 
+/**
+ * Small instruct models routinely wrap their "JSON" in ``` fences or lead with
+ * a sentence of prose. A strict JSON.parse here used to 500 the ENTIRE report
+ * (after paying for all three LLM calls) over one stray fence, so parse
+ * defensively and degrade to an empty section instead (2026-12-14 audit).
+ */
+function parseModelSection<T>(content: string | undefined | null, key: string): T[] {
+  if (!content) return [];
+
+  const candidates: string[] = [content.trim()];
+
+  const fenced = content.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) candidates.push(fenced[1].trim());
+
+  const braceStart = content.indexOf('{');
+  const braceEnd = content.lastIndexOf('}');
+  if (braceStart >= 0 && braceEnd > braceStart) {
+    candidates.push(content.slice(braceStart, braceEnd + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as Record<string, unknown> | null;
+      const section = parsed ? parsed[key] : undefined;
+      if (Array.isArray(section)) return section as T[];
+    } catch {
+      // try the next candidate
+    }
+  }
+
+  return [];
+}
+
 export async function POST(request: Request) {
+  // Body parse OUTSIDE the main try: a malformed JSON body is a client error
+  // (400), not a "Failed to generate meeting report" 500 (2026-12-14 audit,
+  // same class as the translate/summarize fix).
+  let body: MeetingReportRequest;
   try {
-    const body: MeetingReportRequest = await request.json();
-    const { transcript, translation, sourceLanguage, targetLanguage } = body;
+    body = (await request.json()) as MeetingReportRequest;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  try {
+    const { transcript, translation, sourceLanguage, targetLanguage } = body ?? {};
 
     if (!transcript) {
       return NextResponse.json(
@@ -66,6 +108,11 @@ export async function POST(request: Request) {
     const rawConfig = loadConfig();
     const llmConfig = buildLLMConfig(rawConfig);
     const llm = new LLMClient(llmConfig);
+
+    // Pre-flight the pin (2026-12-14 audit): this was the one LLM route that
+    // never checked, so a missing/renamed model looked like an infinite hang
+    // (Ollama tries to PULL on first call) instead of a clean 503.
+    await llm.assertModelAvailable(llmConfig.summarizeModel);
 
     // Extract vocabulary from the meeting
     const vocabularyPrompt = `Analyze the following ${sourceLanguage} text and extract vocabulary words that would be useful for a language learner.
@@ -97,8 +144,7 @@ Respond in JSON format:
       { role: 'user', content: vocabularyPrompt },
     ]);
 
-    const vocabData = JSON.parse(vocabResponse.content ?? '{"vocabulary": []}');
-    const vocabulary: ExtractedVocabulary[] = vocabData.vocabulary || [];
+    const vocabulary = parseModelSection<ExtractedVocabulary>(vocabResponse.content, 'vocabulary');
 
     // Extract key phrases
     const phrasesPrompt = `Extract key phrases and expressions from the following ${sourceLanguage} text.
@@ -126,8 +172,7 @@ Respond in JSON format:
       { role: 'user', content: phrasesPrompt },
     ]);
 
-    const phrasesData = JSON.parse(phrasesResponse.content ?? '{"phrases": []}');
-    const phrases: KeyPhrase[] = phrasesData.phrases || [];
+    const phrases = parseModelSection<KeyPhrase>(phrasesResponse.content, 'phrases');
 
     // Extract technical terms
     const termsPrompt = `Identify technical or specialized terms from the following text.
@@ -155,8 +200,7 @@ Respond in JSON format:
       { role: 'user', content: termsPrompt },
     ]);
 
-    const termsData = JSON.parse(termsResponse.content ?? '{"terms": []}');
-    const terms: TechnicalTerm[] = termsData.terms || [];
+    const terms = parseModelSection<TechnicalTerm>(termsResponse.content, 'terms');
 
     // Calculate word frequency
     const wordFrequency = calculateWordFrequency(transcript);
@@ -164,7 +208,9 @@ Respond in JSON format:
     return NextResponse.json({
       vocabulary: vocabulary.map((v) => ({
         ...v,
-        frequency: wordFrequency[v.word.toLowerCase()] || 1,
+        // A model-invented word missing from the transcript must not throw.
+        frequency:
+          typeof v?.word === 'string' ? wordFrequency[v.word.toLowerCase()] || 1 : 1,
         isKnown: false,
         isSaved: false,
       })),

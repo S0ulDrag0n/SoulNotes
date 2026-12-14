@@ -146,12 +146,28 @@ class LearningProfileService {
   async deleteProfile(id: string): Promise<void> {
     const db = this.ensureDb();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction('profiles', 'readwrite');
-      const store = transaction.objectStore('profiles');
-      const request = store.delete(id);
+      // Cascade: without this, the profile's practiceSessions and
+      // weeklyProgress rows are orphaned in the DB forever (2026-12-14 audit).
+      const transaction = db.transaction(
+        ['profiles', 'practiceSessions', 'weeklyProgress'],
+        'readwrite'
+      );
+      transaction.objectStore('profiles').delete(id);
 
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      for (const storeName of ['practiceSessions', 'weeklyProgress'] as const) {
+        const index = transaction.objectStore(storeName).index('profileId');
+        const cursorRequest = index.openCursor(IDBKeyRange.only(id));
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (cursor) {
+            cursor.delete();
+            cursor.continue();
+          }
+        };
+      }
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
     });
   }
 
@@ -479,6 +495,13 @@ class LearningProfileService {
       profile.totalPracticeMinutes += minutes;
       profile.lastPracticeAt = endedAt;
 
+      // Persist the session counters BEFORE folding grammar results in.
+      // recordGrammarCorrect() reloads the profile from the DB, so writing
+      // this older in-memory copy afterwards reverted its updates — a lost
+      // update that made every session-end grammar credit invisible
+      // (2026-12-14 audit).
+      await this.updateProfile(profile);
+
       // Process results
       for (const result of results) {
         if (result.type === 'grammar') {
@@ -488,7 +511,6 @@ class LearningProfileService {
         }
       }
 
-      await this.updateProfile(profile);
       await this.updateWeeklyProgress(profile.id, minutes, results, overallScore);
     }
 
@@ -537,6 +559,13 @@ class LearningProfileService {
       const store = transaction.objectStore('weeklyProgress');
       const getRequest = store.get(weekId);
 
+      // Resolve on transaction completion, not on get-success: a caller
+      // reading weekly progress right after endPracticeSession could
+      // otherwise start its read transaction before our queued put
+      // committed (2026-12-14 audit).
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+
       getRequest.onsuccess = () => {
         let progress = getRequest.result as (WeeklyProgress & { id: string; profileId: string }) | undefined;
 
@@ -574,7 +603,6 @@ class LearningProfileService {
         progress.wordsReviewed += vocabResults.length;
 
         store.put(progress);
-        resolve();
       };
 
       getRequest.onerror = () => reject(getRequest.error);

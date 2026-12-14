@@ -13,8 +13,17 @@ type TranslateRequest = {
 };
 
 export async function POST(req: Request) {
-  const { text, sourceLanguage, targetLanguage, context } =
-    (await req.json()) as TranslateRequest;
+  // A malformed (or absent) JSON body must answer 400: letting req.json() throw
+  // escapes the handler and reaches the caller as an opaque Next 500 that the
+  // translation panel can't tell apart from a model failure (2026-12-14 audit).
+  let body: TranslateRequest;
+  try {
+    body = (await req.json()) as TranslateRequest;
+  } catch {
+    return new Response('Invalid JSON body', { status: 400 });
+  }
+
+  const { text, sourceLanguage, targetLanguage, context } = body ?? {};
 
   if (!text) {
     return new Response('Missing text', { status: 400 });

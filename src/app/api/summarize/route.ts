@@ -7,7 +7,16 @@ type SummarizeRequest = {
 };
 
 export async function POST(req: Request) {
-  const { text } = (await req.json()) as SummarizeRequest;
+  // Same guard as /api/translate: malformed JSON answers 400, it does not
+  // escape the handler as an opaque 500 (2026-12-14 audit).
+  let body: SummarizeRequest;
+  try {
+    body = (await req.json()) as SummarizeRequest;
+  } catch {
+    return new Response('Invalid JSON body', { status: 400 });
+  }
+
+  const { text } = body ?? {};
 
   if (!text) {
     return new Response('Missing text', { status: 400 });

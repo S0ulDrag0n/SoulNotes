@@ -5,6 +5,9 @@ node_modules/
 out/
 .swc/
 
+# Test artifacts
+coverage/
+
 # Environment variables
 .env
 .env.local
