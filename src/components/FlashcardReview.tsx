@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Flashcard, VocabularyItem } from '@/types/vocabulary';
 import type { ReviewSession } from '@/types/gamification';
 import { calculateNextReview, type Rating } from '@/lib/srs';
@@ -13,9 +13,9 @@ import { LevelUpModal } from './LevelUpModal';
 import { LEVEL_NAMES } from '@/types/gamification';
 
 interface FlashcardReviewProps {
-  deck: { id: string; name: string } | null;
+  deck: { id: string; name: string; language?: string } | null;
   items: VocabularyItem[];
-  language?: string; // Language code for learning profile tracking
+  language?: string; // Fallback language code when the deck carries none
 }
 
 interface CardWithItem extends Flashcard {
@@ -66,6 +66,17 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
     checkAchievements,
   } = useGamification(gamificationCallbacks);
 
+  // The deck's own language is authoritative for profile tracking and XP
+  // routing: the page never passed the `language` prop, so a Spanish deck's
+  // review stats and practice data were filed under the 'en' fallback
+  // (2026-12-14 audit).
+  const deckLanguage = deck?.language ?? language;
+
+  // Per-session ratings for the learning-profile practice record (the old
+  // code reported every card "correct" and built the list from the queue
+  // instead of what was actually rated).
+  const ratedResultsRef = useRef<Array<{ item: string; correct: boolean }>>([]);
+
   const loadDueCards = useCallback(async () => {
     if (!deck) {
       setCards([]);
@@ -85,33 +96,65 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
       }));
 
       setCards(cardsWithItems);
-
-      // Start a gamification session before cards render so ratings are
-      // always recorded against an active session. Previously this ran in a
-      // fire-and-forget effect, racing the first rating (and producing
-      // nondeterministic summaries).
-      if (cardsWithItems.length > 0 && !currentSession && !gamificationLoading) {
-        await startReviewSession(deck.id);
-        setSessionStartTime(new Date());
-      }
     } catch (error) {
       console.error('Failed to load due cards:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [deck, items, currentSession, gamificationLoading, startReviewSession]);
+  }, [deck, items]);
 
+  // Load due cards only when the deck itself changes (or on explicit restart).
+  // recordReview() replaces currentSession after EVERY rating, and an effect
+  // keyed on it re-queried due cards mid-session — the just-rated card is
+  // already future-due, so the queue shrank underneath currentIndex and the
+  // review visibly skipped cards (2026-12-14 audit).
+  const activeDeckIdRef = useRef<string | null | undefined>(undefined);
+  const sessionStartedDeckIdRef = useRef<string | null>(null);
   useEffect(() => {
+    const deckId = deck?.id ?? null;
+    if (activeDeckIdRef.current === deckId) return;
+    activeDeckIdRef.current = deckId;
+    sessionStartedDeckIdRef.current = null;
+    setCurrentIndex(0);
+    setIsFlipped(false);
+    ratedResultsRef.current = [];
     loadDueCards();
-  }, [loadDueCards]);
+  }, [deck, loadDueCards]);
+
+  // Start a gamification session before ratings happen, once the queue has
+  // cards AND gamification has finished loading (at mount gamificationLoading
+  // is still true, so this lives in its own effect instead of inside
+  // loadDueCards — one session per deck visit).
+  useEffect(() => {
+    const deckId = deck?.id ?? null;
+    if (!deckId || cards.length === 0 || currentSession || gamificationLoading) return;
+    if (sessionStartedDeckIdRef.current === deckId) return;
+    sessionStartedDeckIdRef.current = deckId;
+    (async () => {
+      try {
+        await startReviewSession(deckId);
+        setSessionStartTime(new Date());
+      } catch (error) {
+        console.error('Failed to start review session:', error);
+      }
+    })();
+  }, [deck, cards.length, currentSession, gamificationLoading, startReviewSession]);
 
   const handleFlip = () => {
     setIsFlipped(!isFlipped);
   };
 
+  // In-flight guard: the awaits below keep the rating buttons on screen for a
+  // beat; a double-click used to double-record the review (double XP, double
+  // session counters) while looking like one rating (2026-12-14 audit).
+  const isRatingRef = useRef(false);
+  const [isRating, setIsRating] = useState(false);
+
   const handleRate = async (rating: Rating) => {
     const currentCard = cards[currentIndex];
-    if (!currentCard) return;
+    if (!currentCard || isRatingRef.current) return;
+    isRatingRef.current = true;
+    setIsRating(true);
 
     try {
       const db = await getVocabularyDB();
@@ -126,9 +169,10 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
       };
       await db.updateFlashcard(updatedCard);
 
-      // Record review for gamification
+      // Record review for gamification (deck language → per-language stats)
       const correct = rating !== 'again';
-      await recordReview(correct, rating);
+      await recordReview(correct, rating, deckLanguage);
+      ratedResultsRef.current.push({ item: currentCard.front, correct });
 
       // Update learning profile - track vocabulary progress
       try {
@@ -138,16 +182,16 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
           // If the word was answered correctly multiple times, mark as learned
           // A word is considered "learned" after 3+ successful reviews
           if (updatedCard.reviewCount >= 3 && updatedCard.lapseCount === 0) {
-            await profileService.markVocabularyLearned(language, currentCard.front);
+            await profileService.markVocabularyLearned(deckLanguage, currentCard.front);
           }
           // For very mature cards (10+ reviews, low lapse rate), mark as mastered
           if (updatedCard.reviewCount >= 10 && updatedCard.lapseCount / updatedCard.reviewCount < 0.1) {
-            await profileService.markVocabularyMastered(language, currentCard.front);
+            await profileService.markVocabularyMastered(deckLanguage, currentCard.front);
           }
         } else if (!correct && currentCard.item) {
           // Record vocabulary gap for words the user is struggling with
           await profileService.recordVocabularyGap(
-            language,
+            deckLanguage,
             currentCard.front,
             currentCard.back,
             currentCard.item.context || ''
@@ -182,21 +226,24 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
             
             // Create a practice session and record results
             const session = await profileService.createPracticeSession(
-              language,
+              deckLanguage,
               'flashcard_review',
               [] // focus areas
             );
             
-            // Build results from session stats
-            const results = cards.map(card => ({
-              item: card.front,
+            // Honest per-card results from what was actually rated (was:
+            // every card hardcoded correct, pinning profile accuracy at 100%
+            // and building the list off the queue, not the ratings).
+            const results = ratedResultsRef.current.map(rated => ({
+              item: rated.item,
               type: 'vocabulary' as const,
-              correct: true, // Cards that made it through are considered correct
+              correct: rated.correct,
               responseTime: 0,
               difficulty: 'medium' as const,
             }));
             
             await profileService.endPracticeSession(session.id, results);
+            ratedResultsRef.current = [];
           } catch (profileError) {
             console.error('Failed to record practice session:', profileError);
           }
@@ -207,6 +254,9 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
       }
     } catch (error) {
       console.error('Failed to update card:', error);
+    } finally {
+      isRatingRef.current = false;
+      setIsRating(false);
     }
   };
 
@@ -217,6 +267,8 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
     setShowSummary(false);
     setSessionEnded(false);
     setCompletedSession(null);
+    ratedResultsRef.current = [];
+    sessionStartedDeckIdRef.current = null; // next session, same deck
     await loadDueCards();
   };
 
@@ -317,6 +369,11 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
   }
 
   const currentCard = cards[currentIndex];
+  if (!currentCard) {
+    // Defensive: with the stable-queue fix above an index past the end is
+    // unreachable in normal flow; before it, shrinking queues crashed here.
+    return null;
+  }
   const progress = ((currentIndex + 1) / cards.length) * 100;
 
   return (
@@ -389,25 +446,29 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
         <div className="flex justify-center gap-2">
           <button
             onClick={() => handleRate('again')}
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-100 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
+            disabled={isRating}
+            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
           >
             Again
           </button>
           <button
             onClick={() => handleRate('hard')}
-            className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2 text-sm font-medium text-orange-700 transition hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400 dark:hover:bg-orange-900/30"
+            disabled={isRating}
+            className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2 text-sm font-medium text-orange-700 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400 dark:hover:bg-orange-900/30"
           >
             Hard
           </button>
           <button
             onClick={() => handleRate('good')}
-            className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-100 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30"
+            disabled={isRating}
+            className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30"
           >
             Good
           </button>
           <button
             onClick={() => handleRate('easy')}
-            className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/30"
+            disabled={isRating}
+            className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/30"
           >
             Easy
           </button>

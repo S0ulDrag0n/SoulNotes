@@ -585,4 +585,70 @@ describe('VocabularyDatabase', () => {
       expect(instance1).toBe(instance2);
     });
   });
+
+  // 2026-12-14 audit: wordsLearned/dueToday were written once at deck creation
+  // and never recomputed; recalculateDeckStats now derives both from real cards.
+  describe('recalculateDeckStats', () => {
+    function deckFixture(id: string): LanguageDeck {
+      return {
+        id,
+        language: 'en',
+        name: `Deck ${id}`,
+        createdAt: new Date(),
+        stats: { totalWords: 0, wordsLearned: 0, dueToday: 0 },
+      };
+    }
+
+    function itemFixture(id: string, deckId: string): VocabularyItem {
+      return {
+        id,
+        deckId,
+        word: `word-${id}`,
+        language: 'en',
+        translation: 'translation',
+        context: '',
+        source: 'manual',
+        createdAt: new Date(),
+        tags: [],
+      };
+    }
+
+    function cardFixture(id: string, vocabularyId: string, intervalDays: number, due: Date): Flashcard {
+      return {
+        id,
+        vocabularyId,
+        type: 'basic',
+        front: 'front',
+        back: 'back',
+        ease: 2.5,
+        interval: intervalDays,
+        dueDate: due,
+        reviewCount: 1,
+        lapseCount: 0,
+      };
+    }
+
+    it('derives dueToday and wordsLearned from the actual flashcards', async () => {
+      const past = new Date(Date.now() - 86400000);
+      const future = new Date(Date.now() + 86400000);
+
+      await dbInstance.createDeck(deckFixture('deck-1'));
+      await dbInstance.addItem(itemFixture('item-1', 'deck-1'));
+      await dbInstance.addItem(itemFixture('item-2', 'deck-1'));
+      await dbInstance.addItem(itemFixture('item-3', 'deck-2')); // other deck, must not count
+
+      await dbInstance.addFlashcard(cardFixture('card-1', 'item-1', 1, past));    // due, immature
+      await dbInstance.addFlashcard(cardFixture('card-2', 'item-1', 30, future)); // not due, mature
+      await dbInstance.addFlashcard(cardFixture('card-3', 'item-2', 5, past));    // due, immature
+      await dbInstance.addFlashcard(cardFixture('card-4', 'item-orphan', 30, future)); // orphan card
+
+      const updated = await dbInstance.recalculateDeckStats('deck-1');
+
+      expect(updated.stats.totalWords).toBe(2);
+      // Review-queue rule: cards of THIS deck due on/before local midnight.
+      expect(updated.stats.dueToday).toBe(2);
+      // Distinct words with at least one mature (interval >= 21d) card: item-1.
+      expect(updated.stats.wordsLearned).toBe(1);
+    });
+  });
 });

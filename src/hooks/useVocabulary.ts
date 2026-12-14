@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { getVocabularyDB } from '@/lib/vocabulary-db';
 import type { LanguageDeck, VocabularyItem, Flashcard } from '@/types/vocabulary';
 import { initializeNewCard } from '@/lib/srs';
+import { announceNewWord } from '@/lib/new-word-events';
 
 interface UseVocabularyReturn {
   decks: LanguageDeck[];
@@ -207,6 +208,17 @@ export function useVocabulary(): UseVocabularyReturn {
 
     const db = await getVocabularyDB();
     
+    // Idempotent save (2026-12-14 audit): re-saving the same word in the same
+    // deck used to create duplicate rows AND duplicate card pairs, which then
+    // surfaced as twins in the review queue.
+    const deckItems = await db.getItems(currentDeck.id);
+    const existingItem = deckItems.find(
+      (candidate) => candidate.word.trim().toLowerCase() === word.trim().toLowerCase()
+    );
+    if (existingItem) {
+      return existingItem;
+    }
+
     const item: VocabularyItem = {
       id: crypto.randomUUID(),
       deckId: currentDeck.id,
@@ -256,6 +268,11 @@ export function useVocabulary(): UseVocabularyReturn {
 
     await refreshItems();
     await refreshDecks();
+
+    // Fire the new-word award (XP + word achievements + per-language stats)
+    // exactly once per genuinely new word — the seam to useGamification.
+    announceNewWord(item.language);
+
     return item;
   }, [currentDeck, refreshItems, refreshDecks]);
 

@@ -19,6 +19,8 @@ const mockGamificationDB = {
   getUserProgress: vi.fn(),
   saveUserProgress: vi.fn(),
   getAllLanguageProgress: vi.fn(),
+  getLanguageProgress: vi.fn(),
+  saveLanguageProgress: vi.fn(),
   getAchievements: vi.fn(),
   saveAchievement: vi.fn(),
   saveAchievements: vi.fn(),
@@ -133,6 +135,8 @@ describe('FlashcardReview', () => {
     mockGamificationDB.saveAchievements.mockResolvedValue(undefined);
     mockGamificationDB.createSession.mockResolvedValue(undefined);
     mockGamificationDB.updateSession.mockResolvedValue(undefined);
+    mockGamificationDB.getLanguageProgress.mockResolvedValue(null);
+    mockGamificationDB.saveLanguageProgress.mockResolvedValue(undefined);
   });
 
   describe('when no deck is selected', () => {
@@ -501,6 +505,89 @@ describe('FlashcardReview', () => {
       await waitFor(() => {
         expect(screen.getByText('こんにちは')).toBeDefined();
       });
+    });
+  });
+
+  // 2026-12-14 audit: queue churn, double-click XP, and profile language.
+  describe('review-session integrity', () => {
+    const threeCards: Flashcard[] = [
+      { id: 'c1', vocabularyId: 'w1', type: 'basic', front: 'One', back: 'Uno', ease: 2.5, interval: 1, dueDate: new Date(), reviewCount: 0, lapseCount: 0 },
+      { id: 'c2', vocabularyId: 'w2', type: 'basic', front: 'Two', back: 'Dos', ease: 2.5, interval: 1, dueDate: new Date(), reviewCount: 0, lapseCount: 0 },
+      { id: 'c3', vocabularyId: 'w3', type: 'basic', front: 'Three', back: 'Tres', ease: 2.5, interval: 1, dueDate: new Date(), reviewCount: 0, lapseCount: 0 },
+    ];
+
+    async function showFirstCard() {
+      await waitFor(() => {
+        expect(screen.getByText('One')).toBeDefined();
+      });
+    }
+
+    it('keeps the queued cards stable across a rating (no card skipping)', async () => {
+      // DB reality after rating c1: it is now future-due, so a re-query would
+      // return only [c2, c3]. Before the fix the component re-queried on every
+      // rating (currentSession churn) and silently skipped c2.
+      mockDB.getDueCardsForDeck
+        .mockResolvedValueOnce(threeCards)
+        .mockResolvedValue([threeCards[1], threeCards[2]]);
+
+      render(<FlashcardReview deck={mockDeck} items={[]} />);
+      await showFirstCard();
+
+      fireEvent.click(screen.getByText('One'));
+      await waitFor(() => {
+        expect(screen.getByText('Good')).toBeDefined();
+      });
+      fireEvent.click(screen.getByText('Good'));
+
+      await waitFor(() => {
+        expect(screen.getByText('Two')).toBeDefined();
+      });
+      expect(screen.getByText('2 / 3')).toBeDefined();
+      expect(screen.queryByText('Three')).toBeNull();
+    });
+
+    it('ignores a double-click on the rating buttons (no doubled XP/session)', async () => {
+      mockDB.getDueCardsForDeck.mockResolvedValue(threeCards);
+
+      render(<FlashcardReview deck={mockDeck} items={[]} />);
+      await showFirstCard();
+
+      fireEvent.click(screen.getByText('One'));
+      await waitFor(() => {
+        expect(screen.getByText('Good')).toBeDefined();
+      });
+
+      // Both clicks land in the same tick, before the async rating settles.
+      fireEvent.click(screen.getByText('Good'));
+      fireEvent.click(screen.getByText('Good'));
+
+      await waitFor(() => {
+        expect(mockDB.updateFlashcard).toHaveBeenCalledTimes(1);
+      });
+      expect(mockGamificationDB.updateSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('files the review under the deck language (not the "en" fallback)', async () => {
+      mockDB.getDueCardsForDeck.mockResolvedValue(threeCards);
+
+      render(<FlashcardReview deck={{ ...mockDeck, language: 'es' }} items={[]} />);
+      await showFirstCard();
+
+      fireEvent.click(screen.getByText('One'));
+      await waitFor(() => {
+        expect(screen.getByText('Good')).toBeDefined();
+      });
+      fireEvent.click(screen.getByText('Good'));
+
+      await waitFor(() => {
+        expect(mockGamificationDB.saveLanguageProgress).toHaveBeenCalled();
+      });
+      const saved = mockGamificationDB.saveLanguageProgress.mock.calls[0][0] as {
+        language: string;
+        totalReviews: number;
+      };
+      expect(saved.language).toBe('es');
+      expect(saved.totalReviews).toBe(1);
     });
   });
 });

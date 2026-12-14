@@ -266,6 +266,84 @@ describe('useVocabulary', () => {
       expect(item).toBeNull();
       expect(result.current.error).toBe('No deck selected');
     });
+
+    it('returns the existing item instead of saving a duplicate (2026-12-14 dupe guard)', async () => {
+      const mockDecks: LanguageDeck[] = [
+        {
+          id: 'deck-1',
+          language: 'ja',
+          name: 'Japanese',
+          createdAt: new Date(),
+          stats: { totalWords: 1, wordsLearned: 0, dueToday: 0 },
+        },
+      ];
+      const existing: VocabularyItem = {
+        id: 'existing-1',
+        deckId: 'deck-1',
+        word: 'Word',
+        language: 'ja',
+        translation: 'translation',
+        context: '',
+        source: 'manual',
+        createdAt: new Date(),
+        tags: [],
+      };
+
+      mockDBMethods.getDecks.mockResolvedValue(mockDecks);
+      mockDBMethods.getItems.mockResolvedValue([existing]);
+
+      const { result } = renderHook(() => useVocabulary());
+
+      await waitFor(() => {
+        expect(result.current.currentDeck).toEqual(mockDecks[0]);
+      }, { timeout: 5000 });
+
+      let saved: VocabularyItem | null | undefined;
+      await act(async () => {
+        saved = await result.current.addItem('word', 'translation', 'new context', 'manual');
+      });
+
+      // Case-insensitive match on the trimmed word → the OLD row is returned
+      expect(saved?.id).toBe('existing-1');
+      expect(mockDBMethods.addItem).not.toHaveBeenCalled();
+      expect(mockDBMethods.addFlashcard).not.toHaveBeenCalled();
+    });
+
+    it('announces the new word (case + language) for the XP funnel', async () => {
+      const { subscribeNewWord } = await import('@/lib/new-word-events');
+      const seen: string[] = [];
+      const unsubscribe = subscribeNewWord((lang) => {
+        seen.push(lang);
+        return true;
+      });
+
+      const mockDecks: LanguageDeck[] = [
+        {
+          id: 'deck-1',
+          language: 'pt',
+          name: 'Portuguese',
+          createdAt: new Date(),
+          stats: { totalWords: 0, wordsLearned: 0, dueToday: 0 },
+        },
+      ];
+
+      mockDBMethods.getDecks.mockResolvedValue(mockDecks);
+      mockDBMethods.getItems.mockResolvedValue([]);
+      mockDBMethods.addItem.mockImplementation(async (item: VocabularyItem) => item);
+
+      const { result } = renderHook(() => useVocabulary());
+
+      await waitFor(() => {
+        expect(result.current.currentDeck).toEqual(mockDecks[0]);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.addItem('nov palavra', 'new word', '', 'manual');
+      });
+      unsubscribe();
+
+      expect(seen).toEqual(['pt']);
+    });
   });
 
   describe('deleteItem', () => {

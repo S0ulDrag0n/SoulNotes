@@ -7,6 +7,10 @@ import type { LanguageDeck, VocabularyItem, Flashcard } from '@/types/vocabulary
 const DB_NAME = 'soulnotes-vocabulary';
 const DB_VERSION = 1;
 
+// Anki convention: a card is "mature" (its word counts as learned) once its
+// interval reaches 21 days. Used by deck stats (see recalculateDeckStats).
+const MATURE_CARD_INTERVAL_DAYS = 21;
+
 export class VocabularyDatabase {
   private db: IDBDatabase | null = null;
 
@@ -332,13 +336,31 @@ export class VocabularyDatabase {
     // Count actual items
     const items = await this.getItems(deckId);
     const actualCount = items.length;
-    
+
+    // Real dueToday/wordsLearned (2026-12-14 audit): these fields were created
+    // at deck creation and never recomputed. dueToday mirrors the review-queue
+    // rule (cards due on or before local midnight, getDueCardsForDeck);
+    // wordsLearned counts DISTINCT words with at least one mature card
+    // (Anki convention: interval >= 21 days).
+    const itemIds = new Set(items.map((item) => item.id));
+    const allCards = await this.getAllFlashcards();
+    const endOfToday = new Date();
+    endOfToday.setHours(0, 0, 0, 0);
+    let dueToday = 0;
+    const learnedWordIds = new Set<string>();
+    for (const card of allCards) {
+      if (!itemIds.has(card.vocabularyId)) continue;
+      if (new Date(card.dueDate) <= endOfToday) dueToday += 1;
+      if (card.interval >= MATURE_CARD_INTERVAL_DAYS) learnedWordIds.add(card.vocabularyId);
+    }
+
     // Update deck stats
     const updatedDeck: LanguageDeck = {
       ...deck,
       stats: {
-        ...deck.stats,
         totalWords: actualCount,
+        wordsLearned: learnedWordIds.size,
+        dueToday,
       },
     };
     

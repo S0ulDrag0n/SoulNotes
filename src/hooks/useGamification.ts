@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { getGamificationDB } from '@/lib/gamification-db';
+import { applyLanguageProgress } from '@/lib/language-progress';
+import { subscribeNewWord } from '@/lib/new-word-events';
 import { useGamificationInit } from '@/providers/GamificationProvider';
 import {
   UserProgress,
@@ -31,10 +33,10 @@ interface UseGamificationReturn {
   
   // Actions
   startReviewSession: (deckId: string) => Promise<void>;
-  recordReview: (correct: boolean, rating: 'again' | 'hard' | 'good' | 'easy') => Promise<number>; // returns XP earned
+  recordReview: (correct: boolean, rating: 'again' | 'hard' | 'good' | 'easy', language?: string) => Promise<number>; // returns XP earned
   endReviewSession: () => Promise<void>;
-  addConversationXP: (minutes: number) => Promise<void>;
-  addNewWordXP: () => Promise<void>;
+  addConversationXP: (minutes: number, language?: string) => Promise<void>;
+  addNewWordXP: (language?: string) => Promise<void>;
   checkAchievements: () => Promise<Achievement[]>;
   getLevelName: (level: number) => string;
   getXPProgress: () => { current: number; needed: number; percentage: number };
@@ -231,7 +233,8 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
   // Record a review
   const recordReview = useCallback(async (
     correct: boolean,
-    rating: 'again' | 'hard' | 'good' | 'easy'
+    rating: 'again' | 'hard' | 'good' | 'easy',
+    language?: string
   ): Promise<number> => {
     if (!currentSession) return 0;
     
@@ -279,6 +282,10 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     if (progress?.lastReviewDate !== today) {
       await updateStreak();
     }
+
+    // Per-language bookkeeping: the dashboard language list and per-language
+    // stats read languageProgress, which production code never wrote (2026-12-14).
+    await applyLanguageProgress(language, { xp, reviewCorrect: correct });
     
     return xp;
   }, [currentSession, userProgress, addXP, updateStreak]);
@@ -301,7 +308,7 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
   }, [currentSession]);
 
   // Add conversation XP
-  const addConversationXP = useCallback(async (minutes: number): Promise<void> => {
+  const addConversationXP = useCallback(async (minutes: number, language?: string): Promise<void> => {
     const xp = minutes * XP_VALUES.CONVERSATION_MINUTE;
     await addXP(xp);
     
@@ -313,10 +320,12 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
       await db.saveUserProgress(progress);
       setUserProgress(progress);
     }
+
+    await applyLanguageProgress(language, { xp });
   }, [addXP]);
 
   // Add new word XP
-  const addNewWordXP = useCallback(async (): Promise<void> => {
+  const addNewWordXP = useCallback(async (language?: string): Promise<void> => {
     await addXP(XP_VALUES.NEW_WORD);
     
     const db = await getGamificationDB();
@@ -326,7 +335,22 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
       await db.saveUserProgress(progress);
       setUserProgress(progress);
     }
+
+    await applyLanguageProgress(language, { xp: XP_VALUES.NEW_WORD, wordLearned: true });
   }, [addXP]);
+
+  // New words are saved through useVocabulary (per-page hook instances), while
+  // the XP/achievement engine lives here. Every mounted instance subscribes and
+  // the FIRST claimer consumes the event, so the award fires exactly once
+  // app-wide no matter how many panels are open (lib/new-word-events).
+  useEffect(() => {
+    return subscribeNewWord((language) => {
+      addNewWordXP(language).catch((error) => {
+        console.error('New-word XP award failed:', error);
+      });
+      return true; // claimed
+    });
+  }, [addNewWordXP]);
 
   // Check achievements
   const checkAchievements = useCallback(async (): Promise<Achievement[]> => {

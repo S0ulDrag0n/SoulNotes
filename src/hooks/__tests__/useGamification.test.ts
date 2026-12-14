@@ -83,6 +83,8 @@ function resetAllMocks() {
   mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
   mockDBMethods.getAchievements.mockResolvedValue([]);
   mockDBMethods.saveUserProgress.mockResolvedValue(undefined);
+  mockDBMethods.getLanguageProgress.mockResolvedValue(null);
+  mockDBMethods.saveLanguageProgress.mockResolvedValue(undefined);
   mockDBMethods.saveAchievement.mockResolvedValue(undefined);
   mockDBMethods.saveAchievements.mockResolvedValue(undefined);
   mockDBMethods.createSession.mockResolvedValue(undefined);
@@ -374,6 +376,93 @@ describe('useGamification', () => {
 
       // 15 XP for new word
       expect(mockDBMethods.saveUserProgress).toHaveBeenCalled();
+    });
+
+    it('upserts per-language progress with the language (2026-12-14: rows were written nowhere)', async () => {
+      const progress = createDefaultUserProgress();
+      mockDBMethods.getUserProgress.mockResolvedValue(progress);
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+      const { result } = renderHook(() => useGamification());
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.addNewWordXP('pt');
+      });
+
+      expect(mockDBMethods.saveLanguageProgress).toHaveBeenCalledTimes(1);
+      const saved = mockDBMethods.saveLanguageProgress.mock.calls[0][0] as {
+        language: string;
+        xp: number;
+        wordsLearned: number;
+      };
+      expect(saved.language).toBe('pt');
+      expect(saved.xp).toBe(15);
+      expect(saved.wordsLearned).toBe(1);
+    });
+
+    it('awards a funnel-announced new word exactly once app-wide', async () => {
+      const { announceNewWord } = await import('@/lib/new-word-events');
+      const progress = createDefaultUserProgress();
+      mockDBMethods.getUserProgress.mockResolvedValue(progress);
+      mockDBMethods.getAchievements.mockResolvedValue([]);
+
+      // Two mounted instances (e.g. flashcards page + a vocabulary panel):
+      // the first claimer consumes, so exactly ONE award runs (2026-12-14).
+      const first = renderHook(() => useGamification());
+      const second = renderHook(() => useGamification());
+
+      await waitFor(() => {
+        expect(first.result.current.isLoading).toBe(false);
+        expect(second.result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        announceNewWord('fr');
+        // let the claimed award chain drain
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const frRows = mockDBMethods.saveLanguageProgress.mock.calls
+        .map((call) => call[0] as { language: string })
+        .filter((row) => row.language === 'fr');
+      expect(frRows).toHaveLength(1);
+    });
+  });
+
+  describe('recordReview language routing', () => {
+    it('files review stats under the passed language', async () => {
+      const progress = createDefaultUserProgress();
+      mockDBMethods.getUserProgress.mockResolvedValue(progress);
+      mockDBMethods.getAchievements.mockResolvedValue([]);
+
+      const { result } = renderHook(() => useGamification());
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.startReviewSession('deck-1');
+      });
+      await act(async () => {
+        await result.current.recordReview(true, 'good', 'es');
+      });
+
+      expect(mockDBMethods.saveLanguageProgress).toHaveBeenCalledTimes(1);
+      const saved = mockDBMethods.saveLanguageProgress.mock.calls[0][0] as {
+        language: string;
+        totalReviews: number;
+        accuracy: number;
+      };
+      expect(saved.language).toBe('es');
+      expect(saved.totalReviews).toBe(1);
+      expect(saved.accuracy).toBe(100);
     });
   });
 

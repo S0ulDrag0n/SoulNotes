@@ -21,6 +21,8 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadProfile() {
       setIsLoading(true);
       setError(null);
@@ -29,31 +31,48 @@ export default function DashboardPage() {
         
         // Get all profiles to find available languages
         const allProfiles = await service.getAllProfiles();
+        if (cancelled) return;
         if (allProfiles.length > 0) {
-          setAvailableLanguages(allProfiles.map(p => p.language));
+          // Sorted + deduped: this list feeds <select> options keyed by
+          // language, and duplicate rows used to produce duplicate options.
+          const languages = Array.from(new Set(allProfiles.map(p => p.language))).sort();
+          setAvailableLanguages(languages);
           // Select the first language if current one doesn't exist
-          if (!allProfiles.find(p => p.language === selectedLanguage)) {
-            setSelectedLanguage(allProfiles[0].language);
+          if (!languages.includes(selectedLanguage)) {
+            setSelectedLanguage(languages[0]);
           }
         }
         
         const profile = await service.getProfile(selectedLanguage);
+        if (cancelled) return;
         setCurrentProfile(profile);
         
         if (profile) {
           const progress = await service.getWeeklyProgress(selectedLanguage);
+          if (cancelled) return;
           setWeeklyProgress(progress);
         } else {
           setWeeklyProgress([]);
         }
       } catch (error) {
         console.error('Failed to load learning profile:', error);
-        setError('Failed to load your learning profile. Please try refreshing the page.');
+        if (!cancelled) {
+          setError('Failed to load your learning profile. Please try refreshing the page.');
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     }
     loadProfile();
+
+    // Cancellation guard (2026-12-14 audit): switching languages quickly let
+    // an older request for the PREVIOUS language resolve last and overwrite
+    // the new selection's profile and weekly chart.
+    return () => {
+      cancelled = true;
+    };
   }, [selectedLanguage]);
 
   return (

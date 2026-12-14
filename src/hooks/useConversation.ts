@@ -236,7 +236,7 @@ export function useConversation(): UseConversationReturn {
       (endedSession.endedAt!.getTime() - endedSession.startedAt.getTime()) / 60000
     );
     try {
-      await addConversationXP(Math.max(1, durationMinutes));
+      await addConversationXP(Math.max(1, durationMinutes), endedSession.language);
     } catch (err) {
       console.error('Conversation XP update failed:', err);
     }
