@@ -444,12 +444,12 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
 
       {/* Rating buttons */}
       {isFlipped && (
-        <div className="sn-pop flex justify-center gap-2">
+        <div className="sn-pop grid grid-cols-2 gap-2 sm:grid-cols-4">
           <button
             type="button"
             onClick={() => handleRate('again')}
             disabled={isRating}
-            className="sn-btn flex-1 border-[color-mix(in_srgb,var(--sn-danger)_35%,transparent)] bg-[var(--sn-danger-bg)] text-[var(--sn-danger)] hover:brightness-110"
+            className="sn-btn w-full border-[color-mix(in_srgb,var(--sn-danger)_35%,transparent)] bg-[var(--sn-danger-bg)] text-[var(--sn-danger)] hover:brightness-110"
           >
             Again
           </button>
@@ -457,7 +457,7 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
             type="button"
             onClick={() => handleRate('hard')}
             disabled={isRating}
-            className="sn-btn flex-1 border-[color-mix(in_srgb,var(--sn-warn)_35%,transparent)] bg-[var(--sn-warn-bg)] text-[var(--sn-warn)] hover:brightness-110"
+            className="sn-btn w-full border-[color-mix(in_srgb,var(--sn-warn)_35%,transparent)] bg-[var(--sn-warn-bg)] text-[var(--sn-warn)] hover:brightness-110"
           >
             Hard
           </button>
@@ -465,7 +465,7 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
             type="button"
             onClick={() => handleRate('good')}
             disabled={isRating}
-            className="sn-btn flex-1 border-[color-mix(in_srgb,var(--sn-ok)_35%,transparent)] bg-[var(--sn-ok-bg)] text-[var(--sn-ok)] hover:brightness-110"
+            className="sn-btn w-full border-[color-mix(in_srgb,var(--sn-ok)_35%,transparent)] bg-[var(--sn-ok-bg)] text-[var(--sn-ok)] hover:brightness-110"
           >
             Good
           </button>
@@ -473,7 +473,7 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
             type="button"
             onClick={() => handleRate('easy')}
             disabled={isRating}
-            className="sn-btn sn-btn-primary flex-1"
+            className="sn-btn sn-btn-primary w-full"
           >
             Easy
           </button>

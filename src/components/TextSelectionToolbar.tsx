@@ -137,7 +137,7 @@ export function TextSelectionToolbar({
     <div
       ref={toolbarRef}
       style={toolbarStyle}
-      className="w-80 rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-surface-solid)] p-4 text-[var(--sn-ink)] shadow-[0_24px_70px_-24px_rgba(0,0,0,0.55)]"
+      className="w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-surface-solid)] p-4 text-[var(--sn-ink)] shadow-[0_24px_70px_-24px_rgba(0,0,0,0.55)]"
       role="dialog"
       aria-label="Text selection toolbar"
     >

@@ -45,13 +45,13 @@ export function AppHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-50 px-3 pt-3 sm:px-6 sm:pt-4">
+      <header className="sn-header-safe sticky top-0 z-50 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="sn-glass mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-2xl px-3 py-2 sm:px-4">
           {/* Logo */}
           <button
             type="button"
             onClick={() => handleModeClick('/')}
-            className="group flex items-center gap-2.5 rounded-xl px-1 py-0.5"
+            className="group flex shrink-0 items-center gap-2.5 rounded-xl px-1 py-0.5"
             title="SoulNotes"
           >
             <span
@@ -60,13 +60,13 @@ export function AppHeader() {
             >
               S
             </span>
-            <span className="text-lg font-semibold tracking-tight text-[var(--sn-ink)]">
+            <span className="hidden text-lg font-semibold tracking-tight text-[var(--sn-ink)] min-[430px]:inline">
               SoulNotes
             </span>
           </button>
 
           {/* Mode Tabs */}
-          <nav className="sn-scroll flex max-w-full items-center gap-1 overflow-x-auto" aria-label="Main navigation">
+          <nav className="sn-scroll flex min-w-0 flex-1 items-center justify-center gap-0.5 overflow-x-auto sm:gap-1" aria-label="Main navigation">
             {MODES.map((mode) => (
               <ModeTab
                 key={mode.id}

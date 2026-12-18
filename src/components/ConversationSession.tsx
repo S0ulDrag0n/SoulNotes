@@ -185,7 +185,7 @@ export function ConversationSession({
 
       {/* Input Area */}
       <div>
-        <div className="flex gap-3">
+        <div className="flex gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => isRecording ? onStopRecording() : onStartRecording()}
@@ -193,13 +193,13 @@ export function ConversationSession({
             aria-label={isRecording ? 'Stop recording and send your reply' : 'Start recording your reply'}
             aria-pressed={isRecording}
             title={isRecording ? 'Stop recording and send' : 'Speak your reply'}
-            className={`sn-btn h-12 shrink-0 px-4 ${isRecording ? 'sn-btn-rec' : 'sn-btn-primary'}`}
+            className={`sn-btn h-12 shrink-0 px-3 sm:px-4 ${isRecording ? 'sn-btn-rec' : 'sn-btn-primary'}`}
           >
             <span aria-hidden="true">{isRecording ? '⏹️' : '🎤'}</span>
             <span>{isRecording ? 'Stop & send' : 'Speak'}</span>
           </button>
           
-          <div className="flex flex-1 gap-2">
+          <div className="flex min-w-0 flex-1 gap-2">
             <input
               type="text"
               value={textInput}
@@ -207,13 +207,13 @@ export function ConversationSession({
               onKeyDown={handleKeyDown}
               placeholder="Type your message..."
               disabled={isProcessing || isSpeaking}
-              className="sn-input h-12 flex-1 px-4"
+              className="sn-input h-12 min-w-0 flex-1 px-3 sm:px-4"
             />
             <button
               type="button"
               onClick={handleSendText}
               disabled={!textInput.trim() || isProcessing || isSpeaking}
-              className="sn-btn sn-btn-primary h-12 px-6"
+              className="sn-btn sn-btn-primary h-12 shrink-0 px-4 sm:px-6"
             >
               Send
             </button>

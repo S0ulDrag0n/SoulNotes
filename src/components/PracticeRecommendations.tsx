@@ -74,12 +74,12 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
       </h3>
 
       {/* Tabs */}
-      <div className="sn-tabs mb-4 flex w-full">
+      <div className="sn-tabs mb-4 grid w-full grid-cols-3">
         <button
           type="button"
           onClick={() => setActiveTab('grammar')}
           aria-pressed={activeTab === 'grammar'}
-          className={`sn-tab flex-1 whitespace-nowrap px-2 text-xs ${activeTab === 'grammar' ? 'sn-tab-active' : ''}`}
+          className={`sn-tab whitespace-nowrap px-1 text-[11px] sm:px-2 sm:text-xs ${activeTab === 'grammar' ? 'sn-tab-active' : ''}`}
         >
           Grammar ({recommendations.grammar.length})
         </button>
@@ -87,7 +87,7 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
           type="button"
           onClick={() => setActiveTab('vocabulary')}
           aria-pressed={activeTab === 'vocabulary'}
-          className={`sn-tab flex-1 whitespace-nowrap px-2 text-xs ${activeTab === 'vocabulary' ? 'sn-tab-active' : ''}`}
+          className={`sn-tab whitespace-nowrap px-1 text-[11px] sm:px-2 sm:text-xs ${activeTab === 'vocabulary' ? 'sn-tab-active' : ''}`}
         >
           Vocabulary ({recommendations.vocabulary.length})
         </button>
@@ -95,7 +95,7 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
           type="button"
           onClick={() => setActiveTab('pronunciation')}
           aria-pressed={activeTab === 'pronunciation'}
-          className={`sn-tab flex-1 whitespace-nowrap px-2 text-xs ${activeTab === 'pronunciation' ? 'sn-tab-active' : ''}`}
+          className={`sn-tab whitespace-nowrap px-1 text-[11px] sm:px-2 sm:text-xs ${activeTab === 'pronunciation' ? 'sn-tab-active' : ''}`}
         >
           Pronunciation ({recommendations.pronunciation.length})
         </button>

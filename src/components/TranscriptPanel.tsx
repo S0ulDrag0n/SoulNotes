@@ -44,8 +44,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   }, [transcriptMessages, isTranscribing]);
 
   return (
-    <div className="sn-card flex h-full flex-1 flex-col">
-      <div className="flex items-center justify-between gap-2">
+    <div className="sn-card flex h-full min-w-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h2 className="sn-h2">Transcript</h2>
           <span className="sn-chip sn-chip-accent">

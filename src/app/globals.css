@@ -418,6 +418,7 @@ body::-webkit-scrollbar-track,
     font-size: 0.72rem;
     font-weight: 600;
     color: var(--sn-muted);
+    white-space: nowrap;
   }
   .sn-chip-accent {
     color: var(--sn-accent);
@@ -532,6 +533,8 @@ body::-webkit-scrollbar-track,
   }
   .sn-modal {
     width: 100%;
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
     border-radius: 1.5rem;
     border: 1px solid var(--sn-border-strong);
     background: var(--sn-surface-solid);
@@ -644,6 +647,77 @@ body::-webkit-scrollbar-track,
 }
 .rotate-y-180 {
   transform: rotateY(180deg);
+}
+
+/* ---------------------------------------------------------------------------
+   Mobile polish: touch targets, no iOS input zoom, compact flip card,
+   safe-area padding for notched phones.
+   ------------------------------------------------------------------------- */
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+label,
+select,
+input {
+  touch-action: manipulation;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  /* iOS Safari zooms the page when focusing an input below 16px. */
+  .sn-input,
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .sn-flip-inner {
+    min-height: 280px;
+  }
+  .sn-flip-face {
+    padding: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+  .sn-backdrop {
+    padding: 0.75rem;
+  }
+  .sn-main {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
+  .sn-card {
+    border-radius: 1.15rem;
+  }
+  /* Keep the bottom content clear of gesture bars / home indicators. */
+  .sn-page {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .sn-header-safe {
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (pointer: coarse) {
+  .sn-btn {
+    min-height: 2.5rem;
+  }
+  .sn-btn-sm {
+    min-height: 2.1rem;
+  }
+  .sn-tab {
+    min-height: 2.25rem;
+  }
 }
 
 /* ---------------------------------------------------------------------------

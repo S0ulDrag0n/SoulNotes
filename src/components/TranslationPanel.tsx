@@ -46,7 +46,7 @@ export const TranslationPanel = memo(function TranslationPanel({
   }, [translationMessages]);
 
   return (
-    <div className="sn-card flex h-full flex-1 flex-col">
+    <div className="sn-card flex h-full min-w-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h2 className="sn-h2">Translation</h2>
@@ -56,7 +56,7 @@ export const TranslationPanel = memo(function TranslationPanel({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-sm font-medium">
             <span className="sr-only">Target Language</span>
             <select

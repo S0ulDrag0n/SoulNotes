@@ -32,7 +32,7 @@ export function NotificationToast() {
   if (notifications.length === 0) return null;
 
   return (
-    <div className="fixed right-4 top-4 z-50 flex max-w-sm flex-col gap-2">
+    <div className="fixed left-3 right-3 top-3 z-50 flex flex-col gap-2 sm:left-auto sm:right-4 sm:top-4 sm:max-w-sm">
       {notifications.map((notification) => {
         const styles = typeStyles[notification.type];
         

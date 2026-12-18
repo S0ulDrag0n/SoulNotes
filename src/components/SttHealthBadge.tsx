@@ -209,7 +209,7 @@ export function SttHealthBadge({
       data-testid="stt-health-badge"
       data-status={effectiveStatus}
       data-on-fallback={onFallback ? 'true' : undefined}
-      className={styles.pill}
+      className={`${styles.pill} shrink-0`}
     >
       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${styles.dot}`} />
       <span>{badgeLabel}</span>

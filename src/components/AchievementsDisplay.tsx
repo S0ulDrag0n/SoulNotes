@@ -19,13 +19,13 @@ export function AchievementsDisplay() {
         </span>
       </div>
       
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
         {achievements.map((achievement) => (
           <button
             key={achievement.id}
             type="button"
             onClick={() => setSelectedAchievement(achievement)}
-            className={`relative flex h-12 w-12 items-center justify-center rounded-xl text-2xl transition-all duration-200 hover:-translate-y-0.5 ${
+            className={`relative flex h-10 w-10 items-center justify-center rounded-xl text-xl transition-all duration-200 hover:-translate-y-0.5 sm:h-12 sm:w-12 sm:text-2xl ${
               achievement.unlockedAt
                 ? 'bg-[var(--sn-warn-bg)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--sn-warn)_40%,transparent)]'
                 : 'bg-[var(--sn-surface-2)] opacity-60 grayscale hover:opacity-90'
