@@ -37,7 +37,8 @@ export function useAudioDevices(): UseAudioDevicesReturn {
   const [systemDevices, setSystemDevices] = useState<AudioDevice[]>([]);
   const [selectedMicDevice, setSelectedMicDevice] = useState('');
   const [selectedSystemDevice, setSelectedSystemDevice] = useState('');
-  const [captureMode, setCaptureMode] = useState<CaptureMode>('dual');
+  // Match web capture (microphone only) unless the saved config says otherwise.
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('microphone');
   const [isLoading, setIsLoading] = useState(true);
 
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);

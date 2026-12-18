@@ -23,8 +23,8 @@ type Handler = (event: { payload: AudioChunkEvent | string }) => void;
 let handlers: Record<string, Handler>;
 let unlistens: Record<string, ReturnType<typeof vi.fn>[]>;
 
-function f32Bytes(samples: number[]): number[] {
-  return Array.from(new Uint8Array(new Float32Array(samples).buffer));
+function f32Bytes(samples: number[]): string {
+  return Buffer.from(new Uint8Array(new Float32Array(samples).buffer)).toString('base64');
 }
 
 function monoPayload(sampleCount: number, value: number, source = 'mic', sampleRate = 24000): AudioChunkEvent {
@@ -163,21 +163,21 @@ describe('useTauriAudioCapture', () => {
   });
 
   describe('audio chunk pipeline', () => {
-    it('buffers to 4096 samples at 24kHz before invoking the callback once', async () => {
+    it('buffers to 1024 samples at 24kHz before invoking the callback once', async () => {
       const { result } = await rendered();
       const onChunk = vi.fn();
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'microphone');
 
-      emit(monoPayload(2048, 0.5));
+      emit(monoPayload(512, 0.5));
       expect(onChunk).not.toHaveBeenCalled(); // below threshold: held
 
-      emit(monoPayload(2048, 0.5));
+      emit(monoPayload(512, 0.5));
       expect(onChunk).toHaveBeenCalledTimes(1);
 
       const [combined, rate, source] = onChunk.mock.calls[0] as [Int16Array, number, string];
       expect(combined).toBeInstanceOf(Int16Array);
-      expect(combined).toHaveLength(4096);
+      expect(combined).toHaveLength(1024);
       expect(combined[0]).toBe(16383); // 0.5 -> 0.5 * 0x7FFF, truncated
       expect(rate).toBe(24000);
       expect(source).toBe('mic');
@@ -189,8 +189,8 @@ describe('useTauriAudioCapture', () => {
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'microphone');
 
-      // 8192 interleaved f32 = 4096 stereo frames -> 4096 mono samples.
-      const interleaved = Array.from({ length: 8192 }, (_, i) => (i % 2 === 0 ? 0.4 : 0.6));
+      // 2048 interleaved f32 = 1024 stereo frames -> 1024 mono samples.
+      const interleaved = Array.from({ length: 2048 }, (_, i) => (i % 2 === 0 ? 0.4 : 0.6));
       emit({
         data: f32Bytes(interleaved),
         sample_rate: 24000,
@@ -200,7 +200,7 @@ describe('useTauriAudioCapture', () => {
 
       expect(onChunk).toHaveBeenCalledTimes(1);
       const [combined, , source] = onChunk.mock.calls[0] as [Int16Array, number, string];
-      expect(combined).toHaveLength(4096);
+      expect(combined).toHaveLength(1024);
       expect(combined[0]).toBe(16383); // avg(0.4, 0.6) = 0.5
       expect(source).toBe('system');
     });
@@ -211,8 +211,8 @@ describe('useTauriAudioCapture', () => {
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'system');
 
-      // 4096 4-channel frames -> 4096 mono samples.
-      const interleaved = Array.from({ length: 4096 * 4 }, (_, i) => {
+      // 1024 4-channel frames -> 1024 mono samples.
+      const interleaved = Array.from({ length: 1024 * 4 }, (_, i) => {
         const channel = i % 4;
         return channel === 0 ? 0.4 : channel === 3 ? 0.6 : 0.5;
       });
@@ -225,7 +225,7 @@ describe('useTauriAudioCapture', () => {
 
       expect(onChunk).toHaveBeenCalledTimes(1);
       const [combined] = onChunk.mock.calls[0] as [Int16Array, number, string];
-      expect(combined).toHaveLength(4096);
+      expect(combined).toHaveLength(1024);
       expect(combined[0]).toBe(16383); // avg(0.4, 0.5, 0.5, 0.6) = 0.5
     });
 
@@ -235,7 +235,12 @@ describe('useTauriAudioCapture', () => {
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'microphone');
 
-      emit({ data: [1, 2, 3], sample_rate: 24000, channels: 1, source: 'mic' });
+      emit({
+        data: Buffer.from([1, 2, 3]).toString('base64'),
+        sample_rate: 24000,
+        channels: 1,
+        source: 'mic',
+      });
 
       expect(onChunk).not.toHaveBeenCalled();
     });
@@ -246,7 +251,7 @@ describe('useTauriAudioCapture', () => {
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'microphone');
 
-      // 8192 samples at 48kHz -> 4096 at 24kHz -> exactly one send.
+      // 8192 samples at 48kHz -> 4096 at 24kHz -> crosses the buffer threshold once.
       emit(monoPayload(8192, 0.25, 'mic', 48000));
 
       expect(onChunk).toHaveBeenCalledTimes(1);
@@ -261,16 +266,16 @@ describe('useTauriAudioCapture', () => {
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'dual', 'mic-1', 'speakers');
 
-      emit(monoPayload(2500, 0.5, 'mic'));
-      emit(monoPayload(2500, -0.5, 'system'));
-      emit(monoPayload(2000, 0.5, 'mic')); // mic crosses 4096 first
+      emit(monoPayload(500, 0.5, 'mic'));
+      emit(monoPayload(500, -0.5, 'system'));
+      emit(monoPayload(600, 0.5, 'mic')); // mic crosses 1024 first
 
       expect(onChunk).toHaveBeenCalledTimes(1);
       const [combined, , source] = onChunk.mock.calls[0] as [Int16Array, number, string];
       expect(source).toBe('mic');
-      expect(combined).toHaveLength(4500);
+      expect(combined).toHaveLength(1100);
 
-      emit(monoPayload(2000, -0.5, 'system')); // system now crosses too
+      emit(monoPayload(600, -0.5, 'system')); // system now crosses too
       expect(onChunk).toHaveBeenCalledTimes(2);
       const [, , source2] = onChunk.mock.calls[1] as [Int16Array, number, string];
       expect(source2).toBe('system');
@@ -280,15 +285,15 @@ describe('useTauriAudioCapture', () => {
       const { result } = await rendered();
       await startCapture(result, 'microphone');
 
-      emit(monoPayload(4096, 0.5)); // no callback yet -> dropped
+      emit(monoPayload(1024, 0.5)); // no callback yet -> dropped
 
       const onChunk = vi.fn();
       result.current.setOnAudioChunk(onChunk);
-      emit(monoPayload(4096, 0.5)); // fresh full buffer -> exactly one send
+      emit(monoPayload(1024, 0.5)); // fresh full buffer -> exactly one send
 
       expect(onChunk).toHaveBeenCalledTimes(1);
       const [combined] = onChunk.mock.calls[0] as [Int16Array];
-      expect(combined).toHaveLength(4096);
+      expect(combined).toHaveLength(1024);
     });
   });
 
@@ -313,11 +318,11 @@ describe('useTauriAudioCapture', () => {
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'microphone');
 
-      emit(monoPayload(3000, 0.5)); // partial, below the 4096 threshold
+      emit(monoPayload(600, 0.5)); // partial, below the 1024 threshold
       await startCapture(result, 'microphone', 'mic-2'); // restart clears buffers
 
-      emit(monoPayload(2000, 0.5)); // 2000 alone is below threshold;
-      expect(onChunk).not.toHaveBeenCalled(); // 3000+2000 would have crossed
+      emit(monoPayload(600, 0.5)); // 600 alone is below threshold;
+      expect(onChunk).not.toHaveBeenCalled(); // 600+600 would have crossed
     });
 
     it('double stop is a no-op', async () => {

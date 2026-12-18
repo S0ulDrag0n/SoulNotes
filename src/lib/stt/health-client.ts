@@ -156,7 +156,13 @@ export async function probeDesktopSttHealth(input: {
         detail: probe.detail ?? null,
       },
     };
-    desktopProbeCache = { key, at: probeAt, value };
+    // Cache good/degraded results, but never cache a "down" probe: the next
+    // refresh should retry immediately instead of showing STT down until TTL.
+    if (value.status !== 'down') {
+      desktopProbeCache = { key, at: probeAt, value };
+    } else if (desktopProbeCache?.key === key) {
+      desktopProbeCache = null;
+    }
     return value;
   })();
 

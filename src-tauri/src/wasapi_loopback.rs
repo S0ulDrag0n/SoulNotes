@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 
-use crate::audio::AudioChunk;
+use crate::audio::{emit_audio_chunk, AudioBatcher};
 
 /// Sample encoding of the device's shared-mode mix format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,7 +228,8 @@ impl WasapiLoopbackCapture {
                 return;
             }
 
-            let source = "system".to_string();
+            let source = "system";
+            let mut batcher = AudioBatcher::new(sample_rate, channels);
             while is_recording.load(Ordering::SeqCst) {
                 unsafe {
                     let packet_size = capture_client.GetNextPacketSize();
@@ -279,15 +280,15 @@ impl WasapiLoopbackCapture {
                                             )
                                         };
 
-                                        let _ = app_handle.emit(
-                                            "audio-chunk",
-                                            AudioChunk {
-                                                data: bytes,
+                                        if let Some(batch) = batcher.push(&bytes) {
+                                            emit_audio_chunk(
+                                                &app_handle,
+                                                source,
                                                 sample_rate,
                                                 channels,
-                                                source: source.clone(),
-                                            },
-                                        );
+                                                batch,
+                                            );
+                                        }
                                     }
                                     let _ = capture_client.ReleaseBuffer(num_frames_to_read);
                                 }
@@ -316,6 +317,9 @@ impl WasapiLoopbackCapture {
                 }
             }
 
+            if let Some(batch) = batcher.flush() {
+                emit_audio_chunk(&app_handle, source, sample_rate, channels, batch);
+            }
             unsafe {
                 let _ = audio_client.Stop();
                 let _ = audio_client.Reset();

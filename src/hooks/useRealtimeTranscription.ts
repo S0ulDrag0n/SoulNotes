@@ -1100,6 +1100,91 @@ export function useRealtimeTranscription(
   }, [baseUrl, model, language, intent, apiToken, backend, activeEndpointCoords, activateWireSession, openWireSocket, handleWireMessage, sendConnectionSetup, gateAndSend, initializeVadInBackground, startKeepalive, ensureAudioContextRunning, wireOpen]);
 
   // ---------------------------------------------------------------------
+  // External-audio (desktop) transport setup — reopen without touching the
+  // native capture stream. Used by startTranscription AND auto-reset reconnect
+  // (the web path's `setupRealtimeTranscription` would call getUserMedia).
+  // ---------------------------------------------------------------------
+  const setupExternalTranscription = useCallback(async () => {
+    let ws: SttSocketLike;
+    const endpoint = activeEndpointCoords();
+    const connection = backend.openConnection({
+      baseUrl: endpoint.baseUrl,
+      model: endpoint.model,
+      language,
+      intent,
+      ...(apiToken ? { apiToken } : {}),
+    });
+    activateWireSession(connection);
+
+    const openFresh = async (): Promise<SttSocketLike> => {
+      const fresh = openWireSocket(connection);
+      await new Promise<void>((resolve, reject) => {
+        fresh.onopen = () => resolve();
+        fresh.onclose = () => reject(new Error('STT transport closed before opening'));
+        fresh.onerror = () => reject(new Error('STT transport error'));
+      });
+      sendConnectionSetup(fresh, connection);
+      return fresh;
+    };
+
+    if (preWarmedWsRef.current) {
+      const preWarmed = preWarmedWsRef.current;
+      preWarmedWsRef.current = null;
+
+      if (preWarmed.readyState === SOCKET_OPEN) {
+        ws = preWarmed;
+        sendConnectionSetup(ws, connection);
+      } else if (preWarmed.readyState === SOCKET_CONNECTING) {
+        await new Promise<void>((resolve, reject) => {
+          preWarmed.onopen = () => resolve();
+          preWarmed.onclose = () => reject(new Error('STT transport closed before opening'));
+          preWarmed.onerror = () => reject(new Error('STT transport error'));
+        });
+        ws = preWarmed;
+        sendConnectionSetup(ws, connection);
+      } else {
+        if (preWarmed.readyState === SOCKET_CLOSING) preWarmed.close();
+        ws = await openFresh();
+      }
+    } else {
+      ws = await openFresh();
+    }
+
+    initializeVadInBackground();
+    wsRef.current = ws;
+    lastMessageTimeRef.current = Date.now();
+
+    ws.onmessage = (event) => {
+      if (typeof event.data === 'string') {
+        handleWireMessage(event.data);
+      }
+    };
+    ws.onerror = (event) => {
+      console.error('[RealtimeTranscription] WebSocket error:', event);
+      ws.close();
+    };
+    ws.onclose = (event) => {
+      console.log('[RealtimeTranscription] WebSocket closed:', event.code, event.reason);
+    };
+
+    lastSttFailureRef.current = null;
+    startKeepalive();
+    setIsRealtime(true);
+  }, [
+    activeEndpointCoords,
+    backend,
+    language,
+    intent,
+    apiToken,
+    activateWireSession,
+    openWireSocket,
+    sendConnectionSetup,
+    initializeVadInBackground,
+    handleWireMessage,
+    startKeepalive,
+  ]);
+
+  // ---------------------------------------------------------------------
   // Attempt to reconnect with exponential backoff
   // ---------------------------------------------------------------------
   const attemptReconnect = useCallback(async () => {
@@ -1151,9 +1236,14 @@ export function useRealtimeTranscription(
     }
 
     try {
-      // For auto-reset, try to reuse existing MediaStream
-      const existingStream = isAutoReset ? mediaStreamRef.current : undefined;
-      await setupRealtimeTranscription(existingStream ?? undefined);
+      if (useExternalAudio) {
+        // Desktop native capture: only reopen the STT transport.
+        await setupExternalTranscription();
+      } else {
+        // For auto-reset, try to reuse existing MediaStream
+        const existingStream = isAutoReset ? mediaStreamRef.current : undefined;
+        await setupRealtimeTranscription(existingStream ?? undefined);
+      }
       reconnectAttemptsRef.current = 0;
       errorStreakRef.current = 0;
       isReconnectingRef.current = false;
@@ -1170,7 +1260,7 @@ export function useRealtimeTranscription(
       lastSttFailureRef.current = err instanceof Error ? err.message : String(err);
       attemptReconnectRef.current();
     }
-  }, [clearTimers, setupRealtimeTranscription, enterSttDegraded, exitSttDegraded, performSttFailover]);
+  }, [clearTimers, setupRealtimeTranscription, setupExternalTranscription, useExternalAudio, enterSttDegraded, exitSttDegraded, performSttFailover]);
 
   // Keep refs updated for callbacks
   useEffect(() => {
@@ -1193,12 +1283,9 @@ export function useRealtimeTranscription(
   // Send audio data from external source (Tauri)
   // ---------------------------------------------------------------------
   const sendAudioData = useCallback(async (pcm16: Int16Array) => {
-    if (!wsRef.current) {
-      console.error('[RealtimeTranscription] sendAudioData called but transport ref is null');
-      return;
-    }
-    if (wsRef.current.readyState !== SOCKET_OPEN) {
-      console.error(`[RealtimeTranscription] sendAudioData called but transport not open (state: ${wsRef.current.readyState})`);
+    // During a reconnect/reopen window the transport is briefly absent; drop
+    // frames silently instead of logging once per audio chunk.
+    if (!wsRef.current || wsRef.current.readyState !== SOCKET_OPEN) {
       return;
     }
     // Shared VAD gate: silence-drops, pre-buffer replay, commit+clear on
@@ -1288,90 +1375,8 @@ export function useRealtimeTranscription(
       if (!useExternalAudio) {
         await setupRealtimeTranscription();
       } else {
-        // For external audio, set up the transport — reuse a pre-warmed
-        // connection if one is available.
-        let ws: SttSocketLike;
-        // Protocol adapter for this session (setup payloads may be re-sent
-        // with current params on a reused pre-warmed transport). The endpoint
-        // resolves to the primary — or the failover target once moved over.
-        const endpoint = activeEndpointCoords();
-        const connection = backend.openConnection({
-          baseUrl: endpoint.baseUrl,
-          model: endpoint.model,
-          language,
-          intent,
-          ...(apiToken ? { apiToken } : {}),
-        });
-        activateWireSession(connection);
-
-        const openFresh = async (): Promise<SttSocketLike> => {
-          const fresh = openWireSocket(connection);
-          await new Promise<void>((resolve, reject) => {
-            fresh.onopen = () => resolve();
-            fresh.onclose = () => reject(new Error('STT transport closed before opening'));
-            fresh.onerror = () => reject(new Error('STT transport error'));
-          });
-          sendConnectionSetup(fresh, connection);
-          return fresh;
-        };
-
-        if (preWarmedWsRef.current) {
-          const preWarmed = preWarmedWsRef.current;
-          preWarmedWsRef.current = null;
-
-          if (preWarmed.readyState === SOCKET_OPEN) {
-            // Reuse pre-warmed connection — re-send session.update in case
-            // the language or model changed since the connection was warmed
-            ws = preWarmed;
-            sendConnectionSetup(ws, connection);
-          } else if (preWarmed.readyState === SOCKET_CONNECTING) {
-            // Wait for the in-flight pre-warm to finish (or fail)
-            await new Promise<void>((resolve, reject) => {
-              preWarmed.onopen = () => resolve();
-              preWarmed.onclose = () => reject(new Error('STT transport closed before opening'));
-              preWarmed.onerror = () => reject(new Error('STT transport error'));
-            });
-            ws = preWarmed;
-            sendConnectionSetup(ws, connection);
-          } else {
-            // CLOSING/CLOSED — clean up and fall through to a fresh connection
-            if (preWarmed.readyState === SOCKET_CLOSING) {
-              preWarmed.close();
-            }
-            ws = await openFresh();
-          }
-        } else {
-          ws = await openFresh();
-        }
-
-        // Batch capture needs client-side utterance boundaries on the desktop
-        // path too: warm the VAD (passthrough until ready).
-        initializeVadInBackground();
-
-        wsRef.current = ws;
-
-        // Reset last message time
-        lastMessageTimeRef.current = Date.now();
-
-        ws.onmessage = (event) => {
-          if (typeof event.data === 'string') {
-            handleWireMessage(event.data);
-          }
-        };
-
-        ws.onerror = (event) => {
-          console.error('[RealtimeTranscription] WebSocket error:', event);
-          ws.close();
-        };
-
-        ws.onclose = (event) => {
-          console.log('[RealtimeTranscription] WebSocket closed:', event.code, event.reason);
-        };
-
-        lastSttFailureRef.current = null;
-        startKeepalive();
-        setIsRealtime(true);
-        // (VAD warm-up already kicked off via initializeVadInBackground above.)
+        // Desktop: set up the STT transport (reuses a pre-warmed connection).
+        await setupExternalTranscription();
       }
       
       // Start health check after successful connection
@@ -1393,7 +1398,7 @@ export function useRealtimeTranscription(
       console.error('Error starting transcription:', err);
       throw err;
     }
-  }, [useExternalAudio, setupRealtimeTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, apiToken, backend, activateWireSession, openWireSocket, handleWireMessage, sendConnectionSetup, initializeVadInBackground, startKeepalive, reportSttProblem, activeEndpointCoords]);
+  }, [useExternalAudio, setupRealtimeTranscription, setupExternalTranscription, startHealthCheck, startAudioMonitor, scheduleAutoReset, baseUrl, model, language, intent, apiToken, backend, activateWireSession, openWireSocket, handleWireMessage, sendConnectionSetup, initializeVadInBackground, startKeepalive, reportSttProblem, activeEndpointCoords]);
 
   // ---------------------------------------------------------------------
   // Handle visibility change (tab focus/blur)

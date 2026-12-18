@@ -66,6 +66,8 @@ function desktopToResponse(h: DesktopSttHealth): SttHealthResponse {
 }
 
 const POLL_INTERVAL_MS = 30_000;
+const DESKTOP_POLL_INTERVAL_MS = 10_000;
+const RETRY_DOWN_MS = 3_000;
 
 const BADGE_STYLES: Record<SttHealthResponse['status'], { dot: string; label: string; pill: string }> = {
   ok: {
@@ -124,8 +126,8 @@ export function SttHealthBadge({
           ...(desktopApiToken ? { apiToken: desktopApiToken } : {}),
         });
         setHealth(desktopToResponse(probed));
-      } catch {
-        // Badge stays stale rather than disrupting the page.
+      } catch (err) {
+        console.warn('[SttHealthBadge] desktop probe failed:', err);
       }
       return;
     }
@@ -142,9 +144,18 @@ export function SttHealthBadge({
   useEffect(() => {
     if (isDesktop && !desktopBaseUrl) return; // wait for the get_config bootstrap
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL_MS);
+    const interval = isDesktop ? DESKTOP_POLL_INTERVAL_MS : POLL_INTERVAL_MS;
+    const id = setInterval(refresh, interval);
     return () => clearInterval(id);
   }, [isDesktop, desktopBaseUrl, refresh]);
+
+  // A failed probe is not cached, but recover quickly instead of waiting for
+  // the full poll interval (e.g. server just came up or transient hiccup).
+  useEffect(() => {
+    if (health?.status !== 'down') return;
+    const id = setTimeout(refresh, RETRY_DOWN_MS);
+    return () => clearTimeout(id);
+  }, [health, refresh]);
 
   // Fetch a fresh probe right away when live capture degrades or recovers.
   useEffect(() => {

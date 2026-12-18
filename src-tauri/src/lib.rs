@@ -257,12 +257,12 @@ summarize_prompt: "Custom summarize prompt"
         #[test]
         fn should_create_audio_chunk_with_all_fields() {
             let chunk = AudioChunk {
-                data: vec![1, 2, 3, 4],
+                data: "AQIDBA==".to_string(),
                 sample_rate: 16000,
                 channels: 1,
                 source: "mic".to_string(),
             };
-            assert_eq!(chunk.data, vec![1, 2, 3, 4]);
+            assert_eq!(chunk.data, "AQIDBA==");
             assert_eq!(chunk.sample_rate, 16000);
             assert_eq!(chunk.channels, 1);
             assert_eq!(chunk.source, "mic");
@@ -271,13 +271,13 @@ summarize_prompt: "Custom summarize prompt"
         #[test]
         fn should_serialize_audio_chunk_to_json() {
             let chunk = AudioChunk {
-                data: vec![0, 1, 2],
+                data: "AAEC".to_string(),
                 sample_rate: 24000,
                 channels: 2,
                 source: "system".to_string(),
             };
             let json = serde_json::to_string(&chunk).unwrap();
-            assert!(json.contains("\"data\":[0,1,2]"));
+            assert!(json.contains("\"data\":\"AAEC\""));
             assert!(json.contains("\"sample_rate\":24000"));
             assert!(json.contains("\"channels\":2"));
             assert!(json.contains("\"source\":\"system\""));
@@ -285,9 +285,9 @@ summarize_prompt: "Custom summarize prompt"
 
         #[test]
         fn should_deserialize_audio_chunk_from_json() {
-            let json = r#"{"data":[10,20,30],"sample_rate":48000,"channels":1,"source":"mic"}"#;
+            let json = r#"{"data":"ChQe","sample_rate":48000,"channels":1,"source":"mic"}"#;
             let chunk: AudioChunk = serde_json::from_str(json).unwrap();
-            assert_eq!(chunk.data, vec![10, 20, 30]);
+            assert_eq!(chunk.data, "ChQe");
             assert_eq!(chunk.sample_rate, 48000);
             assert_eq!(chunk.channels, 1);
             assert_eq!(chunk.source, "mic");

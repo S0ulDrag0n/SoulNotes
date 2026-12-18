@@ -34,6 +34,14 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   parity gaps are intentional/known: desktop health badge is a shallow client
   probe (no deep/busy/server-side fallback probe) and desktop uses its own Rust
   `/live` relay rather than web's `/api/stt/live` or external `stt_live_ws_url`.
+  Desktop audio IPC: Rust `AudioBatcher` (~50ms) + base64 `AudioChunk.data`
+  (never go back to per-callback Vec<u8> JSON arrays — 200 events/s JSON
+  flooded the webview and made transcription lag seconds); JS decodes base64
+  and coalesces 1024 samples (~43ms) before VAD/live. Default desktop capture
+  mode is `microphone` like web (dual only when saved/selected). External-audio
+  auto-reset reconnect must use `setupExternalTranscription`, never the web
+  `setupRealtimeTranscription` (it calls getUserMedia → permission popup and
+  duplicates capture).
 - **Transcription + TTS (2026-12 cutover)**: a single **audio.cpp** server
   (0xShug0/audio.cpp, `audiocpp_server`) behind `stt_base_url` (default
   `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
@@ -222,7 +230,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
   standalone server, no config): live partials work **outside `next dev` too** — first
   delta 390ms, 34 deltas, 56/56 characters
-- `cargo test -p app --lib` (in `src-tauri/`): 55 passed
+- `cargo test -p app --lib` (in `src-tauri/`): 56 passed
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`

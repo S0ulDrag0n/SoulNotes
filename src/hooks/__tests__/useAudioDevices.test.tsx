@@ -70,7 +70,7 @@ describe('useAudioDevices', () => {
     expect(result.current.systemDevices).toEqual([spk1, spk2]);
     expect(result.current.selectedMicDevice).toBe('micA');
     expect(result.current.selectedSystemDevice).toBe('spk1');
-    expect(result.current.captureMode).toBe('dual'); // default, no saved config
+    expect(result.current.captureMode).toBe('microphone'); // default, no saved config (web parity)
     expect(result.current.isLoading).toBe(false);
   });
 
@@ -82,7 +82,7 @@ describe('useAudioDevices', () => {
 
     expect(result.current.selectedMicDevice).toBe('micA');
     expect(result.current.selectedSystemDevice).toBe('spk1');
-    expect(result.current.captureMode).toBe('dual');
+    expect(result.current.captureMode).toBe('microphone');
   });
 
   it('desktop: applies saved config, normalizing backend "mic" and replacing dead device ids', async () => {

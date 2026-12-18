@@ -1,6 +1,8 @@
 // Audio capture state + commands (microphone via cpal, system audio via WASAPI
 // loopback on Windows or cpal output devices elsewhere).
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -76,10 +78,48 @@ fn disable_sleep_prevention() -> Result<(), String> {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize, Debug)]
 pub struct AudioChunk {
-    pub data: Vec<u8>,
+    /// Base64-encoded little-endian f32 sample bytes. Base64 is ~4x smaller on
+    /// the JSON IPC wire than a JSON array of byte numbers (the old shape made
+    /// 200 events/sec flood the webview and slowed transcription badly).
+    pub data: String,
     pub sample_rate: u32,
     pub channels: u16,
     pub source: String, // "mic" or "system"
+}
+
+/// Accumulates raw PCM bytes and releases ~50ms batches so the IPC event rate
+/// stays low (~20/sec per source) without adding noticeable latency.
+pub(crate) struct AudioBatcher {
+    pending: Vec<u8>,
+    threshold: usize,
+}
+
+impl AudioBatcher {
+    pub(crate) fn new(sample_rate: u32, channels: u16) -> Self {
+        let frames_per_50ms = (sample_rate / 20).max(1) as usize;
+        let threshold = frames_per_50ms * (channels.max(1) as usize) * 4;
+        Self {
+            pending: Vec::with_capacity(threshold * 2),
+            threshold,
+        }
+    }
+
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+        self.pending.extend_from_slice(bytes);
+        if self.pending.len() >= self.threshold {
+            Some(std::mem::take(&mut self.pending))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn flush(&mut self) -> Option<Vec<u8>> {
+        if self.pending.is_empty() {
+            None
+        } else {
+            Some(std::mem::take(&mut self.pending))
+        }
+    }
 }
 
 /// State for dual audio capture.
@@ -228,17 +268,17 @@ pub fn get_system_audio_devices() -> Result<Vec<(String, String)>, String> {
 // Stream building
 // ---------------------------------------------------------------------
 
-fn emit_audio_chunk(
+pub(crate) fn emit_audio_chunk(
     app: &AppHandle,
     source: &str,
     sample_rate: u32,
     channels: u16,
-    data: Vec<u8>,
+    pcm_bytes: Vec<u8>,
 ) {
     let _ = app.emit(
         "audio-chunk",
         AudioChunk {
-            data,
+            data: B64.encode(&pcm_bytes),
             sample_rate,
             channels,
             source: source.to_string(),
@@ -285,6 +325,7 @@ fn build_audio_stream(
             let app_cb = app_handle.clone();
             let source_cb = source_name.clone();
             let rec_data = is_recording.clone();
+            let mut batcher = AudioBatcher::new(sample_rate, channels);
             device.build_input_stream(
                 &stream_config,
                 move |data: &[f32], _: &_| {
@@ -300,13 +341,9 @@ fn build_audio_stream(
                             channels
                         );
                     }
-                    emit_audio_chunk(
-                        &app_cb,
-                        &source_cb,
-                        sample_rate,
-                        channels,
-                        f32_to_le_bytes(data),
-                    );
+                    if let Some(batch) = batcher.push(&f32_to_le_bytes(data)) {
+                        emit_audio_chunk(&app_cb, &source_cb, sample_rate, channels, batch);
+                    }
                 },
                 make_err(app_handle.clone(), source_name.clone(), is_recording.clone()),
                 None,
@@ -317,6 +354,7 @@ fn build_audio_stream(
             let app_cb = app_handle.clone();
             let source_cb = source_name.clone();
             let rec_data = is_recording.clone();
+            let mut batcher = AudioBatcher::new(sample_rate, channels);
             device.build_input_stream(
                 &stream_config,
                 move |data: &[i16], _: &_| {
@@ -336,13 +374,9 @@ fn build_audio_stream(
                             channels
                         );
                     }
-                    emit_audio_chunk(
-                        &app_cb,
-                        &source_cb,
-                        sample_rate,
-                        channels,
-                        f32_to_le_bytes(&f32_data),
-                    );
+                    if let Some(batch) = batcher.push(&f32_to_le_bytes(&f32_data)) {
+                        emit_audio_chunk(&app_cb, &source_cb, sample_rate, channels, batch);
+                    }
                 },
                 make_err(app_handle.clone(), source_name.clone(), is_recording.clone()),
                 None,
@@ -607,5 +641,19 @@ mod tests {
         let state = AudioState::new();
         let _guard = RecordingGuard::begin(&state).expect("first begin");
         assert_eq!(RecordingGuard::begin(&state).err().as_deref(), Some("Already recording"));
+    }
+
+    #[test]
+    fn audio_batcher_accumulates_to_50ms_batches() {
+        // 48kHz mono f32: 50ms = 2400 frames * 4 bytes = 9600 bytes.
+        let mut batcher = AudioBatcher::new(48_000, 1);
+        assert!(batcher.push(&vec![0u8; 4800]).is_none());
+        let batch = batcher.push(&vec![1u8; 4800]).expect("second push crosses threshold");
+        assert_eq!(batch.len(), 9600);
+
+        // Leftover flushes explicitly.
+        assert!(batcher.push(&vec![2u8; 100]).is_none());
+        assert_eq!(batcher.flush().map(|b| b.len()), Some(100));
+        assert!(batcher.flush().is_none());
     }
 }

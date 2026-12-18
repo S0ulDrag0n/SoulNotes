@@ -10,10 +10,20 @@ import type { CaptureMode } from '@/lib/types';
 export type { CaptureMode };
 
 export interface AudioChunkEvent {
-  data: number[];
+  /** Base64-encoded little-endian f32 PCM bytes (batched ~50ms in Rust). */
+  data: string;
   sample_rate: number;
   channels: number;
   source: string;
+}
+
+function decodeBase64(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 export interface UseTauriAudioCaptureReturn {
@@ -60,8 +70,10 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
   // Audio buffers per source to accumulate chunks before sending (match web audio buffer size)
   // In dual mode, we need separate buffers for mic and system audio
   const audioBuffersRef = useRef<Map<string, { chunks: Int16Array[]; sampleCount: number }>>(new Map());
-  // Target buffer size: 4096 samples at 24kHz (matches REALTIME_AUDIO.processorBufferSize)
-  const TARGET_BUFFER_SIZE = REALTIME_AUDIO.processorBufferSize; // 4096
+  // Desktop capture chunks arrive in ~50ms Rust batches. Keep the JS-side
+  // coalescing small (1024 samples ≈ 43ms at 24kHz) so VAD/live partials react
+  // quickly instead of waiting for the web ScriptProcessor's 170ms buffer.
+  const TARGET_BUFFER_SIZE = Math.min(REALTIME_AUDIO.processorBufferSize, 1024);
 
   // ---------------------------------------------------------------------
   // Set audio chunk callback
@@ -113,12 +125,24 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
           return;
         }
 
-        // The data is little-endian bytes of f32 samples.
-        if (!data || data.length < 4 || data.length % 4 !== 0) {
+        // The data is base64 of little-endian f32 sample bytes.
+        if (typeof data !== 'string' || !data) {
           return;
         }
-        const byteData = new Uint8Array(data);
-        const f32Data = new Float32Array(byteData.buffer);
+        let byteData: Uint8Array;
+        try {
+          byteData = decodeBase64(data);
+        } catch {
+          return;
+        }
+        if (byteData.byteLength < 4 || byteData.byteLength % 4 !== 0) {
+          return;
+        }
+        const f32Data = new Float32Array(
+          byteData.buffer,
+          byteData.byteOffset,
+          byteData.byteLength / 4
+        );
 
         const channels = Math.max(1, Math.floor(event.payload.channels) || 1);
         const monoData = downmixToMono(f32Data, channels);
