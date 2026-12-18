@@ -8,6 +8,7 @@ import { isDesktopMode } from '@/utils/platform';
 import { LEGACY_RUST_AUDIO_MODELS_COMMAND, mapLegacyRustAudioConfig } from '@/lib/deprecated-audio-config';
 import { bootstrapDesktopAudio } from '@/lib/desktop-bootstrap';
 import type { TauriAppConfig } from '@/lib/tauri';
+import { ChevronDownIcon, XIcon } from './icons';
 import {
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   DEFAULT_REALTIME_CONFIG,
@@ -137,9 +138,10 @@ function ModelComboInput({
             aria-label="Select model from list"
             aria-expanded={isOpen}
           >
-            <svg className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            <ChevronDownIcon
+              size={16}
+              className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+            />
           </button>
         )}
       </div>
@@ -334,7 +336,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           type="button"
           onClick={() => fetchModels(provider)}
           disabled={disabled || state.isLoading}
-          className="flex items-center gap-1 rounded-md p-1 sn-muted hover:bg-[var(--sn-accent-bg)] hover:sn-muted disabled:opacity-40 disabled:cursor-not-allowed dark:sn-muted "
+          className="sn-btn sn-btn-ghost sn-btn-icon disabled:opacity-40 disabled:cursor-not-allowed"
           title={`Refresh ${label} models`}
           aria-label={`Refresh ${label} models`}
         >
@@ -354,7 +356,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     <button
       type="button"
       onClick={onToggle}
-      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 sn-muted hover:sn-muted dark:sn-muted"
+      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 sn-muted transition-colors hover:text-[var(--sn-ink)]"
       aria-label={show ? 'Hide token' : 'Show token'}
     >
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -374,7 +376,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const renderModelError = (state: ProviderModelState) => {
     if (!state.error) return null;
     return (
-      <p className="text-xs text-red-500 mt-1">{state.error}</p>
+      <p className="mt-1 text-xs text-[var(--sn-danger)]">{state.error}</p>
     );
   };
 
@@ -514,13 +516,13 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           type="checkbox"
           checked={settings.stt_live_enabled}
           onChange={(e) => setSettings((prev) => ({ ...prev, stt_live_enabled: e.target.checked }))}
-          className="mt-0.5 h-4 w-4 rounded border-[var(--sn-border)]"
+          className="mt-0.5 h-4 w-4 rounded accent-[var(--sn-accent)]"
         />
         <span className="text-xs sn-muted">
           Live partial transcription{' '}
           <span className="sn-faint">
             (words appear while you speak; off = one batch request per utterance
-            after you stop. Applies after restarting the app)
+            after you stop. Applies to new recordings.)
           </span>
         </span>
       </label>
@@ -574,9 +576,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             aria-label="Close settings"
             className="sn-btn sn-btn-ghost sn-btn-icon"
           >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <XIcon size={18} />
           </button>
         </div>
 
