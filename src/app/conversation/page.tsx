@@ -24,6 +24,11 @@ export default function ConversationPage() {
     isSpeaking,
     currentSession,
     error,
+    liveTranscript,
+    decks,
+    currentDeck,
+    setCurrentDeck,
+    createDeck,
     startSession,
     endSession,
     startRecording,
@@ -113,6 +118,11 @@ export default function ConversationPage() {
               isRecording={isRecording}
               isProcessing={isProcessing}
               isSpeaking={isSpeaking}
+              liveTranscript={liveTranscript}
+              decks={decks}
+              currentDeck={currentDeck}
+              onSelectDeck={setCurrentDeck}
+              onCreateDeck={createDeck}
               sourceLanguage={currentSession.language}
               targetLanguage="en"
               onStartRecording={handleStartRecording}

@@ -84,10 +84,25 @@ vi.mock('../useGamification', () => ({
 }));
 
 const addItem = vi.fn(async () => {});
+const setCurrentDeck = vi.fn();
+const createDeck = vi.fn(async (language: string, name: string) => ({
+  id: 'new-deck',
+  language,
+  name,
+  createdAt: new Date(),
+  stats: { totalWords: 0, wordsLearned: 0, dueToday: 0 },
+}));
+let hookDecks: Array<{ id: string; name: string }> = [];
 let hookCurrentDeck: { id: string } | null = null;
 
 vi.mock('../useVocabulary', () => ({
-  useVocabulary: () => ({ addItem, currentDeck: hookCurrentDeck }),
+  useVocabulary: () => ({
+    addItem,
+    currentDeck: hookCurrentDeck,
+    decks: hookDecks,
+    setCurrentDeck,
+    createDeck,
+  }),
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => false }));
@@ -422,6 +437,165 @@ describe('useConversation error surfaces', () => {
 
     expect(result.current.error).toContain('Failed to save "casa"');
   });
+
+  it('without a deck the chip click points at the new deck picker', async () => {
+    hookCurrentDeck = null;
+    const { result } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession('ja', 'casual_chat', 'beginner');
+    });
+
+    await act(async () => {
+      await result.current.saveVocabulary('元気', 'energetic', '元気ですか');
+    });
+
+    expect(addItem).not.toHaveBeenCalled();
+    expect(result.current.error).toContain('No vocabulary deck selected');
+    expect(result.current.error).toContain('Save new words to');
+  });
+
+  it('exposes the vocabulary deck picker state and callbacks for the session view', () => {
+    hookDecks = [{ id: 'deck-1', name: 'Japanese' }];
+    hookCurrentDeck = { id: 'deck-1' };
+    const { result } = renderHook(() => useConversation());
+
+    expect(result.current.decks).toEqual([{ id: 'deck-1', name: 'Japanese' }]);
+    expect(result.current.currentDeck).toEqual({ id: 'deck-1' });
+
+    act(() => {
+      result.current.setCurrentDeck({ id: 'deck-1', name: 'Japanese' } as never);
+    });
+    expect(setCurrentDeck).toHaveBeenCalledWith({ id: 'deck-1', name: 'Japanese' });
+
+    expect(result.current.createDeck).toBe(createDeck);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Live caption (2026-12-18): while recording, the conversation UI had NO
+// transcript feedback — the operator spoke and saw nothing ("I don't see the
+// transcription as I speak"). The hook now exposes liveTranscript: the
+// current take's transcriptMessages (streaming partial updated in place +
+// pending finals), scoped so submitted takes never echo back.
+// ---------------------------------------------------------------------------
+describe('useConversation liveTranscript (live caption)', () => {
+  const transcriptMsg = (id: string, text: string) => ({ id, text, timestamp: new Date() });
+
+  beforeEach(() => {
+    hookTranscriptMessages = [];
+    generateAudio.mockReset();
+    generateAudio.mockResolvedValue(null);
+    playAudio.mockClear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ content: 'はい、元気です', corrections: [], vocabulary: [] }),
+      })),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the streaming partial as it updates and clears once the take is submitted', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(() => useConversation());
+      act(() => {
+        result.current.startSession('ja', 'casual_chat', 'beginner');
+      });
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      expect(result.current.liveTranscript).toBe('');
+
+      // Streaming partial (id streaming-*) arrives, then updates IN PLACE.
+      hookTranscriptMessages = [transcriptMsg('streaming-1', 'こんにちは')];
+      act(() => rerender());
+      expect(result.current.liveTranscript).toBe('こんにちは');
+
+      hookTranscriptMessages = [transcriptMsg('streaming-1', 'こんにちは、元気ですか')];
+      act(() => rerender());
+      expect(result.current.liveTranscript).toBe('こんにちは、元気ですか');
+
+      // Final promotes the same entry: still visible until stop consumes it.
+      hookTranscriptMessages = [transcriptMsg('streaming-1', 'こんにちは、元気ですか？')];
+      act(() => rerender());
+      expect(result.current.liveTranscript).toBe('こんにちは、元気ですか？');
+
+      let stopPromise: Promise<void> | undefined;
+      act(() => {
+        stopPromise = result.current.stopRecording();
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await act(async () => {
+        await stopPromise;
+      });
+
+      // Submitted: the caption empties (the message lives in the thread now).
+      expect(result.current.liveTranscript).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15000);
+
+  it('joins a partial with a final that lands in the same take', async () => {
+    const { result, rerender } = renderHook(() => useConversation());
+    act(() => {
+      result.current.startSession('ja', 'casual_chat', 'beginner');
+    });
+    await act(async () => {
+      await result.current.startRecording();
+    });
+
+    hookTranscriptMessages = [
+      transcriptMsg('m1', 'おはよう'),
+      transcriptMsg('streaming-2', 'きょうは'),
+    ];
+    act(() => rerender());
+    expect(result.current.liveTranscript).toBe('おはよう きょうは');
+  });
+
+  it('previous takes never reappear in the caption, even if the transcript array keeps them', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(() => useConversation());
+      act(() => {
+        result.current.startSession('ja', 'casual_chat', 'beginner');
+      });
+
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      hookTranscriptMessages = [transcriptMsg('m1', '一つ目')];
+      act(() => rerender());
+      expect(result.current.liveTranscript).toBe('一つ目');
+
+      let stopPromise: Promise<void> | undefined;
+      act(() => {
+        stopPromise = result.current.stopRecording();
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await act(async () => {
+        await stopPromise;
+      });
+
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      // Worst case kept on purpose: the mirror still carries take one's entry.
+      hookTranscriptMessages = [
+        transcriptMsg('m1', '一つ目'),
+        transcriptMsg('streaming-2', '二つ目'),
+      ];
+      act(() => rerender());
+      expect(result.current.liveTranscript).toBe('二つ目');
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15000);
 });
 
 

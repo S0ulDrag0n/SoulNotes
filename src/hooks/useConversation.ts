@@ -20,6 +20,7 @@ import type {
   Correction,
 } from '@/types/conversation';
 import { toApiLearningProfile as convertToApiProfile } from '@/types/conversation';
+import type { LanguageDeck } from '@/types/vocabulary';
 
 interface UseConversationReturn {
   // State
@@ -28,8 +29,15 @@ interface UseConversationReturn {
   isSpeaking: boolean;
   currentSession: ConversationSession | null;
   error: string | null;
+  /** Live caption of the current take (streaming partial + pending finals). */
+  liveTranscript: string;
+  /** Deck picker state for the vocabulary chips in AI replies. */
+  decks: LanguageDeck[];
+  currentDeck: LanguageDeck | null;
   
   // Actions
+  setCurrentDeck: (deck: LanguageDeck | null) => void;
+  createDeck: (language: string, name: string) => Promise<LanguageDeck>;
   startSession: (language: string, scenario: ConversationScenario, difficulty: DifficultyLevel) => void;
   endSession: () => Promise<ConversationSession>;
   startRecording: (micDevice?: string) => Promise<void>;
@@ -89,7 +97,7 @@ export function useConversation(): UseConversationReturn {
   const { generateAudio, playAudio, isPlaying: isSpeaking, stopAudio } = useTTS();
   const { updateProfile, recordConversationMistakes } = useLearningProfile();
   const { addConversationXP } = useGamification();
-  const { addItem, currentDeck } = useVocabulary();
+  const { addItem, currentDeck, decks, setCurrentDeck, createDeck } = useVocabulary();
   
   const sessionStartTime = useRef<Date | null>(null);
   const messageQueue = useRef<ConversationMessage[]>([]);
@@ -477,7 +485,9 @@ export function useConversation(): UseConversationReturn {
     context: string
   ) => {
     if (!currentDeck) {
-      setError('No vocabulary deck selected');
+      // The session view shows a deck picker ("Save new words to") — point
+      // at it instead of leaving the chip click a dead end (2026-12-18).
+      setError('No vocabulary deck selected — pick one under "Save new words to" above the chat.');
       return;
     }
     // Contained like everything else here: the chip click must not die as an
@@ -490,12 +500,29 @@ export function useConversation(): UseConversationReturn {
     }
   }, [currentDeck, addItem]);
 
+  // Live caption for the session UI: the CURRENT take's not-yet-submitted
+  // transcript. Streaming partials update in place in transcriptMessages
+  // (rAF-batched) and finals stay visible until stopRecording consumes them
+  // (seenTranscriptIdsRef) — so the speaker sees words appear while talking
+  // instead of a silent mic (2026-12-18 operator feedback). Prior takes'
+  // entries are excluded so nothing echoes twice once submitted.
+  const liveTranscript = transcriptMessages
+    .filter((m) => !seenTranscriptIdsRef.current.has(m.id))
+    .map((m) => m.text)
+    .join(' ')
+    .trim();
+
   return {
     isRecording,
     isProcessing,
     isSpeaking,
     currentSession,
     error,
+    liveTranscript,
+    decks,
+    currentDeck,
+    setCurrentDeck,
+    createDeck,
     startSession,
     endSession,
     startRecording,
