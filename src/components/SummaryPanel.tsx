@@ -3,6 +3,7 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/lib/markdown-components';
+import { DownloadIcon, SparklesIcon } from '@/components/icons';
 
 interface SummaryPanelProps {
   readonly summary: string;
@@ -18,7 +19,8 @@ export function SummaryPanel({ summary, isSummarizing, onSave }: SummaryPanelPro
           <h2 className="sn-h2">Summary</h2>
           {isSummarizing && (
             <span className="sn-chip sn-chip-warn animate-pulse">
-              ✨ Summarizing…
+              <SparklesIcon size={13} />
+              Summarizing…
             </span>
           )}
         </div>
@@ -29,7 +31,8 @@ export function SummaryPanel({ summary, isSummarizing, onSave }: SummaryPanelPro
           className="sn-btn sn-btn-ghost sn-btn-sm"
           title="Save summary to file"
         >
-          💾 Save
+          <DownloadIcon size={14} />
+          Save
         </button>
       </div>
       <div className="sn-scroll mt-4 min-h-[120px] overflow-auto">

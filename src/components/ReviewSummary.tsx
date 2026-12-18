@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReviewSession } from '@/types/gamification';
+import { ClockIcon, FlameIcon, LayersIcon, SparklesIcon, TargetIcon, ZapIcon } from './icons';
 
 interface ReviewSummaryProps {
   session: ReviewSession;
@@ -17,19 +18,24 @@ export function ReviewSummary({ session, onClose }: ReviewSummaryProps) {
     : 0;
 
   const stats = [
-    { label: 'Cards Reviewed', value: session.cardsReviewed, icon: '🃏', tone: 'text-[var(--sn-warn)]' },
-    { label: 'Accuracy', value: `${accuracy}%`, icon: '🎯', tone: 'text-[var(--sn-ok)]' },
-    { label: 'XP Earned', value: session.xpEarned, icon: '⚡', tone: 'text-[var(--sn-accent-2)]' },
-    { label: 'Minutes', value: duration, icon: '⏱️', tone: 'text-[var(--sn-accent)]' },
+    { label: 'Cards Reviewed', value: session.cardsReviewed, Icon: LayersIcon, tone: 'text-[var(--sn-warn)]' },
+    { label: 'Accuracy', value: `${accuracy}%`, Icon: TargetIcon, tone: 'text-[var(--sn-ok)]' },
+    { label: 'XP Earned', value: session.xpEarned, Icon: ZapIcon, tone: 'text-[var(--sn-accent-2)]' },
+    { label: 'Minutes', value: duration, Icon: ClockIcon, tone: 'text-[var(--sn-accent)]' },
   ];
 
   return (
     <div className="sn-backdrop">
       <div className="sn-modal max-w-md p-6">
         <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="text-3xl">🎉</span>
+          <span
+            aria-hidden="true"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]"
+          >
+            <SparklesIcon size={22} />
+          </span>
           <h2 className="text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
-            Session Complete! 🎉
+            Session Complete!
           </h2>
         </div>
         
@@ -39,7 +45,9 @@ export function ReviewSummary({ session, onClose }: ReviewSummaryProps) {
               key={stat.label}
               className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-4 text-center"
             >
-              <div className="mb-1 text-lg" aria-hidden="true">{stat.icon}</div>
+              <div className={`mb-1.5 flex justify-center ${stat.tone}`} aria-hidden="true">
+                <stat.Icon size={18} />
+              </div>
               <p className={`text-3xl font-bold tracking-tight ${stat.tone}`}>
                 {stat.value}
               </p>
@@ -50,8 +58,9 @@ export function ReviewSummary({ session, onClose }: ReviewSummaryProps) {
         
         {session.perfectStreak >= 10 && (
           <div className="mt-4 rounded-2xl border border-[color-mix(in_srgb,var(--sn-warn)_35%,transparent)] bg-[var(--sn-warn-bg)] p-3 text-center">
-            <p className="text-sm font-medium text-[var(--sn-warn)]">
-              🔥 Perfect Streak: {session.perfectStreak} correct in a row!
+            <p className="flex items-center justify-center gap-1.5 text-sm font-medium text-[var(--sn-warn)]">
+              <FlameIcon size={15} />
+              Perfect Streak: {session.perfectStreak} correct in a row!
             </p>
           </div>
         )}

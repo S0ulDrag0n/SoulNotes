@@ -1,8 +1,10 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 interface ModeTabProps {
   label: string;
-  icon: string;
+  icon: ReactNode;
   isActive: boolean;
   onClick: () => void;
 }
@@ -18,11 +20,11 @@ export function ModeTab({
       type="button"
       onClick={onClick}
       aria-current={isActive ? 'page' : undefined}
-      className={`sn-tab flex items-center gap-1.5 ${isActive ? 'sn-tab-active' : ''}`}
+      className={`sn-tab flex items-center justify-center gap-1.5 ${isActive ? 'sn-tab-active' : ''}`}
       title={label}
     >
-      <span aria-hidden="true" className="text-[0.95rem] leading-none">{icon}</span>
-      <span className="hidden sm:inline">{label}</span>
+      <span aria-hidden="true" className="flex items-center justify-center">{icon}</span>
+      <span className="hidden whitespace-nowrap lg:inline">{label}</span>
     </button>
   );
 }

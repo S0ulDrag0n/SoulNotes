@@ -4,6 +4,7 @@ import { useRef, useEffect, memo } from 'react';
 import type { TranscriptMessage } from '@/hooks/useRealtimeTranscription';
 import { UI_SCROLL } from '@/lib/constants';
 import { SelectableText } from '@/components/SelectableText';
+import { DownloadIcon, TrashIcon } from '@/components/icons';
 
 interface TranscriptPanelProps {
   readonly transcriptMessages: TranscriptMessage[];
@@ -61,7 +62,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             className="sn-btn sn-btn-ghost sn-btn-sm"
             title="Clear transcript"
           >
-            🗑️ Clear
+            <TrashIcon size={14} />
+            Clear
           </button>
           <button
             type="button"
@@ -70,7 +72,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             className="sn-btn sn-btn-ghost sn-btn-sm"
             title="Save transcript to file"
           >
-            💾 Save
+            <DownloadIcon size={14} />
+            Save
           </button>
         </div>
       </div>

@@ -11,6 +11,7 @@ import {
   type DifficultyLevel 
 } from '@/types/conversation';
 import { useConversationState } from '@/stores/conversationStore';
+import { CompassIcon, GaugeIcon, GlobeIcon, ScenarioIcon, SparklesIcon } from './icons';
 
 interface ScenarioSelectorProps {
   onStart: (language: string, scenario: ConversationScenario, difficulty: DifficultyLevel) => void;
@@ -44,7 +45,9 @@ export function ScenarioSelector({ onStart }: ScenarioSelectorProps) {
       {/* Language Selection */}
       <div className="sn-card sn-card-pad">
         <h2 className="sn-h2 mb-4 flex items-center gap-2">
-          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--sn-accent-bg)] text-sm">🌐</span>
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]">
+            <GlobeIcon size={15} />
+          </span>
           Select Language
         </h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -65,7 +68,9 @@ export function ScenarioSelector({ onStart }: ScenarioSelectorProps) {
       {/* Scenario Selection */}
       <div className="sn-card sn-card-pad">
         <h2 className="sn-h2 mb-4 flex items-center gap-2">
-          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--sn-accent-bg)] text-sm">🎭</span>
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]">
+            <CompassIcon size={15} />
+          </span>
           Choose Scenario
         </h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -81,7 +86,7 @@ export function ScenarioSelector({ onStart }: ScenarioSelectorProps) {
                   : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)] hover:-translate-y-0.5 hover:border-[var(--sn-border-strong)]'
               }`}
             >
-              <span className="text-2xl" aria-hidden="true">{config.icon}</span>
+              <ScenarioIcon id={config.id} size={22} className="mt-0.5 shrink-0 text-[var(--sn-accent)]" />
               <div>
                 <p className="font-semibold text-[var(--sn-ink)]">
                   {config.name}
@@ -113,7 +118,9 @@ export function ScenarioSelector({ onStart }: ScenarioSelectorProps) {
       {/* Difficulty Selection */}
       <div className="sn-card sn-card-pad">
         <h2 className="sn-h2 mb-4 flex items-center gap-2">
-          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--sn-accent-bg)] text-sm">🎚️</span>
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]">
+            <GaugeIcon size={15} />
+          </span>
           Difficulty Level
         </h2>
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -146,7 +153,7 @@ export function ScenarioSelector({ onStart }: ScenarioSelectorProps) {
         onClick={handleStart}
         className="sn-btn sn-btn-primary sn-btn-lg w-full"
       >
-        <span aria-hidden="true">✨</span>
+        <SparklesIcon size={18} />
         Start Conversation
       </button>
     </div>

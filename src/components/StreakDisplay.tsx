@@ -1,6 +1,7 @@
 'use client';
 
 import { useGamification } from '@/hooks/useGamification';
+import { FlameIcon } from './icons';
 
 export function StreakDisplay() {
   const { userProgress } = useGamification();
@@ -14,9 +15,9 @@ export function StreakDisplay() {
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-warn-bg)] text-2xl"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-warn-bg)] text-[var(--sn-warn)]"
         >
-          🔥
+          <FlameIcon size={22} />
         </span>
         <div>
           <p className="text-xs font-medium uppercase tracking-wider sn-muted">Current Streak</p>

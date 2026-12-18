@@ -8,6 +8,7 @@ import type { ConversationSession, ConversationMessage } from '@/types/conversat
 import type { LanguageDeck } from '@/types/vocabulary';
 import { SelectableText } from '@/components/SelectableText';
 import { LanguageDeckSelector } from '@/components/LanguageDeckSelector';
+import { MessageIcon, MicIcon, ScenarioIcon, SquareIcon, VolumeIcon } from '@/components/icons';
 
 interface ConversationSessionProps {
   session: ConversationSession;
@@ -81,9 +82,9 @@ export function ConversationSession({
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-2xl"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]"
           >
-            {scenarioConfig?.icon || '✨'}
+            <ScenarioIcon id={session.scenario} size={22} />
           </span>
           <div>
             <p className="font-semibold text-[var(--sn-ink)]">
@@ -123,9 +124,11 @@ export function ConversationSession({
         {session.messages.length === 0 && !liveTranscript ? (
           <div className="flex h-full items-center justify-center">
             <div className="text-center">
-              <div className="sn-float mb-3 text-4xl" aria-hidden="true">💬</div>
+              <div className="sn-float mb-3 flex justify-center text-[var(--sn-faint)]" aria-hidden="true">
+                <MessageIcon size={40} />
+              </div>
               <p className="text-center sn-muted">
-                Tap 🎤 Speak to answer by voice, or type a message below
+                Tap Speak to answer by voice, or type a message below
               </p>
             </div>
           </div>
@@ -178,7 +181,8 @@ export function ConversationSession({
         
         {isSpeaking && (
           <div className="mt-4 flex items-center gap-2 sn-muted">
-            <span className="text-sm">🔊 Speaking...</span>
+            <VolumeIcon size={15} className="text-[var(--sn-accent-2)]" />
+            <span className="text-sm">Speaking...</span>
           </div>
         )}
       </div>
@@ -195,7 +199,9 @@ export function ConversationSession({
             title={isRecording ? 'Stop recording and send' : 'Speak your reply'}
             className={`sn-btn h-12 shrink-0 px-3 sm:px-4 ${isRecording ? 'sn-btn-rec' : 'sn-btn-primary'}`}
           >
-            <span aria-hidden="true">{isRecording ? '⏹️' : '🎤'}</span>
+            <span aria-hidden="true" className="flex items-center">
+              {isRecording ? <SquareIcon size={14} /> : <MicIcon size={16} />}
+            </span>
             <span>{isRecording ? 'Stop & send' : 'Speak'}</span>
           </button>
           

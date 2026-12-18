@@ -62,16 +62,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       type: 'xp',
       title: `+${amount} XP`,
       message: message ?? 'Experience gained!',
-      icon: '⭐',
     });
   }, [addNotification]);
 
-  const notifyAchievement = useCallback((achievementId: string, achievementName: string, icon: string) => {
+  const notifyAchievement = useCallback((achievementId: string, achievementName: string, _icon: string) => {
     return addNotification({
       type: 'achievement',
       title: 'Achievement Unlocked!',
       message: achievementName,
-      icon,
       duration: 5000,
     });
   }, [addNotification]);
@@ -81,7 +79,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       type: 'level-up',
       title: `Level ${newLevel}!`,
       message: `You are now a ${levelName}!`,
-      icon: '🎉',
       duration: 5000,
     });
   }, [addNotification]);
@@ -89,9 +86,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const notifyStreak = useCallback((streakDays: number) => {
     return addNotification({
       type: 'streak',
-      title: `${streakDays} Day Streak! 🔥`,
+      title: `${streakDays} Day Streak!`,
       message: 'Keep up the great work!',
-      icon: '🔥',
     });
   }, [addNotification]);
 
@@ -106,9 +102,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     return addNotification({
       type: 'debug',
-      title: `🔧 ${title}`,
+      title,
       message,
-      icon: '🔧',
       duration: 5000,
     });
   }, [addNotification]);

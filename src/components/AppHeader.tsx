@@ -5,30 +5,31 @@ import { ModeTab } from './ModeTab';
 import { SettingsModal } from './SettingsModal';
 import { useState } from 'react';
 import { isDesktopMode } from '@/utils/platform';
+import { MicIcon, MessageIcon, LayersIcon, BarChartIcon, SettingsIcon } from './icons';
 
 const MODES = [
   {
     id: 'transcribe',
     label: 'Transcribe',
-    icon: '🎤',
+    Icon: MicIcon,
     path: '/'
   },
   {
     id: 'conversation',
     label: 'Conversation',
-    icon: '💬',
+    Icon: MessageIcon,
     path: '/conversation'
   },
   {
     id: 'flashcards',
     label: 'Flashcards',
-    icon: '📚',
+    Icon: LayersIcon,
     path: '/flashcards'
   },
   {
     id: 'dashboard',
     label: 'Dashboard',
-    icon: '📊',
+    Icon: BarChartIcon,
     path: '/dashboard'
   },
 ] as const;
@@ -46,32 +47,38 @@ export function AppHeader() {
   return (
     <>
       <header className="sn-header-safe sticky top-0 z-50 px-3 pt-3 sm:px-6 sm:pt-4">
-        <div className="sn-glass mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-2xl px-3 py-2 sm:px-4">
+        {/* Three-column grid: logo | centred nav | actions. The nav stays
+            truly centred at every width (an empty right slot on web no
+            longer shifts it), and the columns scale independently:
+            < 640  : logo mark + icon tabs
+            >= 640 : wordmark + icon tabs
+            >= 1024: wordmark + labelled tabs (+ desktop settings gear) */}
+        <div className="sn-glass mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-2xl px-3 py-2 sm:px-4">
           {/* Logo */}
           <button
             type="button"
             onClick={() => handleModeClick('/')}
-            className="group flex shrink-0 items-center gap-2.5 rounded-xl px-1 py-0.5"
+            className="group flex items-center gap-2.5 justify-self-start rounded-xl px-1 py-0.5"
             title="SoulNotes"
           >
             <span
               aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center rounded-xl sn-bg-grad text-sm font-bold text-[var(--sn-accent-ink)] shadow-[0_8px_20px_-8px_var(--sn-accent)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sn-bg-grad text-sm font-bold text-[var(--sn-accent-ink)] shadow-[0_8px_20px_-8px_var(--sn-accent)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95"
             >
               S
             </span>
-            <span className="hidden text-lg font-semibold tracking-tight text-[var(--sn-ink)] min-[430px]:inline">
+            <span className="hidden whitespace-nowrap text-lg font-semibold tracking-tight text-[var(--sn-ink)] sm:inline">
               SoulNotes
             </span>
           </button>
 
           {/* Mode Tabs */}
-          <nav className="sn-scroll flex min-w-0 flex-1 items-center justify-center gap-0.5 overflow-x-auto sm:gap-1" aria-label="Main navigation">
+          <nav className="sn-nav flex items-center justify-center gap-0.5 sm:gap-1" aria-label="Main navigation">
             {MODES.map((mode) => (
               <ModeTab
                 key={mode.id}
                 label={mode.label}
-                icon={mode.icon}
+                icon={<mode.Icon size={18} />}
                 isActive={pathname === mode.path}
                 onClick={() => handleModeClick(mode.path)}
               />
@@ -79,7 +86,7 @@ export function AppHeader() {
           </nav>
 
           {/* Right side buttons */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex items-center justify-end gap-2 justify-self-end">
             {/* Settings button - only in desktop mode */}
             {isDesktop && (
               <button
@@ -89,7 +96,7 @@ export function AppHeader() {
                 title="Settings"
                 aria-label="Settings"
               >
-                <span aria-hidden="true">⚙️</span>
+                <SettingsIcon size={18} />
               </button>
             )}
           </div>

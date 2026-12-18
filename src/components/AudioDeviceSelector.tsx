@@ -1,6 +1,7 @@
 // Audio device selector component for desktop mode
 
 import { CaptureMode } from '@/hooks/useAudioDevices';
+import { AudioLinesIcon, MicIcon, VolumeIcon } from './icons';
 
 interface AudioDeviceSelectorProps {
   isDesktop: boolean;
@@ -35,7 +36,7 @@ export function AudioDeviceSelector({
     return (
       <div className="flex flex-col gap-2">
         <label className="sn-field text-xs">
-          <span className="sn-label">🎤 Microphone Device</span>
+          <span className="sn-label flex items-center gap-1.5"><MicIcon size={13} /> Microphone Device</span>
           <select
             value={selectedMicDevice}
             onChange={(e) => onMicDeviceChange(e.target.value)}
@@ -65,21 +66,21 @@ export function AudioDeviceSelector({
             onClick={() => onCaptureModeChange('microphone')}
             className={`sn-tab flex-1 ${captureMode === 'microphone' ? 'sn-tab-active' : ''}`}
           >
-            🎤 Mic
+            <MicIcon size={14} /> Mic
           </button>
           <button
             type="button"
             onClick={() => onCaptureModeChange('system')}
             className={`sn-tab flex-1 ${captureMode === 'system' ? 'sn-tab-active' : ''}`}
           >
-            🔊 System
+            <VolumeIcon size={14} /> System
           </button>
           <button
             type="button"
             onClick={() => onCaptureModeChange('dual')}
             className={`sn-tab flex-1 ${captureMode === 'dual' ? 'sn-tab-active' : ''}`}
           >
-            🎤 Both
+            <AudioLinesIcon size={14} /> Both
           </button>
         </div>
       </div>
@@ -89,7 +90,7 @@ export function AudioDeviceSelector({
         {/* Microphone device selector */}
         {(captureMode === 'microphone' || captureMode === 'dual') && (
           <label className="sn-field text-xs">
-            <span className="sn-label">🎤 Microphone Device</span>
+            <span className="sn-label flex items-center gap-1.5"><MicIcon size={13} /> Microphone Device</span>
             <select
               value={selectedMicDevice}
               onChange={(e) => onMicDeviceChange(e.target.value)}
@@ -110,7 +111,7 @@ export function AudioDeviceSelector({
         {/* System audio device selector */}
         {(captureMode === 'system' || captureMode === 'dual') && (
           <label className="sn-field text-xs">
-            <span className="sn-label">🔊 System Audio Device</span>
+            <span className="sn-label flex items-center gap-1.5"><VolumeIcon size={13} /> System Audio Device</span>
             <select
               value={selectedSystemDevice}
               onChange={(e) => onSystemDeviceChange(e.target.value)}

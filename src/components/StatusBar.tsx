@@ -2,6 +2,7 @@
 // Refactored to use Zustand stores
 
 import { useTranscribeState } from '@/stores/transcribeStore';
+import { MoonIcon, SunIcon } from './icons';
 
 interface StatusBarProps {
   isDesktop: boolean;
@@ -30,7 +31,7 @@ export function StatusBar({
         onClick={onToggleDarkMode}
         className="sn-chip cursor-pointer transition hover:border-[var(--sn-border-strong)] hover:text-[var(--sn-ink)]"
       >
-        <span aria-hidden="true">{isDarkMode ? '☀️' : '🌙'}</span>
+        {isDarkMode ? <SunIcon size={13} /> : <MoonIcon size={13} />}
         {isDarkMode ? 'Light Mode' : 'Dark Mode'}
       </button>
       {isDesktop && (

@@ -166,15 +166,16 @@ describe('FlashcardReview', () => {
       expect(screen.getByText(/Select a vocabulary deck/)).toBeDefined();
     });
 
-    it('should show book emoji', () => {
-      render(
+    it('should show themed book icon', () => {
+      const { container } = render(
         <FlashcardReview
           deck={null}
           items={mockItems}
         />
       );
 
-      expect(screen.getByText('📚')).toBeDefined();
+      expect(container.querySelector('svg')).toBeTruthy();
+      expect(container.textContent).not.toContain('📚');
     });
   });
 
@@ -196,10 +197,10 @@ describe('FlashcardReview', () => {
       expect(screen.getByText(/No cards due for review/)).toBeDefined();
     });
 
-    it('should show celebration emoji', async () => {
+    it('should show themed celebration icon', async () => {
       mockDB.getDueCardsForDeck.mockResolvedValue([]);
 
-      render(
+      const { container } = render(
         <FlashcardReview
           deck={mockDeck}
           items={mockItems}
@@ -207,8 +208,10 @@ describe('FlashcardReview', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('🎉')).toBeDefined();
+        expect(screen.getByText('All Caught Up!')).toBeDefined();
       });
+      expect(container.querySelector('svg')).toBeTruthy();
+      expect(container.textContent).not.toContain('🎉');
     });
   });
 
@@ -441,7 +444,7 @@ describe('FlashcardReview', () => {
       // Should show ReviewSummary (deterministic now that the gamification
       // session is started before cards render)
       await waitFor(() => {
-        expect(screen.getByText('Session Complete! 🎉')).toBeDefined();
+        expect(screen.getByText('Session Complete!')).toBeDefined();
         expect(screen.getByText('Continue')).toBeDefined();
       });
     }, 15000);
@@ -475,7 +478,7 @@ describe('FlashcardReview', () => {
 
       // ReviewSummary shows the gamification session's card count
       await waitFor(() => {
-        expect(screen.getByText('Session Complete! 🎉')).toBeDefined();
+        expect(screen.getByText('Session Complete!')).toBeDefined();
         expect(screen.getByText('Cards Reviewed')).toBeDefined();
       });
     }, 15000);
@@ -556,7 +559,7 @@ describe('FlashcardReview', () => {
 
       // Should show session complete (ReviewSummary with session data)
       await waitFor(() => {
-        expect(screen.getByText('Session Complete! 🎉')).toBeDefined();
+        expect(screen.getByText('Session Complete!')).toBeDefined();
       });
 
       // Click "Continue" to restart (ReviewSummary component)

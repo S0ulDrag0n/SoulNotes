@@ -163,7 +163,7 @@ describe('ConversationSession', () => {
 
     it('empty-state copy points at the Speak button', () => {
       renderSession();
-      expect(screen.getByText('Tap 🎤 Speak to answer by voice, or type a message below')).toBeInTheDocument();
+      expect(screen.getByText('Tap Speak to answer by voice, or type a message below')).toBeInTheDocument();
     });
   });
 
@@ -205,7 +205,7 @@ describe('ConversationSession', () => {
 
     it('shows the speaking indicator while the AI talks', () => {
       renderSession({ isSpeaking: true, session: sessionFixture([userMessage]) });
-      expect(screen.getByText('🔊 Speaking...')).toBeInTheDocument();
+      expect(screen.getByText('Speaking...')).toBeInTheDocument();
     });
   });
 
@@ -310,7 +310,7 @@ describe('ConversationSession', () => {
       expect(caption).toHaveTextContent('こんにちは');
       expect(caption).toHaveTextContent('Listening…');
       expect(
-        screen.queryByText('Tap 🎤 Speak to answer by voice, or type a message below')
+        screen.queryByText('Tap Speak to answer by voice, or type a message below')
       ).not.toBeInTheDocument();
     });
 

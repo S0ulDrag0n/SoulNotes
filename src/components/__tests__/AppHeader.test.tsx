@@ -25,13 +25,13 @@ describe('AppHeader', () => {
     expect(screen.getByText('SoulNotes')).toBeDefined();
   });
 
-  it('should render all mode tabs', () => {
+  it('should render all mode tabs with themed icons', () => {
     render(<AppHeader />);
-    
-    expect(screen.getByText('🎤')).toBeDefined();
-    expect(screen.getByText('💬')).toBeDefined();
-    expect(screen.getByText('📚')).toBeDefined();
-    expect(screen.getByText('📊')).toBeDefined();
+
+    for (const label of ['Transcribe', 'Conversation', 'Flashcards', 'Dashboard']) {
+      expect(screen.getByTitle(label)).toBeDefined();
+    }
+    expect(document.querySelectorAll('nav button svg')).toHaveLength(4);
   });
 
   it('should show Transcribe tab as active on home page', () => {

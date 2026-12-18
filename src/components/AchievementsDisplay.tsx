@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useGamification } from '@/hooks/useGamification';
 import type { Achievement } from '@/types/gamification';
+import { AchievementIcon, CheckIcon } from './icons';
 
 export function AchievementsDisplay() {
   const { achievements } = useGamification();
@@ -32,13 +33,17 @@ export function AchievementsDisplay() {
             }`}
             title={achievement.name}
           >
-            {achievement.icon}
+            {achievement.unlockedAt ? (
+              <AchievementIcon type={achievement.type} size={20} className="text-[var(--sn-warn)]" />
+            ) : (
+              <AchievementIcon type={achievement.type} size={20} className="text-[var(--sn-faint)]" />
+            )}
             {achievement.unlockedAt && (
               <span
                 aria-hidden="true"
-                className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--sn-ok)] text-[10px] font-bold text-white"
+                className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--sn-ok)] text-white"
               >
-                ✓
+                <CheckIcon size={10} strokeWidth={3} />
               </span>
             )}
           </button>
@@ -48,7 +53,9 @@ export function AchievementsDisplay() {
       {selectedAchievement && (
         <div className="sn-pop mt-4 rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3">
           <div className="flex items-center gap-2.5">
-            <span className="text-2xl" aria-hidden="true">{selectedAchievement.icon}</span>
+            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]">
+              <AchievementIcon type={selectedAchievement.type} size={18} />
+            </span>
             <div>
               <p className="font-semibold text-[var(--sn-ink)]">
                 {selectedAchievement.name}

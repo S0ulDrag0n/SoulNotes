@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { usePronunciationPractice } from '@/hooks/usePronunciationPractice';
 import type { PronunciationWord, PronunciationAttempt } from '@/types/pronunciation';
+import { HourglassIcon, MicIcon, SquareIcon, TargetIcon, VolumeIcon } from '@/components/icons';
 
 // Sample words for different languages
 const SAMPLE_WORDS: Record<string, string[]> = {
@@ -127,7 +128,7 @@ export default function PronunciationPage() {
               onClick={handleStartSession}
               className="sn-btn sn-btn-primary sn-btn-lg w-full sm:w-auto"
             >
-              <span aria-hidden="true">🎯</span>
+              <TargetIcon size={18} />
               Start Practice
             </button>
           </div>
@@ -176,7 +177,7 @@ export default function PronunciationPage() {
                     disabled={isPlaying || isRecording}
                     className="sn-btn sn-btn-primary"
                   >
-                    {isPlaying ? 'Playing...' : '🔊 Listen'}
+                    {isPlaying ? 'Playing...' : (<><VolumeIcon size={16} /> Listen</>)}
                   </button>
                   <button
                     type="button"
@@ -184,7 +185,8 @@ export default function PronunciationPage() {
                     disabled={isPlaying || isRecording}
                     className="sn-btn sn-btn-ghost"
                   >
-                    🐢 Slow
+                    <HourglassIcon size={16} />
+                    Slow
                   </button>
                 </div>
 
@@ -196,7 +198,7 @@ export default function PronunciationPage() {
                     disabled={isPlaying || isAnalyzing}
                     className={`sn-btn sn-btn-lg ${isRecording ? 'sn-btn-rec' : 'sn-btn-primary'}`}
                   >
-                    {isRecording ? '⏹️ Stop Recording' : '🎤 Record'}
+                    {isRecording ? (<><SquareIcon size={14} /> Stop Recording</>) : (<><MicIcon size={16} /> Record</>)}
                   </button>
                   {isAnalyzing && (
                     <p className="mt-2 flex items-center justify-center gap-2 text-sm sn-muted">

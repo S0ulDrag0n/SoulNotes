@@ -5,6 +5,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useVocabularySelection } from '@/hooks/useVocabularySelection';
+import { ChevronDownIcon } from '@/components/icons';
 import type { LanguageDeck } from '@/types/vocabulary';
 
 export interface TextSelectionToolbarProps {
@@ -214,7 +215,7 @@ export function TextSelectionToolbar({
         >
           <span>Adding to:</span>
           <span className="font-medium text-[var(--sn-ink)]">{currentDeck.name} ({currentDeck.language})</span>
-          <span aria-hidden="true" className="sn-faint">▼</span>
+          <ChevronDownIcon size={14} className="shrink-0 sn-faint" />
         </button>
       )}
 

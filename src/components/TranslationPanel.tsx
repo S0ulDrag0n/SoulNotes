@@ -4,6 +4,7 @@ import { useRef, useEffect, memo } from 'react';
 import type { TranslationMessage } from '@/hooks/useTranslation';
 import { UI_SCROLL } from '@/lib/constants';
 import { SelectableText } from '@/components/SelectableText';
+import { DownloadIcon, TrashIcon } from '@/components/icons';
 
 interface TranslationPanelProps {
   readonly translationMessages: TranslationMessage[];
@@ -84,7 +85,8 @@ export const TranslationPanel = memo(function TranslationPanel({
             className="sn-btn sn-btn-ghost sn-btn-sm"
             title="Clear translation"
           >
-            🗑️ Clear
+            <TrashIcon size={14} />
+            Clear
           </button>
           <button
             type="button"
@@ -93,7 +95,8 @@ export const TranslationPanel = memo(function TranslationPanel({
             className="sn-btn sn-btn-ghost sn-btn-sm"
             title="Save translation to file"
           >
-            💾 Save
+            <DownloadIcon size={14} />
+            Save
           </button>
         </div>
       </div>

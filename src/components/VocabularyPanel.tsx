@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { VocabularyItem } from '@/types/vocabulary';
+import { BookOpenIcon, TrashIcon } from './icons';
 
 interface VocabularyPanelProps {
   deck: { id: string; name: string; language: string } | null;
@@ -69,7 +70,9 @@ export function VocabularyPanel({
     return (
       <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="sn-float mb-4 text-6xl" aria-hidden="true">📚</div>
+          <div className="sn-float mb-4 flex justify-center text-[var(--sn-accent)]" aria-hidden="true">
+            <BookOpenIcon size={56} />
+          </div>
           <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             No Deck Selected
           </h2>
@@ -224,9 +227,7 @@ export function VocabularyPanel({
                 {deletingId === item.id ? (
                   <span className="sn-spinner sn-spinner-sm" aria-hidden="true" />
                 ) : (
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
+                  <TrashIcon size={16} />
                 )}
               </button>
             </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useGamification } from '@/hooks/useGamification';
+import { ZapIcon } from './icons';
 
 export function XPDisplay() {
   const { userProgress, getLevelName, getXPProgress } = useGamification();
@@ -16,9 +17,9 @@ export function XPDisplay() {
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-2xl"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]"
           >
-            ⚡
+            <ZapIcon size={22} />
           </span>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider sn-muted">

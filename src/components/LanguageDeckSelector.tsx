@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { LanguageDeck } from '@/types/vocabulary';
+import { ChevronDownIcon, LayersIcon } from './icons';
 
 interface LanguageDeckSelectorProps {
   decks: LanguageDeck[];
@@ -63,20 +64,17 @@ export function LanguageDeckSelector({
         onClick={() => setIsOpen(!isOpen)}
         className="sn-btn sn-btn-ghost"
       >
-        <span aria-hidden="true">📚</span>
+        <span aria-hidden="true" className="flex items-center text-[var(--sn-accent)]">
+          <LayersIcon size={16} />
+        </span>
         <span>{currentDeck?.name || 'Select Deck'}</span>
         <span className="text-xs sn-faint">
           ({currentDeck?.stats?.totalWords || 0} words)
         </span>
-        <svg
-          className={`h-4 w-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-        </svg>
+        <ChevronDownIcon
+          size={16}
+          className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+        />
       </button>
 
       {isOpen && (

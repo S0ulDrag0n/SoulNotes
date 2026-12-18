@@ -9,6 +9,7 @@ import { LearningProfileCard } from '@/components/LearningProfileCard';
 import { PracticeRecommendations } from '@/components/PracticeRecommendations';
 import { getLearningProfileService } from '@/lib/learning-profile-service';
 import type { LearningProfile, WeeklyProgress } from '@/types/learning-profile';
+import { AlertTriangleIcon } from '@/components/icons';
 
 export default function DashboardPage() {
   // (2026-12-18 scan: this page called useGamification() and discarded the
@@ -116,7 +117,9 @@ export default function DashboardPage() {
         ) : error ? (
           <div className="flex min-h-[400px] items-center justify-center">
             <div className="sn-card sn-card-pad max-w-md text-center">
-              <div className="sn-float mb-4 text-4xl" aria-hidden="true">⚠️</div>
+              <div className="sn-float mb-4 flex justify-center text-[var(--sn-warn)]" aria-hidden="true">
+                <AlertTriangleIcon size={36} />
+              </div>
               <h2 className="mb-2 text-lg font-semibold tracking-tight text-[var(--sn-ink)]">
                 Something went wrong
               </h2>

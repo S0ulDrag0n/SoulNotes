@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { SparklesIcon, StarIcon, TrophyIcon } from './icons';
 
 interface LevelUpModalProps {
   isOpen: boolean;
@@ -59,7 +60,9 @@ export function LevelUpModal({ isOpen, onClose, level, levelName }: LevelUpModal
       {showConfetti && <Confetti />}
       <div className="sn-backdrop">
         <div className="sn-modal animate-celebrate mx-4 max-w-md p-8 text-center">
-          <div className="sn-float mb-4 text-6xl" aria-hidden="true">🏆</div>
+          <div className="sn-float mx-auto mb-4 flex w-fit text-[var(--sn-warn)]" aria-hidden="true">
+            <TrophyIcon size={56} />
+          </div>
           <h2 className="sn-gradient-text mb-2 text-3xl font-bold tracking-tight">
             Level Up!
           </h2>
@@ -69,10 +72,10 @@ export function LevelUpModal({ isOpen, onClose, level, levelName }: LevelUpModal
           <p className="mb-6 text-lg sn-muted">
             You are now a <span className="font-semibold text-[var(--sn-accent)]">{levelName}</span>!
           </p>
-          <div className="mb-6 flex justify-center gap-2" aria-hidden="true">
-            <span className="text-2xl">⭐</span>
-            <span className="text-2xl">✨</span>
-            <span className="text-2xl">⭐</span>
+          <div className="mb-6 flex justify-center gap-2 text-[var(--sn-accent)]" aria-hidden="true">
+            <StarIcon size={20} />
+            <SparklesIcon size={20} />
+            <StarIcon size={20} />
           </div>
           <button
             type="button"

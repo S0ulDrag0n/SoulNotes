@@ -70,8 +70,8 @@ describe('VocabularyPanel', () => {
       expect(screen.getByText(/Create a vocabulary deck/)).toBeDefined();
     });
 
-    it('should show book emoji', () => {
-      render(
+    it('should show themed book icon', () => {
+      const { container } = render(
         <VocabularyPanel
           deck={null}
           items={[]}
@@ -80,7 +80,8 @@ describe('VocabularyPanel', () => {
         />
       );
 
-      expect(screen.getByText('📚')).toBeDefined();
+      expect(container.querySelector('svg')).toBeTruthy();
+      expect(container.textContent).not.toContain('📚');
     });
   });
 

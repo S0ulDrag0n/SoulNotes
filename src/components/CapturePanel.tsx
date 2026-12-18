@@ -8,6 +8,7 @@ import { useTranscribeState } from '@/stores/transcribeStore';
 import { toSourceLocale } from '@/lib/constants';
 import type { SttFallbackConfig } from '@/lib/stt/failover';
 import type { AudioDevice } from '@/lib/types';
+import { MicIcon, SlidersIcon, SquareIcon } from './icons';
 
 export type ChineseVariant = 'simplified' | 'traditional';
 
@@ -72,9 +73,9 @@ export function CapturePanel({
             <h2 className="sn-h2 flex items-center gap-2.5">
               <span
                 aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--sn-accent-bg)] text-base"
+                className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]"
               >
-                🎛️
+                <SlidersIcon size={16} />
               </span>
               Capture
             </h2>
@@ -160,8 +161,10 @@ export function CapturePanel({
             disabled={isRecording || isProcessing}
             className="sn-btn sn-btn-primary sn-btn-lg flex-1"
           >
-            {isRecording && (
+            {isRecording ? (
               <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-[var(--sn-danger)]" />
+            ) : (
+              !isProcessing && <MicIcon size={16} />
             )}
             {isRecording ? 'Recording…' : isProcessing ? 'Processing…' : 'Start Recording'}
           </button>
@@ -171,6 +174,7 @@ export function CapturePanel({
             disabled={!isRecording}
             className="sn-btn sn-btn-danger sn-btn-lg flex-1"
           >
+            <SquareIcon size={14} />
             Stop Recording
           </button>
         </div>

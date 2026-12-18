@@ -35,7 +35,7 @@ describe('SummaryPanel', () => {
 
   it('empty while summarizing: shows the progress copy', () => {
     renderPanel({ isSummarizing: true });
-    expect(screen.getByText('Summarizing…')).toBeInTheDocument();
+    expect(screen.getAllByText('Summarizing…').length).toBeGreaterThan(0);
   });
 
   it('renders the summary through markdown and saves it as summary.md', () => {

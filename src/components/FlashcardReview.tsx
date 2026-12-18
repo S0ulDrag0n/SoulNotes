@@ -11,6 +11,7 @@ import { useNotifications } from '@/contexts/NotificationContext';
 import { ReviewSummary } from './ReviewSummary';
 import { LevelUpModal } from './LevelUpModal';
 import { LEVEL_NAMES } from '@/types/gamification';
+import { BookOpenIcon, SparklesIcon } from './icons';
 
 interface FlashcardReviewProps {
   deck: { id: string; name: string; language?: string } | null;
@@ -281,7 +282,9 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
     return (
       <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="sn-float mb-4 text-6xl" aria-hidden="true">📚</div>
+          <div className="sn-float mb-4 flex justify-center text-[var(--sn-accent)]" aria-hidden="true">
+            <BookOpenIcon size={56} />
+          </div>
           <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             No Deck Selected
           </h2>
@@ -305,7 +308,9 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
     return (
       <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="sn-float mb-4 text-6xl" aria-hidden="true">🎉</div>
+          <div className="sn-float mb-4 flex justify-center text-[var(--sn-accent-2)]" aria-hidden="true">
+            <SparklesIcon size={56} />
+          </div>
           <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             All Caught Up!
           </h2>
@@ -335,7 +340,9 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
     return (
       <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="sn-float mb-4 text-6xl" aria-hidden="true">✨</div>
+          <div className="sn-float mb-4 flex justify-center text-[var(--sn-accent)]" aria-hidden="true">
+            <SparklesIcon size={56} />
+          </div>
           <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             Session Complete!
           </h2>
