@@ -152,7 +152,23 @@ export function SttHealthBadge({
     refresh();
   }, [degraded, refresh]);
 
-  const fallback = health?.fallback ?? null;
+  // Desktop has no server-side fallback probe; reflect the configured posture
+  // from the bootstrap-resolved config instead of claiming none is configured.
+  const desktopFallbackConfig = isDesktop ? realtimeConfig.sttFallback : null;
+  const fallback = health?.fallback ?? (desktopFallbackConfig
+    ? {
+        configured: true,
+        enabled: desktopFallbackConfig.enabled,
+        backend: desktopFallbackConfig.backendId,
+        backendLabel: desktopFallbackConfig.backendId,
+        baseUrl: desktopFallbackConfig.baseUrl,
+        model: desktopFallbackConfig.model,
+        warning: null,
+        status: null,
+        detail: null,
+        probedAt: null,
+      }
+    : null);
 
   // While mid-session on the fallback endpoint, capture health comes from the
   // fallback server, not the (likely still-down) primary — show amber with a

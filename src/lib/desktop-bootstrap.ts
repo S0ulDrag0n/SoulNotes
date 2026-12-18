@@ -14,10 +14,16 @@
 //      streaming works without an app restart).
 // ---------------------------------------------------------------------------
 
-import { DEFAULT_REALTIME_CONFIG, DEFAULT_TTS_CONFIG, fromSourceLocale } from './constants';
+import {
+  DEFAULT_REALTIME_CONFIG,
+  DEFAULT_STT_FALLBACK_MODEL,
+  DEFAULT_TTS_CONFIG,
+  fromSourceLocale,
+} from './constants';
 import { tauriAudioDeviceService, type TauriAppConfig } from './tauri';
 import { setDesktopOriginFetch, setTranscriptTransport } from '@/lib/stt/transport';
 import { createDesktopTranscriptTransport, desktopOriginFetch } from '@/lib/stt/transport-desktop';
+import { buildSttFallbackConfig } from '@/lib/stt/failover';
 import { installDesktopLiveChannel } from '@/lib/stt/live-desktop';
 import { useAppStoreInternal } from '@/stores/appStore';
 
@@ -71,6 +77,16 @@ export async function bootstrapDesktopAudio(
     trimmed(config.stt_transcribe_language) ?? DEFAULT_REALTIME_CONFIG.defaultLanguage;
   const apiToken = trimmed(config.stt_api_token);
 
+  const primaryBackendId = store.realtimeConfig.backendId;
+  const sttFallback = buildSttFallbackConfig({
+    primaryBackendId,
+    fallbackBackendId: trimmed(config.stt_fallback_backend),
+    fallbackBaseUrl: trimmed(config.stt_fallback_base_url),
+    fallbackModel: trimmed(config.stt_fallback_model),
+    fallbackOnGpuFailure: config.stt_fallback_on_gpu_failure ?? null,
+    defaultFallbackModel: DEFAULT_STT_FALLBACK_MODEL,
+  });
+
   store.updateRealtimeConfig({
     baseUrl,
     transcribeModel,
@@ -79,6 +95,8 @@ export async function bootstrapDesktopAudio(
     // token (conditional spreading used to leave the old one in memory).
     apiToken,
     hasApiToken: Boolean(apiToken),
+    sttFallback,
+    sttDegradedUiBanner: config.stt_degraded_ui_banner !== false,
   });
 
   if (options.seedLanguage !== false && trimmed(config.stt_transcribe_language)) {

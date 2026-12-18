@@ -33,6 +33,11 @@ export interface TauriAppConfig {
   stt_api_token?: string;
   /** `false` opts out of streaming live capture (finals-only batch posture). */
   stt_live_enabled?: boolean | null;
+  stt_fallback_backend?: string | null;
+  stt_fallback_base_url?: string | null;
+  stt_fallback_model?: string | null;
+  stt_fallback_on_gpu_failure?: boolean | null;
+  stt_degraded_ui_banner?: boolean | null;
   tts_model?: string;
   tts_voice?: string;
   tts_base_url?: string;
@@ -74,6 +79,32 @@ export async function saveFile(content: string, defaultFilename: string): Promis
 
   // Write the file
   await writeTextFile(filePath, content);
+  return true;
+}
+
+/**
+ * Save binary data (ZIP backup, CSV, Anki .apkg) via the native save dialog
+ * and fs plugin. Used by desktop downloads so they do not rely on browser
+ * anchor-download behavior inside the Tauri WebView.
+ */
+export async function saveBinaryFile(
+  data: Uint8Array,
+  defaultFilename: string
+): Promise<boolean> {
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  const { writeFile } = await import('@tauri-apps/plugin-fs');
+
+  const ext = defaultFilename.includes('.')
+    ? defaultFilename.split('.').pop()!.toLowerCase()
+    : '';
+  const filters = ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined;
+  const filePath = await save({
+    defaultPath: defaultFilename,
+    ...(filters ? { filters } : {}),
+  });
+  if (!filePath) return false;
+
+  await writeFile(filePath, data);
   return true;
 }
 

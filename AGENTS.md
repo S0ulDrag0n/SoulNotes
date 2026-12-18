@@ -28,6 +28,12 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `models.rs` `/v1/models`; `stt_live.rs` `/live` relay; `util.rs` helpers.
   Frontend desktop bootstrap lives in `DesktopRuntimeInit` (layout root) and
   re-runs after Settings save (transports installed once; live toggle re-applied).
+  Desktop/web parity: config keys match (`stt_fallback_*`,
+  `stt_degraded_ui_banner`, `stt_live_enabled` included); backup ZIP / CSV /
+  Anki .apkg use `src/utils/download.ts` (native save dialog on desktop);
+  parity gaps are intentional/known: desktop health badge is a shallow client
+  probe (no deep/busy/server-side fallback probe) and desktop uses its own Rust
+  `/live` relay rather than web's `/api/stt/live` or external `stt_live_ws_url`.
 - **Transcription + TTS (2026-12 cutover)**: a single **audio.cpp** server
   (0xShug0/audio.cpp, `audiocpp_server`) behind `stt_base_url` (default
   `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
@@ -183,7 +189,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-18)
 
-- `npx vitest run`: 97 files, 1122 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 98 files, 1127 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -203,7 +209,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
   standalone server, no config): live partials work **outside `next dev` too** — first
   delta 390ms, 34 deltas, 56/56 characters
-- `cargo test -p app --lib` (in `src-tauri/`): 53 passed
+- `cargo test -p app --lib` (in `src-tauri/`): 55 passed
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`

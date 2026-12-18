@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { getBackupService, type RestoreResult } from '@/lib/backup-service';
 import { useTheme } from '@/hooks/useTheme';
+import { downloadBlob } from '@/utils/download';
 
 interface Settings {
   language: string;
@@ -87,16 +88,7 @@ export default function SettingsPage() {
     try {
       const backupService = await getBackupService();
       const blob = await backupService.createBackup();
-      
-      // Create download link
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `soulnotes-backup-${new Date().toISOString().split('T')[0]}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadBlob(blob, `soulnotes-backup-${new Date().toISOString().split('T')[0]}.zip`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create backup');
     } finally {
@@ -139,15 +131,10 @@ export default function SettingsPage() {
       }
       
       // Create download link
-      const blob = new Blob([csv], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `soulnotes-vocabulary-${new Date().toISOString().split('T')[0]}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadBlob(
+        new Blob([csv], { type: 'text/csv' }),
+        `soulnotes-vocabulary-${new Date().toISOString().split('T')[0]}.csv`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to export vocabulary');
     } finally {

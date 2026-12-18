@@ -82,6 +82,7 @@ export function useConversation(): UseConversationReturn {
     backendId: realtimeConfig.backendId,
     relayPath: realtimeConfig.relayPath,
     ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
+    sttFallback: realtimeConfig.sttFallback,
     useExternalAudio: isDesktopMode(), // Use Tauri audio in desktop mode
   });
   

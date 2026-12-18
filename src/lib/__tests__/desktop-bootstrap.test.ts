@@ -153,6 +153,30 @@ describe('bootstrapDesktopAudio', () => {
     expect(useAppStoreInternal.getState().realtimeConfig.defaultLanguage).toBe('zh-CN');
   });
 
+  it('maps the STT fallback posture and degraded-banner gate from config', async () => {
+    await bootstrap({
+      stt_fallback_backend: 'audio-cpp',
+      stt_fallback_base_url: 'http://fallback:10109',
+      stt_fallback_model: 'fallback-asr',
+      stt_fallback_on_gpu_failure: false,
+      stt_degraded_ui_banner: false,
+    });
+
+    const { realtimeConfig } = useAppStoreInternal.getState();
+    expect(realtimeConfig.sttFallback).toEqual({
+      enabled: false,
+      backendId: 'audio-cpp',
+      baseUrl: 'http://fallback:10109',
+      model: 'fallback-asr',
+    });
+    expect(realtimeConfig.sttDegradedUiBanner).toBe(false);
+
+    // Absent fallback key → null posture and banner default true.
+    await bootstrap({});
+    expect(useAppStoreInternal.getState().realtimeConfig.sttFallback).toBeNull();
+    expect(useAppStoreInternal.getState().realtimeConfig.sttDegradedUiBanner).toBe(true);
+  });
+
   it('a later refresh with empty TTS/STT values restores built-in defaults', async () => {
     await bootstrap({
       stt_base_url: 'http://custom:10109',

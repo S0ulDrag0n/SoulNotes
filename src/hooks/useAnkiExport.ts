@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { getAnkiExporter } from '@/lib/anki-export';
 import { getVocabularyDB } from '@/lib/vocabulary-db';
+import { downloadBlob } from '@/utils/download';
 import type { LanguageDeck, VocabularyItem, Flashcard } from '@/types/vocabulary';
 
 interface UseAnkiExportReturn {
@@ -40,15 +41,8 @@ export function useAnkiExport(): UseAnkiExportReturn {
       const blob = await exporter.exportDeck(deck, items, allCards, includeAudio);
       setProgress(80);
 
-      // Download file
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${deck.name.replace(/[^a-z0-9]/gi, '_')}.apkg`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // Download file (native save dialog on desktop, anchor on web)
+      await downloadBlob(blob, `${deck.name.replace(/[^a-z0-9]/gi, '_')}.apkg`);
       setProgress(100);
     } catch (err) {
       setError(String(err));

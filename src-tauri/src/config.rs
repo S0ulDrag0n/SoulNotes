@@ -37,6 +37,13 @@ pub struct AppConfig {
     /// with the batch finals path as automatic fallback; `false` = the shipped
     /// finals-only posture.
     pub stt_live_enabled: Option<bool>,
+    // STT GPU-contention fallback posture (same flat keys as the web config)
+    pub stt_fallback_backend: Option<String>,
+    pub stt_fallback_base_url: Option<String>,
+    pub stt_fallback_model: Option<String>,
+    pub stt_fallback_on_gpu_failure: Option<bool>,
+    /// Capture-panel degradation banner gate (default true).
+    pub stt_degraded_ui_banner: Option<bool>,
     // TTS (audio.cpp /v1/audio/speech — always answers 24k mono WAV). When
     // tts_base_url is unset the JS bootstrap uses stt_base_url as the origin.
     pub tts_model: Option<String>,
@@ -67,6 +74,11 @@ impl Default for AppConfig {
             stt_transcribe_language: Some("en".to_string()), // full locales only; bare `zh` is rejected
             stt_api_token: None, // server has no auth today
             stt_live_enabled: Some(true), // in-app /live relay; batch finals as fallback
+            stt_fallback_backend: None,
+            stt_fallback_base_url: None,
+            stt_fallback_model: None,
+            stt_fallback_on_gpu_failure: None,
+            stt_degraded_ui_banner: None,
             tts_model: Some("breeze-tts2".to_string()),
             tts_voice: Some("alloy".to_string()),
             tts_base_url: None, // JS uses stt_base_url as the TTS origin
@@ -201,6 +213,21 @@ pub fn preserve_unmanaged_fields(incoming: &mut AppConfig, existing: &AppConfig)
     }
     if incoming.stt_live_enabled.is_none() {
         incoming.stt_live_enabled = existing.stt_live_enabled;
+    }
+    if incoming.stt_fallback_backend.is_none() {
+        incoming.stt_fallback_backend = existing.stt_fallback_backend.clone();
+    }
+    if incoming.stt_fallback_base_url.is_none() {
+        incoming.stt_fallback_base_url = existing.stt_fallback_base_url.clone();
+    }
+    if incoming.stt_fallback_model.is_none() {
+        incoming.stt_fallback_model = existing.stt_fallback_model.clone();
+    }
+    if incoming.stt_fallback_on_gpu_failure.is_none() {
+        incoming.stt_fallback_on_gpu_failure = existing.stt_fallback_on_gpu_failure;
+    }
+    if incoming.stt_degraded_ui_banner.is_none() {
+        incoming.stt_degraded_ui_banner = existing.stt_degraded_ui_banner;
     }
 }
 
@@ -344,6 +371,48 @@ mod tests {
         assert_eq!(incoming.capture_mode.as_deref(), Some("dual"));
         assert_eq!(incoming.tts_base_url.as_deref(), Some("http://tts:10110"));
         assert_eq!(incoming.stt_live_enabled, Some(false));
+    }
+
+    #[test]
+    fn fallback_posture_and_banner_gate_deserialize_from_yaml() {
+        let yaml = r#"
+stt_base_url: http://primary:10109
+stt_fallback_backend: audio-cpp
+stt_fallback_base_url: http://fallback:10109
+stt_fallback_model: fallback-asr
+stt_fallback_on_gpu_failure: true
+stt_degraded_ui_banner: false
+"#;
+        let config: AppConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(config.stt_fallback_backend.as_deref(), Some("audio-cpp"));
+        assert_eq!(config.stt_fallback_base_url.as_deref(), Some("http://fallback:10109"));
+        assert_eq!(config.stt_fallback_model.as_deref(), Some("fallback-asr"));
+        assert_eq!(config.stt_fallback_on_gpu_failure, Some(true));
+        assert_eq!(config.stt_degraded_ui_banner, Some(false));
+    }
+
+    #[test]
+    fn preserve_unmanaged_fields_keeps_fallback_and_banner_settings() {
+        let existing = AppConfig {
+            stt_fallback_backend: Some("audio-cpp".to_string()),
+            stt_fallback_base_url: Some("http://fallback:10109".to_string()),
+            stt_fallback_model: Some("fallback-asr".to_string()),
+            stt_fallback_on_gpu_failure: Some(false),
+            stt_degraded_ui_banner: Some(false),
+            ..Default::default()
+        };
+        let mut incoming = AppConfig::default();
+        incoming.stt_fallback_backend = None;
+        incoming.stt_fallback_base_url = None;
+        incoming.stt_fallback_model = None;
+        incoming.stt_fallback_on_gpu_failure = None;
+        incoming.stt_degraded_ui_banner = None;
+
+        preserve_unmanaged_fields(&mut incoming, &existing);
+        assert_eq!(incoming.stt_fallback_base_url.as_deref(), Some("http://fallback:10109"));
+        assert_eq!(incoming.stt_fallback_model.as_deref(), Some("fallback-asr"));
+        assert_eq!(incoming.stt_fallback_on_gpu_failure, Some(false));
+        assert_eq!(incoming.stt_degraded_ui_banner, Some(false));
     }
 
     #[test]

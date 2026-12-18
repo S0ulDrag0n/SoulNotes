@@ -50,7 +50,8 @@ export function useTTS(): UseTTSReturn {
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
-  const voicesCacheRef = useRef<string[] | null>(null);
+  const voicesCacheRef = useRef<{ key: string; list: string[] } | null>(null);
+  const voicesKey = `${desktopBaseUrl}|${sttApiToken}`;
 
   const getAudioContext = useCallback(() => {
     if (!audioContextRef.current) {
@@ -60,7 +61,7 @@ export function useTTS(): UseTTSReturn {
   }, []);
 
   const fetchVoices = useCallback(async (): Promise<string[]> => {
-    if (voicesCacheRef.current) return voicesCacheRef.current;
+    if (voicesCacheRef.current?.key === voicesKey) return voicesCacheRef.current.list;
     // Desktop enumerates the origin directly over plugin-http (no /api route in
     // the static export); web rides the /api/tts/voices relay.
     const useDesktop = isDesktopMode() && desktopBaseUrl;
@@ -80,17 +81,17 @@ export function useTTS(): UseTTSReturn {
           ? (data.voices as unknown[]).filter((v): v is string => typeof v === 'string')
           : [...STATIC_VOICES];
       }
-      voicesCacheRef.current = list;
+      voicesCacheRef.current = { key: voicesKey, list };
       setVoices(list);
       return list;
     } catch (err) {
       // Static fallback keeps the UI able to speak no matter the API shape.
-      voicesCacheRef.current = [...STATIC_VOICES];
+      voicesCacheRef.current = { key: voicesKey, list: [...STATIC_VOICES] };
       setVoices([...STATIC_VOICES]);
       console.warn('[useTTS] voice enumeration failed, using static fallback:', err);
       return [...STATIC_VOICES];
     }
-  }, [desktopBaseUrl, sttApiToken]);
+  }, [desktopBaseUrl, sttApiToken, voicesKey]);
 
   const generateAudio = useCallback(async (text: string, _language: string): Promise<ArrayBuffer | null> => {
     if (!text.trim()) return null;

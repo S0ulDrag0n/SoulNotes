@@ -4,6 +4,7 @@
 const mockInvoke = vi.fn()
 const mockSave = vi.fn()
 const mockWriteTextFile = vi.fn()
+const mockWriteFile = vi.fn()
 const mockChannels: Array<{ onmessage: ((message: string) => void) | null }> = []
 
 class MockChannel {
@@ -24,6 +25,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 vi.mock('@tauri-apps/plugin-fs', () => ({
   writeTextFile: mockWriteTextFile,
+  writeFile: mockWriteFile,
 }))
 
 describe('Tauri Services', () => {
@@ -65,6 +67,34 @@ describe('Tauri Services', () => {
 
       expect(result).toBe(false)
       expect(mockWriteTextFile).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('saveBinaryFile', () => {
+    it('writes binary data to the chosen path with an extension filter', async () => {
+      const { saveBinaryFile } = await import('../tauri')
+      mockSave.mockResolvedValue('C:/exports/backup.zip')
+      mockWriteFile.mockResolvedValue(undefined)
+
+      const data = new Uint8Array([1, 2, 3])
+      const saved = await saveBinaryFile(data, 'backup.zip')
+
+      expect(saved).toBe(true)
+      expect(mockSave).toHaveBeenCalledWith({
+        defaultPath: 'backup.zip',
+        filters: [{ name: 'ZIP', extensions: ['zip'] }],
+      })
+      expect(mockWriteFile).toHaveBeenCalledWith('C:/exports/backup.zip', data)
+    })
+
+    it('returns false and skips writing when the dialog is cancelled', async () => {
+      const { saveBinaryFile } = await import('../tauri')
+      mockSave.mockResolvedValue(null)
+
+      const saved = await saveBinaryFile(new Uint8Array([1]), 'backup.zip')
+
+      expect(saved).toBe(false)
+      expect(mockWriteFile).not.toHaveBeenCalled()
     })
   })
 
