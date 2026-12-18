@@ -19,6 +19,7 @@ import {
   type SttBatchRequest,
 } from '../transport';
 import { buildPcmWavBytes, buildSilenceProbeWav, isModelPinned, parseOpenAIRealtimeMessage } from '../wire';
+import { setSttLiveChannelFactory } from '../live';
 import { int16ToBase64 } from '@/utils/audio';
 import { nextRetryDelayMs } from '../retry';
 import type { SttBackend, SttServerParams, SttSocketLike } from '../types';
@@ -611,5 +612,84 @@ describe('stt retry backoff', () => {
   it('treats zero/negative attempts as the first attempt', () => {
     expect(nextRetryDelayMs(0)).toBe(1000);
     expect(nextRetryDelayMs(-5)).toBe(1000);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Language pin canonicalization at the adapter seam (2026-12-18 scan): the
+// Transcribe page sent bare UI codes ('ja', 'fr', 'pt' ...) straight to the
+// server, whose prompt table silently drops several bare forms; only the
+// conversation hook mapped via toSttLocale. The adapter now normalizes once
+// for every caller, on BOTH the batch POST and the live bridge.
+// ---------------------------------------------------------------------------
+describe('audio-cpp language canonicalization (seam)', () => {
+  afterEach(() => {
+    setTranscriptTransport(null);
+    setSttLiveChannelFactory(null);
+    vi.unstubAllGlobals();
+  });
+
+  const cases: Array<[string, string]> = [
+    ['ja', 'ja-JP'],
+    ['fr', 'fr-FR'],
+    ['pt', 'pt-BR'],
+    ['de', 'de-DE'],
+    ['ko', 'ko-KR'],
+    ['ar', 'ar-SA'],
+    ['en', 'en'],
+    ['es', 'es'],
+    ['zh-CN', 'zh-CN'],
+    ['zh-TW', 'zh-TW'],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`batch + live both carry the canonical code for "${input}" (${expected})`, async () => {
+      stubHealthFetch();
+      const liveSeen: Array<string | undefined> = [];
+      setSttLiveChannelFactory(async (p) => {
+        liveSeen.push(p.language);
+        return null;
+      });
+      const h = openShim({ ...PARAMS, language: input }, () =>
+        new Response(JSON.stringify({ text: 'ok' }), { status: 200 })
+      );
+      await h.open();
+
+      const chunk = new Int16Array(2400).fill(500);
+      h.socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: int16ToBase64(chunk) }));
+      h.socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+      await h.nextMessage();
+      await h.settled();
+
+      expect(h.calls[0].language).toBe(expected);
+      expect(liveSeen).toEqual([expected]);
+      h.socket.close();
+    });
+  }
+
+  it('an empty / auto language keeps the server auto-detect posture', async () => {
+    stubHealthFetch();
+    const h = openShim({ ...PARAMS, language: '' }, () =>
+      new Response(JSON.stringify({ text: 'ok' }), { status: 200 })
+    );
+    await h.open();
+    h.socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: int16ToBase64(new Int16Array(2400)) }));
+    h.socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+    await h.nextMessage();
+    expect(h.calls[0].language).toBeUndefined(); // omitted from the batch form
+    h.socket.close();
+  });
+
+  it('keeps the legacy zh-variant alias mapping intact', async () => {
+    stubHealthFetch();
+    const h = openShim({ ...PARAMS, language: 'zh-simplified' }, () =>
+      new Response(JSON.stringify({ text: 'ok' }), { status: 200 })
+    );
+    await h.open();
+    h.socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: int16ToBase64(new Int16Array(2400)) }));
+    h.socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+    await h.nextMessage();
+    expect(h.calls[0].language).toBe('zh-CN'); // normalizeAsrLanguage's alias still applies
+    h.socket.close();
   });
 });

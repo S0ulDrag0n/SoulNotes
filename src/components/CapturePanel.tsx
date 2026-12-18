@@ -112,7 +112,9 @@ export function CapturePanel({
               }
               setSourceLanguage(value);
             }}
-            className="rounded-xl border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+            disabled={isRecording}
+            title={isRecording ? 'Stop recording to change the source language' : undefined}
+            className="rounded-xl border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
           >
             <option value="en">English</option>
             <option value="es">Spanish</option>

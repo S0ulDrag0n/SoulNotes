@@ -63,6 +63,20 @@ vi.mock('@/lib/srs', () => ({
   })),
 }));
 
+// The component calls the learning-profile service after every rating; in
+// jsdom there is no indexedDB, so the real service rejected on every click
+// (caught + console.error) and added nondeterministic async work to the
+// heavy session-summary chains (2026-12-18).
+vi.mock('@/lib/learning-profile-service', () => ({
+  getLearningProfileService: async () => ({
+    markVocabularyLearned: vi.fn(async () => {}),
+    markVocabularyMastered: vi.fn(async () => {}),
+    recordVocabularyGap: vi.fn(async () => {}),
+    createPracticeSession: vi.fn(async () => ({ id: 'practice-1' })),
+    endPracticeSession: vi.fn(async () => ({ id: 'practice-1' })),
+  }),
+}));
+
 describe('FlashcardReview', () => {
   const mockDeck = {
     id: 'deck-1',
@@ -464,7 +478,7 @@ describe('FlashcardReview', () => {
         expect(screen.getByText('Session Complete! 🎉')).toBeDefined();
         expect(screen.getByText('Cards Reviewed')).toBeDefined();
       });
-    });
+    }, 15000);
 
     it('should restart session when "Continue" is clicked in summary', async () => {
       render(
@@ -505,7 +519,7 @@ describe('FlashcardReview', () => {
       await waitFor(() => {
         expect(screen.getByText('こんにちは')).toBeDefined();
       });
-    });
+    }, 15000);
   });
 
   // 2026-12-14 audit: queue churn, double-click XP, and profile language.

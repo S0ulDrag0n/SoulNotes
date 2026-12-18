@@ -112,4 +112,49 @@ describe('useSummarization', () => {
 
     expect(h.summarizeMock).not.toHaveBeenCalled();
   });
+
+  it('clearSummary empties the summary, cancels a pending debounce and re-arms the same text', async () => {
+    const { result } = renderHook(() => useSummarization());
+
+    act(() => result.current.triggerSummarize('alpha'));
+    await advance(500);
+    await act(async () => {});
+    expect(result.current.summary).toBe('SUM(alpha)');
+
+    // A pending debounce for a newer text is cancelled by the clear.
+    act(() => result.current.triggerSummarize('beta'));
+    act(() => result.current.clearSummary());
+    expect(result.current.summary).toBe('');
+    await advance(1000);
+    expect(h.summarizeMock).toHaveBeenCalledTimes(1); // beta never fired
+
+    // The previously summarized text can summarize again (dedupe was reset).
+    act(() => result.current.triggerSummarize('alpha'));
+    await advance(500);
+    await act(async () => {});
+    expect(h.summarizeMock).toHaveBeenCalledTimes(2);
+    expect(result.current.summary).toBe('SUM(alpha)');
+  });
+
+  it('a summarize resolving after clearSummary does not resurrect the old summary', async () => {
+    let resolve!: (v: string) => void;
+    h.summarizeMock.mockImplementationOnce(
+      () => new Promise<string>((r) => { resolve = r; })
+    );
+    const { result } = renderHook(() => useSummarization());
+
+    act(() => result.current.triggerSummarize('alpha'));
+    await advance(500); // debounce fired; summarize is now in flight
+
+    act(() => result.current.clearSummary());
+    expect(result.current.isSummarizing).toBe(false);
+
+    await act(async () => {
+      resolve('STALE SUMMARY');
+      await Promise.resolve();
+    });
+
+    expect(result.current.summary).toBe('');
+    expect(result.current.isSummarizing).toBe(false);
+  });
 });

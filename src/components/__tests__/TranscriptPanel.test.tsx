@@ -1,0 +1,87 @@
+// Vitest globals are available - no explicit imports needed
+import '@testing-library/jest-dom';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { TranscriptPanel } from '../TranscriptPanel';
+
+// ---------------------------------------------------------------------------
+// TranscriptPanel (Live Transcribe page, capture side) — first suite.
+// Streaming partials arrive as `streaming-*` entries and must be visibly
+// distinct; Clear/Save are gated on having content.
+// ---------------------------------------------------------------------------
+
+vi.mock('@/components/SelectableText', () => ({
+  SelectableText: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+type Props = React.ComponentProps<typeof TranscriptPanel>;
+
+function renderPanel(over: Partial<Props> = {}) {
+  const props: Props = {
+    transcriptMessages: [],
+    isTranscribing: false,
+    sourceLanguage: 'en',
+    targetLanguage: 'ja',
+    onSave: vi.fn(),
+    onClear: vi.fn(),
+    ...over,
+  };
+  return { ...render(<TranscriptPanel {...props} />), props };
+}
+
+const msg = (id: string, text: string) => ({ id, text, timestamp: new Date('2026-01-01T10:00:00Z') });
+
+describe('TranscriptPanel', () => {
+  it('empty idle: shows the placeholder and both actions disabled', () => {
+    renderPanel();
+    expect(screen.getByText('No transcript yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Clear/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+  });
+
+  it('empty while transcribing: says Transcribing…', () => {
+    renderPanel({ isTranscribing: true });
+    expect(screen.getByText('Transcribing…')).toBeInTheDocument();
+  });
+
+  it('renders finals and a distinct streaming partial', () => {
+    const { container } = renderPanel({
+      isTranscribing: true,
+      transcriptMessages: [msg('m1', 'Hello world'), msg('streaming-1', 'second utt')],
+    });
+
+    expect(screen.getByText('Hello world')).toBeInTheDocument();
+    expect(screen.getByText('second utt')).toBeInTheDocument();
+    expect(screen.queryByText('No transcript yet.')).not.toBeInTheDocument();
+
+    // The streaming entry gets the amber treatment + the pulsing ellipsis.
+    const streaming = screen.getByText('second utt').parentElement!;
+    expect(streaming.className).toContain('border-amber-200');
+    const final = screen.getByText('Hello world').parentElement!;
+    expect(final.className).not.toContain('border-amber-200');
+  });
+
+  it('Clear and Save are enabled with content and call back', () => {
+    const { props } = renderPanel({ transcriptMessages: [msg('m1', 'hi')] });
+
+    fireEvent.click(screen.getByRole('button', { name: /Clear/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    expect(props.onClear).toHaveBeenCalledTimes(1);
+    expect(props.onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('auto-scrolls to the bottom on new content while the user is near the bottom', () => {
+    const { rerender, container, props } = renderPanel({ transcriptMessages: [msg('m1', 'one')] });
+    const scroller = container.querySelector('.overflow-auto') as HTMLElement;
+    Object.defineProperty(scroller, 'scrollHeight', { value: 500, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true });
+    let top = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => { top = v; },
+    });
+
+    rerender(<TranscriptPanel {...props} transcriptMessages={[msg('m1', 'one'), msg('m2', 'two')]} />);
+    expect(top).toBe(500);
+  });
+});

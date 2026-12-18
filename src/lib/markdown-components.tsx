@@ -1,5 +1,5 @@
 // Shared markdown components for consistent GFM rendering
-// Used by SummaryPanel and OutputPanel
+// Used by SummaryPanel
 
 import type { Components } from 'react-markdown';
 

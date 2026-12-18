@@ -1,5 +1,4 @@
 // Summary panel component showing meeting summary
-// Extracted from OutputPanel for the new layout
 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';

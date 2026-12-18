@@ -58,6 +58,7 @@ export default function Home() {
     selectedMicDevice,
     selectedSystemDevice,
     setRecording,
+    setProcessing,
   } = useTranscribeState();
 
   // Derived language for API — always the full locale the STT server accepts
@@ -138,36 +139,40 @@ export default function Home() {
     summary,
     isSummarizing,
     triggerSummarize,
+    clearSummary,
   } = useSummarization();
   
   // Connect Tauri audio capture to transcription (desktop only)
   useEffect(() => {
-    if (!isDesktop) {
-      console.log('[Page] Not desktop mode, skipping Tauri audio setup');
-      return;
-    }
-    
-    console.error('[Page] Setting up Tauri audio chunk callback');
-    setOnAudioChunk((pcm16: Int16Array, sampleRate: number, source: string) => {
-      console.error('[Page] Audio chunk received, samples:', pcm16.length, 'rate:', sampleRate, 'source:', source);
+    if (!isDesktop) return;
+
+    // No per-chunk logging here: this callback fires ~6×/s on desktop, and
+    // the old console.error lines flooded the console / dev overlay
+    // (2026-12-18 scan).
+    setOnAudioChunk((pcm16: Int16Array) => {
       sendAudioData(pcm16);
     });
   }, [isDesktop, setOnAudioChunk, sendAudioData]);
 
-  // Reset recording state and stop audio capture on unmount to prevent stale state
-  // This handles the case where user navigates away while recording
+  // Reset recording state and stop audio capture on UNMOUNT ONLY — this is
+  // the "user navigated away while recording" path. The old effect listed
+  // isRecording / stopTranscription / stopCapture in its deps, so its cleanup
+  // ran on every recording toggle: a SECOND stopTranscription() (and, on
+  // desktop, stopCapture()) fired right after every Stop click (2026-12-18
+  // scan). The latest values live in a ref; the cleanup effect has no deps.
+  const unmountCleanupRef = useRef<() => void>(() => {});
   useEffect(() => {
-    return () => {
-      if (isRecording) {
-        setRecording(false);
-        stopTranscription();
-        // In desktop mode, also stop Tauri audio capture
-        if (isDesktop) {
-          stopCapture();
-        }
+    unmountCleanupRef.current = () => {
+      if (!isRecording) return;
+      setRecording(false);
+      stopTranscription();
+      // In desktop mode, also stop Tauri audio capture
+      if (isDesktop) {
+        void stopCapture();
       }
     };
-  }, [isRecording, setRecording, stopTranscription, isDesktop, stopCapture]);
+  });
+  useEffect(() => () => unmountCleanupRef.current(), []);
 
   // ---------------------------------------------------------------------
   // Effects
@@ -275,41 +280,51 @@ export default function Home() {
     }
   }, [isRecording, translation, transcript, translationNeeded, triggerSummarize]);
 
+  const isProcessing = isTranscribing || isTranslating;
+
+  // Publish the processing state into the transcribe store: CapturePanel
+  // reads it to show "Processing…" and to keep Start disabled while the
+  // pipeline settles. Nothing wrote isProcessing before, so that UI state
+  // was permanently false (2026-12-18 scan).
+  useEffect(() => {
+    setProcessing(isProcessing);
+  }, [isProcessing, setProcessing]);
+
   // ---------------------------------------------------------------------
   // Handlers
   // ---------------------------------------------------------------------
 
   const handleStartRecording = useCallback(async () => {
-    console.error('[Page] handleStartRecording called, isDesktop:', isDesktop);
-    
     if (activePanel === 'summary') {
       setActivePanel('translation');
     }
     setRecording(true);
+
+    // A new recording is a fresh session: the transcription hook wipes the
+    // transcript/messages on start, so drop the stale translation + summary
+    // alongside it (they used to linger until new text arrived; 2026-12-18
+    // scan).
+    clearTranslation();
+    clearSummary();
     
     // Use refs to get the latest values (avoids stale closure issues)
     const currentCaptureMode = captureModeRef.current;
     const currentMicDevice = selectedMicDeviceRef.current;
     const currentSystemDevice = selectedSystemDeviceRef.current;
     
-    console.error('[Page] Capture mode:', currentCaptureMode, 'mic:', currentMicDevice, 'system:', currentSystemDevice);
-    
     try {
       // Start transcription WebSocket connection
       await startTranscription();
-      console.error('[Page] Transcription started');
       
       // In desktop mode, also start Tauri audio capture
       if (isDesktop) {
-        console.error('[Page] Starting Tauri audio capture...');
         await startCapture(currentCaptureMode, currentMicDevice || undefined, currentSystemDevice || undefined);
-        console.error('[Page] Tauri audio capture started');
       }
     } catch (err) {
       console.error('[Page] Failed to start recording:', err);
       setRecording(false);
     }
-  }, [activePanel, startTranscription, isDesktop, startCapture, setActivePanel, setRecording]);
+  }, [activePanel, startTranscription, isDesktop, startCapture, setActivePanel, setRecording, clearTranslation, clearSummary]);
 
   const handleStopRecording = useCallback(async () => {
     setRecording(false);
@@ -342,14 +357,16 @@ export default function Home() {
   }, [translationMessages]);
 
   const handleTranscriptClear = useCallback(() => {
+    // Translation and summary are derived from the transcript — clearing the
+    // source must clear them too instead of leaving stale text on screen.
     clearTranscript();
-  }, [clearTranscript]);
+    clearTranslation();
+    clearSummary();
+  }, [clearTranscript, clearTranslation, clearSummary]);
 
   const handleTranslationClear = useCallback(() => {
     clearTranslation();
   }, [clearTranslation]);
-
-  const isProcessing = isTranscribing || isTranslating;
 
   // ---------------------------------------------------------------------
   // Render

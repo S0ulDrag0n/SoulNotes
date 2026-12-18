@@ -36,7 +36,7 @@
 
 import { int16ToBase64 } from '@/utils/audio';
 import { downsample24to16 } from '@/lib/vad-service';
-import { REALTIME_AUDIO, API_ROUTES } from '@/lib/constants';
+import { REALTIME_AUDIO, API_ROUTES, toSttLocale } from '@/lib/constants';
 import type {
   SttBackend,
   SttCheckHealthParams,
@@ -206,6 +206,18 @@ class AudioCppSocket implements SttSocketLike {
   private readonly resampler = new StreamResampler24to16();
 
   constructor(private readonly params: SttServerParams) {
+    // Canonical ASR prompt code at the seam (constants.toSttLocale): UI
+    // language codes are bare ('ja', 'fr', 'pt'), while the audio.cpp server
+    // prompt table expects region forms for several of them ('ja-JP',
+    // 'fr-FR', 'pt-BR', ...) and SILENTLY drops unknown bare prompts. Only
+    // useConversation mapped its language before; the Transcribe page sent
+    // bare codes straight through, so picking French/Japanese/etc. there
+    // produced an empty transcript (2026-12-18 scan). Normalize once here so
+    // every current and future caller agrees on the wire pin. Unknown codes
+    // (toSttLocale -> '') keep their raw value for the legacy zh-variant
+    // aliases that normalizeAsrLanguage still owns.
+    const canonical = toSttLocale(params.language ?? '');
+    this.params = { ...params, language: canonical || params.language };
     // OPEN is gated on a cheap GET /health (ms) so the hook's open-promise
     // rejects fast when the server is down (reconnect loop owns recovery).
     void this.openWhenHealthy();
