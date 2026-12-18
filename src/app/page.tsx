@@ -10,7 +10,6 @@ import { bootstrapDesktopAudio } from '@/lib/desktop-bootstrap';
 import { useRealtimeTranscription } from '@/hooks/useRealtimeTranscription';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSummarization } from '@/hooks/useSummarization';
-import { useTheme } from '@/hooks/useTheme';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
 import { useTauriAudioCapture } from '@/hooks/useTauriAudioCapture';
 import {
@@ -34,9 +33,6 @@ import { SummaryPanel } from '@/components/SummaryPanel';
 export default function Home() {
   // Platform detection
   const isDesktop = isDesktopMode();
-
-  // Theme from context
-  const { isDarkMode, toggleDarkMode } = useTheme();
 
   // Get state from stores
   const {
@@ -338,10 +334,6 @@ export default function Home() {
     setActivePanel('summary');
   }, [stopTranscription, isDesktop, stopCapture, setActivePanel, setRecording]);
 
-  const handleToggleDarkMode = useCallback(() => {
-    toggleDarkMode();
-  }, [toggleDarkMode]);
-
   const handleSave = useCallback(async (content: string, filename: string) => {
     await saveToFile(content, filename);
   }, []);
@@ -374,7 +366,7 @@ export default function Home() {
   return (
     <div className="sn-page">
       <main className="sn-main">
-        <header className="sn-rise flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <header className="sn-rise flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
           <div>
             <p className="sn-kicker">SoulNotes · Live Studio</p>
             <h1 className="sn-title-xl mt-2">
@@ -391,8 +383,6 @@ export default function Home() {
             isRealtime={isRealtime}
             isTranscribing={isTranscribing}
             isProcessing={isProcessing}
-            isDarkMode={isDarkMode}
-            onToggleDarkMode={handleToggleDarkMode}
           />
         </header>
 

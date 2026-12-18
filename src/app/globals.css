@@ -269,9 +269,11 @@ body::-webkit-scrollbar-track,
   .sn-kicker {
     font-size: 0.7rem;
     font-weight: 600;
-    letter-spacing: 0.3em;
+    letter-spacing: 0.2em;
+    line-height: 1.35;
     text-transform: uppercase;
     color: var(--sn-muted);
+    text-wrap: balance;
   }
   .sn-title-xl {
     font-size: clamp(1.9rem, 3.6vw, 2.85rem);
@@ -680,6 +682,12 @@ canvas {
 }
 
 @media (max-width: 640px) {
+  /* Wide tracking on the eyebrow/kicker wraps or clips on narrow phones —
+     keep the label on one line down to 320px. */
+  .sn-kicker {
+    font-size: 0.65rem;
+    letter-spacing: 0.13em;
+  }
   /* iOS Safari zooms the page when focusing an input below 16px. */
   .sn-input,
   input,

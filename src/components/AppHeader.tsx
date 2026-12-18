@@ -5,7 +5,8 @@ import { ModeTab } from './ModeTab';
 import { SettingsModal } from './SettingsModal';
 import { useState } from 'react';
 import { isDesktopMode } from '@/utils/platform';
-import { MicIcon, MessageIcon, LayersIcon, BarChartIcon, SettingsIcon } from './icons';
+import { useTheme } from '@/hooks/useTheme';
+import { MicIcon, MessageIcon, LayersIcon, BarChartIcon, SettingsIcon, SunIcon, MoonIcon } from './icons';
 
 const MODES = [
   {
@@ -39,6 +40,7 @@ export function AppHeader() {
   const pathname = usePathname();
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const isDesktop = isDesktopMode();
+  const { isDarkMode, toggleDarkMode } = useTheme();
 
   const handleModeClick = (path: string) => {
     router.push(path);
@@ -86,7 +88,17 @@ export function AppHeader() {
           </nav>
 
           {/* Right side buttons */}
-          <div className="flex items-center justify-end gap-2 justify-self-end">
+          <div className="flex items-center justify-end gap-1.5 justify-self-end">
+            {/* Theme toggle - available from every mode */}
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              className="sn-btn sn-btn-ghost sn-btn-icon"
+              title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {isDarkMode ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+            </button>
             {/* Settings button - only in desktop mode */}
             {isDesktop && (
               <button

@@ -22,8 +22,6 @@ function renderBar(over: Partial<Props> = {}) {
     isRealtime: false,
     isTranscribing: false,
     isProcessing: false,
-    isDarkMode: false,
-    onToggleDarkMode: vi.fn(),
     ...over,
   };
   return render(<StatusBar {...props} />);
@@ -81,8 +79,6 @@ describe('StatusBar', () => {
         isRealtime={false}
         isTranscribing={false}
         isProcessing={false}
-        isDarkMode={false}
-        onToggleDarkMode={vi.fn()}
       />
     );
 
@@ -95,19 +91,19 @@ describe('StatusBar', () => {
         isRealtime={true}
         isTranscribing={false}
         isProcessing={false}
-        isDarkMode={false}
-        onToggleDarkMode={vi.fn()}
       />
     );
     expect(screen.getByText('Realtime')).toBeInTheDocument();
   });
 
-  it('desktop badge and the theme toggle label/callback', () => {
-    const onToggleDarkMode = vi.fn();
-    renderBar({ isDesktop: true, isDarkMode: true, onToggleDarkMode });
+  it('shows the desktop badge in desktop mode', () => {
+    renderBar({ isDesktop: true });
 
     expect(screen.getByText('Desktop Mode')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Light Mode' }));
-    expect(onToggleDarkMode).toHaveBeenCalledTimes(1);
+  });
+
+  it('theme switching lives in the header, not the status bar', () => {
+    renderBar();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

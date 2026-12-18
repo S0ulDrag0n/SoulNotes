@@ -2,15 +2,12 @@
 // Refactored to use Zustand stores
 
 import { useTranscribeState } from '@/stores/transcribeStore';
-import { MoonIcon, SunIcon } from './icons';
 
 interface StatusBarProps {
   isDesktop: boolean;
   isRealtime: boolean;
   isTranscribing: boolean;
   isProcessing: boolean;
-  isDarkMode: boolean;
-  onToggleDarkMode: () => void;
 }
 
 export function StatusBar({
@@ -18,22 +15,12 @@ export function StatusBar({
   isRealtime,
   isTranscribing,
   isProcessing,
-  isDarkMode,
-  onToggleDarkMode,
 }: StatusBarProps) {
   // Get recording state from store
   const { isRecording } = useTranscribeState();
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        onClick={onToggleDarkMode}
-        className="sn-chip cursor-pointer transition hover:border-[var(--sn-border-strong)] hover:text-[var(--sn-ink)]"
-      >
-        {isDarkMode ? <SunIcon size={13} /> : <MoonIcon size={13} />}
-        {isDarkMode ? 'Light Mode' : 'Dark Mode'}
-      </button>
       {isDesktop && (
         <span className="sn-chip sn-chip-accent">
           Desktop Mode

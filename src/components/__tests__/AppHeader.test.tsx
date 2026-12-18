@@ -6,6 +6,8 @@ import { AppHeader } from '../AppHeader';
 // Mock next/navigation
 const mockPush = vi.fn();
 const mockPathname = vi.fn(() => '/');
+const mockToggleDarkMode = vi.fn();
+let mockIsDarkMode = true;
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -14,10 +16,18 @@ vi.mock('next/navigation', () => ({
   usePathname: () => mockPathname(),
 }));
 
+vi.mock('@/hooks/useTheme', () => ({
+  useTheme: () => ({
+    isDarkMode: mockIsDarkMode,
+    toggleDarkMode: mockToggleDarkMode,
+  }),
+}));
+
 describe('AppHeader', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPathname.mockReturnValue('/');
+    mockIsDarkMode = true;
   });
 
   it('should render the logo', () => {
@@ -80,5 +90,22 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByText('Transcribe'));
     
     expect(mockPush).toHaveBeenCalledWith('/');
+  });
+
+  it('offers a theme toggle from every mode (dark -> light)', () => {
+    render(<AppHeader />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to light mode' }));
+
+    expect(mockToggleDarkMode).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a theme toggle from every mode (light -> dark)', () => {
+    mockIsDarkMode = false;
+    render(<AppHeader />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+
+    expect(mockToggleDarkMode).toHaveBeenCalledTimes(1);
   });
 });
