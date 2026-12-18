@@ -74,19 +74,20 @@ export default function ConversationPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(1200px_circle_at_15%_-10%,#fff3c4_0%,#f7efe2_38%,#efe8da_100%)] text-[#1f1c16] dark:bg-[radial-gradient(1200px_circle_at_15%_-10%,#2a2117_0%,#13100c_45%,#0c0a08_100%)] dark:text-[#f6f1e6]">
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <div className="mb-6">
-          <h1 className="text-2xl font-semibold text-[#1b1a16] dark:text-[#f4e9da]">
+    <div className="sn-page">
+      <main className="sn-main sn-main-md">
+        <div className="sn-rise mb-6">
+          <p className="sn-kicker">SoulNotes · Speak</p>
+          <h1 className="sn-title-lg mt-2">
             AI Conversation Partner
           </h1>
-          <p className="text-sm text-[#524637] dark:text-[#c8b7a0]">
+          <p className="sn-subtitle mt-1.5">
             Practice speaking with an AI that adapts to your level
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-200">
+          <div role="alert" className="sn-alert sn-alert-error mb-4">
             {error}
           </div>
         )}
@@ -97,7 +98,7 @@ export default function ConversationPage() {
           <>
             {/* Audio Device Selector - Only in desktop mode */}
             {isDesktop && (
-              <div className="mb-4">
+              <div className="sn-card mb-4 p-4">
                 <AudioDeviceSelector
                   isDesktop={isDesktop}
                   micDevices={micDevices}

@@ -75,23 +75,29 @@ export function ConversationSession({
   const scenarioConfig = SCENARIO_CONFIGS[session.scenario];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="sn-stagger flex flex-col gap-4">
       {/* Session Info */}
-      <div className="flex items-center justify-between rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+      <div className="sn-card flex items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-3">
-          <span className="text-2xl">{scenarioConfig?.icon || '✨'}</span>
+          <span
+            aria-hidden="true"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-2xl"
+          >
+            {scenarioConfig?.icon || '✨'}
+          </span>
           <div>
-            <p className="font-medium text-[#1f1c16] dark:text-[#f3e9d8]">
+            <p className="font-semibold text-[var(--sn-ink)]">
               {scenarioConfig?.name || session.scenario.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
             </p>
-            <p className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+            <p className="text-sm sn-muted">
               {session.language.toUpperCase()} • {session.difficulty}
             </p>
           </div>
         </div>
         <button
+          type="button"
           onClick={onEndSession}
-          className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/20"
+          className="sn-btn sn-btn-danger sn-btn-sm"
         >
           End Session
         </button>
@@ -100,8 +106,8 @@ export function ConversationSession({
       {/* Deck picker for vocabulary chips: the "+" chips in AI replies save
           into THIS deck. It had no UI in the session view, so a profile with
           no deck selected hit a dead end on every chip (2026-12-18). */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d7c7a7] bg-white/70 px-4 py-2 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-        <span className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+      <div className="sn-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <span className="text-sm sn-muted">
           Save new words to:
         </span>
         <LanguageDeckSelector
@@ -113,12 +119,15 @@ export function ConversationSession({
       </div>
 
       {/* Messages */}
-      <div className="h-[400px] overflow-y-auto rounded-2xl border border-black/10 bg-white/80 p-4 dark:border-white/10 dark:bg-[#15120d]/85">
+      <div className="sn-card sn-scroll flex h-[400px] flex-col overflow-y-auto">
         {session.messages.length === 0 && !liveTranscript ? (
           <div className="flex h-full items-center justify-center">
-            <p className="text-center text-[#8b7a5a] dark:text-[#6b5a3f]">
-              Tap 🎤 Speak to answer by voice, or type a message below
-            </p>
+            <div className="text-center">
+              <div className="sn-float mb-3 text-4xl" aria-hidden="true">💬</div>
+              <p className="text-center sn-muted">
+                Tap 🎤 Speak to answer by voice, or type a message below
+              </p>
+            </div>
           </div>
         ) : (
           <>
@@ -147,9 +156,10 @@ export function ConversationSession({
                 (2026-12-18 feedback). */}
             {liveTranscript && (
               <div className="mt-4 flex justify-end" data-testid="live-transcript">
-                <div className="max-w-[80%] rounded-2xl border border-dashed border-[#f3b34b] bg-[#1f1c16]/80 px-4 py-3 text-[#f6e9cc] dark:border-amber-500 dark:bg-[#2a2218] dark:text-[#f0e6d5]">
+                <div className="sn-pop max-w-[80%] rounded-2xl border border-dashed border-[var(--sn-accent)] bg-[var(--sn-accent-bg)] px-4 py-3 text-[var(--sn-ink)]">
                   <p className="whitespace-pre-wrap">{liveTranscript}</p>
-                  <p className="mt-1 text-xs opacity-70">
+                  <p className="mt-1 flex items-center gap-1.5 text-xs sn-muted">
+                    {isRecording && <span className="sn-live-dot" aria-hidden="true" />}
                     {isRecording ? 'Listening…' : 'Sending…'}
                   </p>
                 </div>
@@ -160,14 +170,14 @@ export function ConversationSession({
         <div ref={messagesEndRef} />
         
         {isProcessing && (
-          <div className="mt-4 flex items-center gap-2 text-[#8b7a5a] dark:text-[#6b5a3f]">
-            <div className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+          <div className="mt-4 flex items-center gap-2 sn-muted">
+            <div className="h-2 w-2 animate-pulse rounded-full bg-[var(--sn-accent-2)]" />
             <span className="text-sm">AI is thinking...</span>
           </div>
         )}
         
         {isSpeaking && (
-          <div className="mt-4 flex items-center gap-2 text-[#8b7a5a] dark:text-[#6b5a3f]">
+          <div className="mt-4 flex items-center gap-2 sn-muted">
             <span className="text-sm">🔊 Speaking...</span>
           </div>
         )}
@@ -183,11 +193,7 @@ export function ConversationSession({
             aria-label={isRecording ? 'Stop recording and send your reply' : 'Start recording your reply'}
             aria-pressed={isRecording}
             title={isRecording ? 'Stop recording and send' : 'Speak your reply'}
-            className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${
-              isRecording
-                ? 'animate-pulse bg-red-500 text-white'
-                : 'bg-[#1f1c16] text-[#f6e9cc] hover:bg-[#342d22] dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]'
-            } disabled:cursor-not-allowed disabled:opacity-50`}
+            className={`sn-btn h-12 shrink-0 px-4 ${isRecording ? 'sn-btn-rec' : 'sn-btn-primary'}`}
           >
             <span aria-hidden="true">{isRecording ? '⏹️' : '🎤'}</span>
             <span>{isRecording ? 'Stop & send' : 'Speak'}</span>
@@ -201,12 +207,13 @@ export function ConversationSession({
               onKeyDown={handleKeyDown}
               placeholder="Type your message..."
               disabled={isProcessing || isSpeaking}
-              className="flex-1 rounded-xl border border-[#d7c7a7] bg-white px-4 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+              className="sn-input h-12 flex-1 px-4"
             />
             <button
+              type="button"
               onClick={handleSendText}
               disabled={!textInput.trim() || isProcessing || isSpeaking}
-              className="rounded-xl bg-[#1f1c16] px-6 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+              className="sn-btn sn-btn-primary h-12 px-6"
             >
               Send
             </button>
@@ -218,7 +225,7 @@ export function ConversationSession({
         <p
           role="status"
           aria-live="polite"
-          className={`mt-2 text-xs ${isRecording ? 'font-medium text-red-600 dark:text-red-400' : 'text-[#8b7a5a] dark:text-[#6b5a3f]'}`}
+          className={`mt-2 text-xs ${isRecording ? 'sn-status-rec font-medium' : 'sn-faint'}`}
         >
           {isRecording
             ? '● Recording… speak now, then tap Stop & send.'
@@ -243,22 +250,22 @@ function MessageBubble({
   const isUser = message.role === 'user';
   
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[80%] rounded-2xl px-4 py-3 ${
+    <div className={`sn-pop flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-[80%] rounded-2xl px-4 py-3 shadow-sm ${
         isUser
-          ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-          : 'bg-[#efe0c3] text-[#1f1c16] dark:bg-[#2a2218] dark:text-[#f0e6d5]'
+          ? 'sn-bg-grad text-[var(--sn-accent-ink)]'
+          : 'border border-[var(--sn-border)] bg-[var(--sn-surface-2)] text-[var(--sn-ink)]'
       }`}>
         <p className="whitespace-pre-wrap">{message.content}</p>
         
         {/* Corrections */}
         {message.corrections && message.corrections.length > 0 && (
-          <div className="mt-2 space-y-1 border-t border-black/10 pt-2 dark:border-white/10">
+          <div className="mt-2 space-y-1 border-t border-current/15 pt-2">
             {message.corrections.map((correction, i) => (
               <div key={i} className="text-xs">
                 <span className="line-through opacity-60">{correction.original}</span>
                 <span className="mx-1">→</span>
-                <span className="font-medium text-green-700 dark:text-green-400">
+                <span className={`font-medium ${isUser ? '' : 'text-[var(--sn-ok)]'}`}>
                   {correction.corrected}
                 </span>
                 <p className="mt-0.5 opacity-70">{correction.explanation}</p>
@@ -269,12 +276,13 @@ function MessageBubble({
         
         {/* Vocabulary */}
         {message.vocabulary && message.vocabulary.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1 border-t border-black/10 pt-2 dark:border-white/10">
+          <div className="mt-2 flex flex-wrap gap-1 border-t border-current/15 pt-2">
             {message.vocabulary.map((vocab, i) => (
               <button
                 key={i}
+                type="button"
                 onClick={() => onSaveVocabulary(vocab.word, vocab.translation, vocab.context)}
-                className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 transition hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                className={`sn-chip cursor-pointer transition hover:-translate-y-px ${isUser ? 'border-white/30 bg-white/15 text-[var(--sn-accent-ink)]' : 'sn-chip-accent'}`}
               >
                 {vocab.word} - {vocab.translation} +
               </button>

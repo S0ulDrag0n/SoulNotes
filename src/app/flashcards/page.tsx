@@ -25,29 +25,28 @@ export default function FlashcardsPage() {
   const [activeView, setActiveView] = useState<'review' | 'manage'>('review');
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(1200px_circle_at_15%_-10%,#fff3c4_0%,#f7efe2_38%,#efe8da_100%)] text-[#1f1c16] dark:bg-[radial-gradient(1200px_circle_at_15%_-10%,#2a2117_0%,#13100c_45%,#0c0a08_100%)] dark:text-[#f6f1e6]">
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-6 flex items-center justify-between">
+    <div className="sn-page">
+      <main className="sn-main">
+        <div className="sn-rise mb-6 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-[#1b1a16] dark:text-[#f4e9da]">
+            <p className="sn-kicker">SoulNotes · Review</p>
+            <h1 className="sn-title-lg mt-2">
               Flashcards
             </h1>
-            <p className="text-sm text-[#524637] dark:text-[#c8b7a0]">
+            <p className="sn-subtitle mt-1.5">
               Review vocabulary with spaced repetition
             </p>
           </div>
         </div>
 
-        {/* Gamification Stats Bar */}
-        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-lg border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+        {/* Gamification Stats */}
+        <div className="sn-stagger mb-6 grid gap-4 sm:grid-cols-3">
           <StreakDisplay />
-          <div className="h-8 w-px bg-[#d7c7a7] dark:bg-[#3b2f1d]" />
           <XPDisplay />
-          <div className="h-8 w-px bg-[#d7c7a7] dark:bg-[#3b2f1d]" />
           <AchievementsDisplay />
         </div>
 
-        <div className="mb-6 flex items-center justify-end gap-4">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <LanguageDeckSelector
             decks={decks}
             currentDeck={currentDeck}
@@ -55,16 +54,12 @@ export default function FlashcardsPage() {
             onCreate={createDeck}
           />
           
-          <div className="flex rounded-lg border border-[#d7c7a7] bg-white/70 p-1 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+          <div className="sn-tabs">
             <button
               type="button"
               onClick={() => setActiveView('review')}
               aria-pressed={activeView === 'review'}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                activeView === 'review'
-                  ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-                  : 'text-[#5c4d39] dark:text-[#d6c5ad]'
-              }`}
+              className={`sn-tab ${activeView === 'review' ? 'sn-tab-active' : ''}`}
             >
               Review
             </button>
@@ -72,11 +67,7 @@ export default function FlashcardsPage() {
               type="button"
               onClick={() => setActiveView('manage')}
               aria-pressed={activeView === 'manage'}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                activeView === 'manage'
-                  ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-                  : 'text-[#5c4d39] dark:text-[#d6c5ad]'
-              }`}
+              className={`sn-tab ${activeView === 'manage' ? 'sn-tab-active' : ''}`}
             >
               Manage
             </button>
@@ -84,7 +75,7 @@ export default function FlashcardsPage() {
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-200">
+          <div role="alert" className="sn-alert sn-alert-error mb-4">
             {error}
           </div>
         )}
@@ -95,7 +86,7 @@ export default function FlashcardsPage() {
             aria-label="Loading flashcards"
             className="flex min-h-[400px] items-center justify-center"
           >
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1f1c16] border-t-transparent dark:border-[#f6e9cc]" />
+            <span className="sn-spinner" />
           </div>
         ) : activeView === 'review' ? (
           <FlashcardReview deck={currentDeck} items={items} />

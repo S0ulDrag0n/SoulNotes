@@ -78,14 +78,15 @@ export default function DashboardPage() {
   }, [selectedLanguage]);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(1200px_circle_at_15%_-10%,#fff3c4_0%,#f7efe2_38%,#efe8da_100%)] text-[#1f1c16] dark:bg-[radial-gradient(1200px_circle_at_15%_-10%,#2a2117_0%,#13100c_45%,#0c0a08_100%)] dark:text-[#f6f1e6]">
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-6 flex items-center justify-between">
+    <div className="sn-page">
+      <main className="sn-main">
+        <div className="sn-rise mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-[#1b1a16] dark:text-[#f4e9da]">
+            <p className="sn-kicker">SoulNotes · Insights</p>
+            <h1 className="sn-title-lg mt-2">
               Dashboard
             </h1>
-            <p className="text-sm text-[#524637] dark:text-[#c8b7a0]">
+            <p className="sn-subtitle mt-1.5">
               Track your language learning progress
             </p>
           </div>
@@ -95,7 +96,7 @@ export default function DashboardPage() {
               value={selectedLanguage}
               onChange={(e) => setSelectedLanguage(e.target.value)}
               aria-label="Select language"
-              className="rounded-lg border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+              className="sn-input w-auto min-w-[7rem]"
             >
               {availableLanguages.map((lang) => (
                 <option key={lang} value={lang}>{lang.toUpperCase()}</option>
@@ -110,28 +111,29 @@ export default function DashboardPage() {
             aria-label="Loading dashboard"
             className="flex min-h-[400px] items-center justify-center"
           >
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1f1c16] border-t-transparent dark:border-[#f6e9cc]" />
+            <span className="sn-spinner" />
           </div>
         ) : error ? (
           <div className="flex min-h-[400px] items-center justify-center">
-            <div className="text-center">
-              <div className="mb-4 text-4xl">⚠️</div>
-              <h2 className="mb-2 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+            <div className="sn-card sn-card-pad max-w-md text-center">
+              <div className="sn-float mb-4 text-4xl" aria-hidden="true">⚠️</div>
+              <h2 className="mb-2 text-lg font-semibold tracking-tight text-[var(--sn-ink)]">
                 Something went wrong
               </h2>
-              <p className="mb-4 text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+              <p className="mb-4 text-sm sn-muted">
                 {error}
               </p>
               <button
+                type="button"
                 onClick={() => window.location.reload()}
-                className="rounded-lg bg-[#1f1c16] px-4 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+                className="sn-btn sn-btn-primary"
               >
                 Refresh Page
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="sn-stagger grid gap-6 lg:grid-cols-3">
             {/* Left Column - Stats */}
             <div className="space-y-6">
               <StreakDisplay />
@@ -148,11 +150,11 @@ export default function DashboardPage() {
               )}
 
               {!currentProfile && (
-                <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-                  <h3 className="mb-4 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+                <div className="sn-card sn-card-pad">
+                  <h3 className="sn-h2 mb-3">
                     Learning Profile
                   </h3>
-                  <p className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+                  <p className="text-sm sn-muted">
                     Start practicing to build your learning profile. Your strengths and areas for improvement will appear here.
                   </p>
                 </div>

@@ -9,11 +9,11 @@ interface WeeklyProgressChartProps {
 export function WeeklyProgressChart({ data }: WeeklyProgressChartProps) {
   if (!data || data.length === 0) {
     return (
-      <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-        <h3 className="mb-4 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+      <div className="sn-card sn-card-pad">
+        <h3 className="sn-h2 mb-4">
           Weekly Progress
         </h3>
-        <p className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+        <p className="text-sm sn-muted">
           No progress data available yet. Start practicing to see your progress!
         </p>
       </div>
@@ -38,45 +38,48 @@ export function WeeklyProgressChart({ data }: WeeklyProgressChartProps) {
   };
 
   return (
-    <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-      <h3 className="mb-4 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+    <div className="sn-card sn-card-pad">
+      <h3 className="sn-h2 mb-4">
         Weekly Progress
       </h3>
 
       {/* Summary Stats */}
-      <div className="mb-4 grid grid-cols-3 gap-4">
-        <div className="text-center">
-          <p className="text-2xl font-bold text-[#1f1c16] dark:text-[#f3e9d8]">
+      <div className="mb-5 grid grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+          <p className="text-2xl font-bold tracking-tight text-[var(--sn-ink)]">
             {totalMinutes}
           </p>
-          <p className="text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">Total Minutes</p>
+          <p className="mt-0.5 text-xs sn-muted">Total Minutes</p>
         </div>
-        <div className="text-center">
-          <p className="text-2xl font-bold text-[#1f1c16] dark:text-[#f3e9d8]">
+        <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+          <p className="text-2xl font-bold tracking-tight text-[var(--sn-ink)]">
             {totalSessions}
           </p>
-          <p className="text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">Sessions</p>
+          <p className="mt-0.5 text-xs sn-muted">Sessions</p>
         </div>
-        <div className="text-center">
-          <p className="text-2xl font-bold text-[#1f1c16] dark:text-[#f3e9d8]">
+        <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+          <p className="text-2xl font-bold tracking-tight sn-gradient-text">
             {avgScore}%
           </p>
-          <p className="text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">Avg Score</p>
+          <p className="mt-0.5 text-xs sn-muted">Avg Score</p>
         </div>
       </div>
 
       {/* Bar Chart - Practice Minutes */}
-      <div className="mb-4">
-        <p className="mb-2 text-xs font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+      <div className="mb-5">
+        <p className="mb-2 text-xs font-medium sn-muted">
           Practice Minutes
         </p>
-        <div className="flex h-24 items-end gap-2">
-          {data.slice().reverse().map((week, index) => {
+        <div className="flex h-28 items-end gap-2">
+          {data.slice().reverse().map((week) => {
             const height = (week.totalMinutes / maxMinutes) * 100;
             return (
-              <div key={week.id} className="flex flex-1 flex-col items-center">
-                <div className="w-full rounded-t bg-amber-500" style={{ height: `${height}%` }} />
-                <span className="mt-1 text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
+              <div key={week.id} className="flex h-full flex-1 flex-col items-center justify-end">
+                <div
+                  className="w-full rounded-t-lg sn-bg-grad transition-all duration-500"
+                  style={{ height: `${height}%` }}
+                />
+                <span className="mt-1 text-xs sn-faint">
                   {formatWeekLabel(week.weekStart)}
                 </span>
               </div>
@@ -87,16 +90,19 @@ export function WeeklyProgressChart({ data }: WeeklyProgressChartProps) {
 
       {/* Sessions Chart */}
       <div>
-        <p className="mb-2 text-xs font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+        <p className="mb-2 text-xs font-medium sn-muted">
           Sessions Completed
         </p>
-        <div className="flex h-16 items-end gap-2">
+        <div className="flex h-20 items-end gap-2">
           {data.slice().reverse().map((week) => {
             const height = (week.sessionsCompleted / maxSessions) * 100;
             return (
-              <div key={week.id} className="flex flex-1 flex-col items-center">
-                <div className="w-full rounded-t bg-blue-500" style={{ height: `${height}%` }} />
-                <span className="mt-1 text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
+              <div key={week.id} className="flex h-full flex-1 flex-col items-center justify-end">
+                <div
+                  className="w-full rounded-t-lg bg-[var(--sn-accent-2)] opacity-80 transition-all duration-500"
+                  style={{ height: `${height}%` }}
+                />
+                <span className="mt-1 text-xs sn-faint">
                   {week.sessionsCompleted}
                 </span>
               </div>
@@ -107,8 +113,8 @@ export function WeeklyProgressChart({ data }: WeeklyProgressChartProps) {
 
       {/* Improvement Indicators */}
       {data.length >= 2 && (
-        <div className="mt-4 border-t border-[#d7c7a7] pt-4 dark:border-[#3b2f1d]">
-          <p className="mb-2 text-xs font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+        <div className="mt-5 border-t border-[var(--sn-border)] pt-4">
+          <p className="mb-2 text-xs font-medium sn-muted">
             Week-over-Week Improvement
           </p>
           <div className="grid grid-cols-4 gap-2">
@@ -126,17 +132,12 @@ export function WeeklyProgressChart({ data }: WeeklyProgressChartProps) {
 function ImprovementIndicator({ label, value }: { label: string; value: number }) {
   const isPositive = value > 0;
   const isNeutral = value === 0;
+  const tone = isPositive ? 'sn-imp-pos' : isNeutral ? 'sn-imp-neutral' : 'sn-imp-neg';
   
   return (
-    <div className="text-center">
-      <p className="text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">{label}</p>
-      <p className={`text-sm font-semibold ${
-        isPositive 
-          ? 'text-green-600 dark:text-green-400' 
-          : isNeutral 
-            ? 'text-[#5c4d39] dark:text-[#c8b7a0]'
-            : 'text-red-600 dark:text-red-400'
-      }`}>
+    <div className="rounded-xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-2 text-center">
+      <p className="text-[11px] sn-faint">{label}</p>
+      <p className={`text-sm font-semibold ${tone}`}>
         {isPositive ? '+' : ''}{value}%
       </p>
     </div>

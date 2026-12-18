@@ -34,12 +34,12 @@ export function AudioDeviceSelector({
   if (microphoneOnly) {
     return (
       <div className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1 text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-          <span>🎤 Microphone Device</span>
+        <label className="sn-field text-xs">
+          <span className="sn-label">🎤 Microphone Device</span>
           <select
             value={selectedMicDevice}
             onChange={(e) => onMicDeviceChange(e.target.value)}
-            className="rounded-lg border border-[#d7c7a7] bg-white px-2 py-1.5 text-xs text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+            className="sn-input max-w-xs"
           >
             {micDevices.map((device) => (
               <option key={device.id} value={device.id}>
@@ -57,55 +57,43 @@ export function AudioDeviceSelector({
 
   return (
     <div className="flex flex-col gap-3">
-      <label className="text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
-        Audio Source
-      </label>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => onCaptureModeChange('microphone')}
-          className={`flex-1 rounded-xl px-3 py-2 text-xs font-medium transition ${
-            captureMode === 'microphone'
-              ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-              : 'border border-[#d7c7a7] text-[#6b5a3f] hover:bg-[#efe0c3] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]'
-          }`}
-        >
-          🎤 Mic
-        </button>
-        <button
-          type="button"
-          onClick={() => onCaptureModeChange('system')}
-          className={`flex-1 rounded-xl px-3 py-2 text-xs font-medium transition ${
-            captureMode === 'system'
-              ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-              : 'border border-[#d7c7a7] text-[#6b5a3f] hover:bg-[#efe0c3] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]'
-          }`}
-        >
-          🔊 System
-        </button>
-        <button
-          type="button"
-          onClick={() => onCaptureModeChange('dual')}
-          className={`flex-1 rounded-xl px-3 py-2 text-xs font-medium transition ${
-            captureMode === 'dual'
-              ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-              : 'border border-[#d7c7a7] text-[#6b5a3f] hover:bg-[#efe0c3] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]'
-          }`}
-        >
-          🎧 Both
-        </button>
+      <div className="sn-field">
+        <span className="sn-label text-sm">Audio Source</span>
+        <div className="sn-tabs w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => onCaptureModeChange('microphone')}
+            className={`sn-tab flex-1 ${captureMode === 'microphone' ? 'sn-tab-active' : ''}`}
+          >
+            🎤 Mic
+          </button>
+          <button
+            type="button"
+            onClick={() => onCaptureModeChange('system')}
+            className={`sn-tab flex-1 ${captureMode === 'system' ? 'sn-tab-active' : ''}`}
+          >
+            🔊 System
+          </button>
+          <button
+            type="button"
+            onClick={() => onCaptureModeChange('dual')}
+            className={`sn-tab flex-1 ${captureMode === 'dual' ? 'sn-tab-active' : ''}`}
+          >
+            🎤 Both
+          </button>
+        </div>
       </div>
 
       {/* Device selection dropdowns */}
-      <div className="grid gap-2">
+      <div className="grid gap-2 sm:grid-cols-2">
         {/* Microphone device selector */}
         {(captureMode === 'microphone' || captureMode === 'dual') && (
-          <label className="flex flex-col gap-1 text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-            <span>🎤 Microphone Device</span>
+          <label className="sn-field text-xs">
+            <span className="sn-label">🎤 Microphone Device</span>
             <select
               value={selectedMicDevice}
               onChange={(e) => onMicDeviceChange(e.target.value)}
-              className="rounded-lg border border-[#d7c7a7] bg-white px-2 py-1.5 text-xs text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+              className="sn-input"
             >
               {micDevices.map((device) => (
                 <option key={device.id} value={device.id}>
@@ -121,12 +109,12 @@ export function AudioDeviceSelector({
 
         {/* System audio device selector */}
         {(captureMode === 'system' || captureMode === 'dual') && (
-          <label className="flex flex-col gap-1 text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-            <span>🔊 System Audio Device</span>
+          <label className="sn-field text-xs">
+            <span className="sn-label">🔊 System Audio Device</span>
             <select
               value={selectedSystemDevice}
               onChange={(e) => onSystemDeviceChange(e.target.value)}
-              className="rounded-lg border border-[#d7c7a7] bg-white px-2 py-1.5 text-xs text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+              className="sn-input"
             >
               {systemDevices.map((device) => (
                 <option key={device.id} value={device.id}>
@@ -141,7 +129,7 @@ export function AudioDeviceSelector({
         )}
       </div>
 
-      <p className="text-xs text-[#8b7a5a] dark:text-[#a08a68]">
+      <p className="text-xs sn-faint">
         {captureMode === 'microphone'
           ? 'Capture from your microphone only'
           : captureMode === 'system'

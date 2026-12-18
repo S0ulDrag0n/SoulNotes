@@ -59,9 +59,9 @@ describe('WeeklyProgressChart', () => {
     expect(screen.getByText('Week-over-Week Improvement')).toBeInTheDocument();
     const grammar = screen.getByText('+5%');
     const vocab = screen.getByText('-2%');
-    expect(grammar.className).toContain('text-green-600');
-    expect(vocab.className).toContain('text-red-600');
-    expect(screen.getByText('0%').className).toContain('text-[#5c4d39]'); // neutral
+    expect(grammar.className).toContain('sn-imp-pos');
+    expect(vocab.className).toContain('sn-imp-neg');
+    expect(screen.getByText('0%').className).toContain('sn-imp-neutral'); // neutral
     expect(screen.getByText('+10%')).toBeInTheDocument();
   });
 

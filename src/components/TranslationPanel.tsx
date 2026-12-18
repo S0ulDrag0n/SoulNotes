@@ -46,23 +46,23 @@ export const TranslationPanel = memo(function TranslationPanel({
   }, [translationMessages]);
 
   return (
-    <div className="flex-1 rounded-2xl border border-black/10 bg-white/80 p-6 shadow-[0_20px_60px_-50px_rgba(51,41,25,0.6)] backdrop-blur dark:border-white/10 dark:bg-[#15120d]/85">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">Translation</h2>
+    <div className="sn-card flex h-full flex-1 flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <h2 className="sn-h2">Translation</h2>
           {isTranslating && (
-            <span className="text-xs font-medium uppercase tracking-[0.2em] text-blue-600 dark:text-blue-400 animate-pulse">
+            <span className="sn-chip sn-chip-accent animate-pulse">
               Translating…
             </span>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2 text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+          <label className="flex items-center gap-2 text-sm font-medium">
             <span className="sr-only">Target Language</span>
             <select
               value={targetLanguage}
               onChange={(event) => onTargetLanguageChange(event.target.value)}
-              className="rounded-lg border border-[#d7c7a7] bg-white px-2 py-1 text-xs text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+              className="sn-input w-auto px-2.5 py-1.5 text-xs"
             >
               <option value="en">English</option>
               <option value="es">Spanish</option>
@@ -78,17 +78,19 @@ export const TranslationPanel = memo(function TranslationPanel({
             </select>
           </label>
           <button
+            type="button"
             onClick={onClear}
             disabled={translationMessages.length === 0}
-            className="rounded-lg border border-[#d7c7a7] bg-white/70 px-2 py-1 text-xs font-medium text-[#6b5a3f] transition hover:bg-[#efe0c3] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#cdbda6] dark:hover:bg-[#2a2218]"
+            className="sn-btn sn-btn-ghost sn-btn-sm"
             title="Clear translation"
           >
             🗑️ Clear
           </button>
           <button
+            type="button"
             onClick={onSave}
             disabled={translationMessages.length === 0}
-            className="rounded-lg border border-[#d7c7a7] bg-white/70 px-2 py-1 text-xs font-medium text-[#6b5a3f] transition hover:bg-[#efe0c3] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#cdbda6] dark:hover:bg-[#2a2218]"
+            className="sn-btn sn-btn-ghost sn-btn-sm"
             title="Save translation to file"
           >
             💾 Save
@@ -101,7 +103,7 @@ export const TranslationPanel = memo(function TranslationPanel({
           const element = event.currentTarget;
           autoScrollRef.current = isNearBottom(element);
         }}
-        className="mt-4 min-h-[160px] max-h-[min(45vh,360px)] overflow-auto"
+        className="sn-scroll mt-4 min-h-[180px] max-h-[min(45vh,360px)] overflow-auto pr-1"
       >
         {translationMessages.length > 0 ? (
           <SelectableText
@@ -112,25 +114,26 @@ export const TranslationPanel = memo(function TranslationPanel({
           >
             <div className="flex flex-col gap-3">
               {translationMessages.map((msg) => {
-                const isTranslating = msg.id.startsWith('translating-');
+                const isStreaming = msg.id.startsWith('translating-');
                 const timeStr = msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
                 return (
                   <div
                     key={msg.id}
-                    className={`flex items-start gap-3 rounded-2xl px-4 py-3 text-sm ${
-                      isTranslating
-                        ? 'bg-blue-50 border border-blue-200 dark:bg-blue-900/30 dark:border-blue-700'
-                        : 'bg-white dark:bg-[#2a2218]/50'
+                    data-streaming={isStreaming ? 'true' : undefined}
+                    className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm transition-colors ${
+                      isStreaming
+                        ? 'sn-streaming-blue'
+                        : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)]'
                     }`}
                   >
-                    <span className="shrink-0 text-xs text-[#a08a68] dark:text-[#8b7355]">
+                    <span className="shrink-0 pt-0.5 font-mono text-[11px] text-[var(--sn-faint)]">
                       {timeStr}
                     </span>
-                    <p className="whitespace-pre-wrap text-[#2a241b] dark:text-[#f0e6d5] flex-1">
+                    <p className="flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">
                       {msg.text}
                     </p>
-                    {isTranslating && (
-                      <span className="text-xs text-blue-600 dark:text-blue-400 animate-pulse">
+                    {isStreaming && (
+                      <span className="animate-pulse text-xs text-[var(--sn-accent-2)]">
                         …
                       </span>
                     )}
@@ -140,7 +143,7 @@ export const TranslationPanel = memo(function TranslationPanel({
             </div>
           </SelectableText>
         ) : (
-          <p className="whitespace-pre-wrap text-sm text-[#2a241b] dark:text-[#f0e6d5]">
+          <p className="whitespace-pre-wrap text-sm sn-muted">
             {isTranslating ? 'Translating…' : 'No translation yet.'}
           </p>
         )}

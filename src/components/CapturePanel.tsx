@@ -65,12 +65,20 @@ export function CapturePanel({
     sttShowDegradedBanner && (sttOnFallback || sttDegraded);
 
   return (
-    <div className="rounded-2xl border border-black/10 bg-white/80 p-6 shadow-[0_20px_60px_-50px_rgba(51,41,25,0.6)] backdrop-blur dark:border-white/10 dark:bg-[#15120d]/85">
+    <div className="sn-card sn-card-pad">
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">Capture</h2>
-            <p className="text-sm text-[#6b5a3f] dark:text-[#c8b7a0]">
+            <h2 className="sn-h2 flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--sn-accent-bg)] text-base"
+              >
+                🎛️
+              </span>
+              Capture
+            </h2>
+            <p className="sn-muted mt-1.5 text-sm">
               Choose the source language and start recording.
             </p>
           </div>
@@ -84,19 +92,19 @@ export function CapturePanel({
           <div
             data-testid="stt-degraded-banner"
             role="status"
-            className="rounded-xl border border-[#c98a1e]/40 bg-[#c98a1e]/10 px-4 py-3 text-sm dark:border-[#c98a1e]/30 dark:bg-[#c98a1e]/10"
+            className="sn-alert sn-alert-warn"
           >
-            <p className="font-medium text-[#6b4a10] dark:text-[#e8c98c]">
+            <p className="font-semibold">
               {sttOnFallback ? 'Running on the STT fallback server' : 'Transcription is degraded'}
             </p>
-            <p className="mt-0.5 text-xs text-[#6b4a10]/90 dark:text-[#e8c98c]/90">
+            <p className="mt-1 text-xs leading-relaxed opacity-90">
               {sttOnFallback
                 ? `Live capture moved to the configured fallback STT server${sttFallback?.model ? ` (model: ${sttFallback.model})` : ''} after repeated primary failures. Transcription keeps working at reduced quality; stopping and restarting recording tries the primary again.`
                 : 'The STT server is unhealthy, so live capture keeps retrying in the background. If a fallback STT server is configured, capture switches to it after the retry budget.'}
             </p>
           </div>
         )}
-        <label className="flex flex-col gap-2 text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+        <label className="sn-field text-sm font-medium text-[var(--sn-ink)]">
           Source Language
           <select
             value={selectedLanguage}
@@ -114,7 +122,7 @@ export function CapturePanel({
             }}
             disabled={isRecording}
             title={isRecording ? 'Stop recording to change the source language' : undefined}
-            className="rounded-xl border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+            className="sn-input max-w-xs"
           >
             <option value="en">English</option>
             <option value="es">Spanish</option>
@@ -143,20 +151,25 @@ export function CapturePanel({
           onCaptureModeChange={setCaptureMode}
         />
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 pt-1">
           <button
+            type="button"
             onClick={onStartRecording}
             onPointerEnter={onWarmConnection}
             onFocus={onWarmConnection}
             disabled={isRecording || isProcessing}
-            className="flex-1 rounded-xl bg-[#1f1c16] px-4 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+            className="sn-btn sn-btn-primary sn-btn-lg flex-1"
           >
+            {isRecording && (
+              <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-[var(--sn-danger)]" />
+            )}
             {isRecording ? 'Recording…' : isProcessing ? 'Processing…' : 'Start Recording'}
           </button>
           <button
+            type="button"
             onClick={onStopRecording}
             disabled={!isRecording}
-            className="flex-1 rounded-xl border border-[#1f1c16] px-4 py-2 text-sm font-semibold text-[#1f1c16] transition hover:bg-[#1f1c16] hover:text-[#f6e9cc] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#f6e9cc] dark:text-[#f6e9cc] dark:hover:bg-[#f6e9cc] dark:hover:text-[#1f1c16]"
+            className="sn-btn sn-btn-danger sn-btn-lg flex-1"
           >
             Stop Recording
           </button>

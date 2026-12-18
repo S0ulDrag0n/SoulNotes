@@ -444,7 +444,7 @@ describe('FlashcardReview', () => {
         expect(screen.getByText('Session Complete! 🎉')).toBeDefined();
         expect(screen.getByText('Continue')).toBeDefined();
       });
-    });
+    }, 15000);
 
     it('should show review count in summary', async () => {
       render(

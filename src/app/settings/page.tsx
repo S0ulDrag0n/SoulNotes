@@ -11,6 +11,29 @@ interface Settings {
   notificationEnabled: boolean;
 }
 
+function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={onClick}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+        on
+          ? 'border-transparent sn-bg-grad'
+          : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)]'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+          on ? 'translate-x-6' : 'translate-x-1'
+        }`}
+      />
+    </button>
+  );
+}
+
 export default function SettingsPage() {
   const { isDarkMode, toggleDarkMode } = useTheme();
   const [settings, setSettings] = useState<Settings>({
@@ -133,26 +156,25 @@ export default function SettingsPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(1200px_circle_at_15%_-10%,#fff3c4_0%,#f7efe2_38%,#efe8da_100%)] text-[#1f1c16] dark:bg-[radial-gradient(1200px_circle_at_15%_-10%,#2a2117_0%,#13100c_45%,#0c0a08_100%)] dark:text-[#f6f1e6]">
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <h1 className="text-3xl font-bold mb-8">Settings</h1>
+    <div className="sn-page">
+      <main className="sn-main sn-main-narrow">
+        <div className="sn-rise mb-8">
+          <p className="sn-kicker">SoulNotes · Preferences</p>
+          <h1 className="sn-title-lg mt-2">Settings</h1>
+        </div>
         
         {error && (
-          <div className="mb-4 p-4 bg-red-100 dark:bg-red-900/30 border border-red-300 dark:border-red-700 rounded-lg text-red-700 dark:text-red-300">
+          <div role="alert" className="sn-alert sn-alert-error mb-4">
             {error}
           </div>
         )}
         
         {restoreResult && (
-          <div className={`mb-4 p-4 rounded-lg border ${
-            restoreResult.success 
-              ? 'bg-green-100 dark:bg-green-900/30 border-green-300 dark:border-green-700 text-green-700 dark:text-green-300'
-              : 'bg-yellow-100 dark:bg-yellow-900/30 border-yellow-300 dark:border-yellow-700 text-yellow-700 dark:text-yellow-300'
-          }`}>
-            <h3 className="font-semibold mb-2">
+          <div className={`sn-alert mb-4 ${restoreResult.success ? 'sn-alert-info' : 'sn-alert-warn'}`}>
+            <h3 className="mb-2 font-semibold">
               {restoreResult.success ? 'Restore Completed' : 'Restore Completed with Issues'}
             </h3>
-            <ul className="text-sm space-y-1">
+            <ul className="space-y-1 text-sm">
               <li>Profiles restored: {restoreResult.profilesRestored}</li>
               <li>Decks restored: {restoreResult.decksRestored}</li>
               <li>Vocabulary items restored: {restoreResult.itemsRestored}</li>
@@ -164,7 +186,7 @@ export default function SettingsPage() {
             {restoreResult.errors.length > 0 && (
               <div className="mt-2">
                 <p className="font-medium">Errors:</p>
-                <ul className="text-sm list-disc list-inside">
+                <ul className="list-inside list-disc text-sm">
                   {restoreResult.errors.map((err, i) => (
                     <li key={i}>{err}</li>
                   ))}
@@ -175,42 +197,31 @@ export default function SettingsPage() {
         )}
 
         {/* Appearance Settings */}
-        <section className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">Appearance</h2>
-          <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6 space-y-4">
-            <div className="flex items-center justify-between">
+        <section className="sn-stagger mb-8">
+          <h2 className="sn-h2 mb-3">Appearance</h2>
+          <div className="sn-card sn-card-pad space-y-4">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <label className="font-medium">Dark Mode</label>
-                <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">
+                <label className="font-medium text-[var(--sn-ink)]">Dark Mode</label>
+                <p className="text-sm sn-muted">
                   Toggle between light and dark theme
                 </p>
               </div>
-              <button
-                onClick={toggleDarkMode}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  isDarkMode ? 'bg-[#f59e0b]' : 'bg-gray-300 dark:bg-gray-600'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    isDarkMode ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+              <Toggle on={isDarkMode} onClick={toggleDarkMode} label="Dark Mode" />
             </div>
           </div>
         </section>
 
         {/* Language Settings */}
-        <section className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">Language</h2>
-          <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6 space-y-4">
-            <div>
-              <label className="block text-sm font-medium mb-2">Interface Language</label>
+        <section className="sn-stagger mb-8">
+          <h2 className="sn-h2 mb-3">Language</h2>
+          <div className="sn-card sn-card-pad space-y-4">
+            <label className="sn-field text-sm font-medium text-[var(--sn-ink)]">
+              Interface Language
               <select
                 value={settings.language}
                 onChange={(e) => handleSettingChange('language', e.target.value)}
-                className="w-full max-w-xs px-3 py-2 rounded-lg border border-[#e7d8a6] dark:border-[#3d3d3d] bg-white dark:bg-[#1f1f1f] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]"
+                className="sn-input max-w-xs"
               >
                 <option value="en">English</option>
                 <option value="es">Spanish</option>
@@ -220,24 +231,25 @@ export default function SettingsPage() {
                 <option value="ja">Japanese</option>
                 <option value="ko">Korean</option>
               </select>
-            </div>
+            </label>
           </div>
         </section>
 
         {/* Data Settings */}
-        <section className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">Data Management</h2>
-          <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6 space-y-6">
+        <section className="sn-stagger mb-8">
+          <h2 className="sn-h2 mb-3">Data Management</h2>
+          <div className="sn-card sn-card-pad space-y-6">
             {/* Backup */}
             <div>
-              <h3 className="font-medium mb-2">Backup</h3>
-              <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0] mb-3">
+              <h3 className="sn-h3 mb-1">Backup</h3>
+              <p className="mb-3 text-sm sn-muted">
                 Download a complete backup of your data including profiles, vocabulary, flashcards, and progress.
               </p>
               <button
+                type="button"
                 onClick={handleBackup}
                 disabled={isBackingUp}
-                className="px-4 py-2 bg-[#f59e0b] hover:bg-[#d97706] text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="sn-btn sn-btn-primary"
               >
                 {isBackingUp ? 'Creating Backup...' : 'Download Backup'}
               </button>
@@ -245,8 +257,8 @@ export default function SettingsPage() {
 
             {/* Restore */}
             <div>
-              <h3 className="font-medium mb-2">Restore</h3>
-              <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0] mb-3">
+              <h3 className="sn-h3 mb-1">Restore</h3>
+              <p className="mb-3 text-sm sn-muted">
                 Restore your data from a previous backup. This will merge with existing data.
               </p>
               <label className="inline-block">
@@ -257,7 +269,7 @@ export default function SettingsPage() {
                   disabled={isRestoring}
                   className="hidden"
                 />
-                <span className="px-4 py-2 bg-[#10b981] hover:bg-[#059669] text-white rounded-lg font-medium transition-colors cursor-pointer inline-block disabled:opacity-50 disabled:cursor-not-allowed">
+                <span className={`sn-btn sn-btn-ghost cursor-pointer ${isRestoring ? 'pointer-events-none opacity-50' : ''}`}>
                   {isRestoring ? 'Restoring...' : 'Restore from Backup'}
                 </span>
               </label>
@@ -265,14 +277,15 @@ export default function SettingsPage() {
 
             {/* Export Vocabulary */}
             <div>
-              <h3 className="font-medium mb-2">Export Vocabulary</h3>
-              <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0] mb-3">
+              <h3 className="sn-h3 mb-1">Export Vocabulary</h3>
+              <p className="mb-3 text-sm sn-muted">
                 Export your vocabulary as a CSV file for use in other applications.
               </p>
               <button
+                type="button"
                 onClick={handleExportVocabulary}
                 disabled={isBackingUp}
-                className="px-4 py-2 bg-[#6366f1] hover:bg-[#4f46e5] text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="sn-btn sn-btn-ghost"
               >
                 Export to CSV
               </button>
@@ -281,61 +294,47 @@ export default function SettingsPage() {
         </section>
 
         {/* Preferences */}
-        <section className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">Preferences</h2>
-          <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6 space-y-4">
-            <div className="flex items-center justify-between">
+        <section className="sn-stagger mb-8">
+          <h2 className="sn-h2 mb-3">Preferences</h2>
+          <div className="sn-card sn-card-pad space-y-4">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <label className="font-medium">Auto-save Transcripts</label>
-                <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">
+                <label className="font-medium text-[var(--sn-ink)]">Auto-save Transcripts</label>
+                <p className="text-sm sn-muted">
                   Automatically save conversation transcripts
                 </p>
               </div>
-              <button
+              <Toggle
+                on={settings.autoSaveTranscripts}
                 onClick={() => handleSettingChange('autoSaveTranscripts', !settings.autoSaveTranscripts)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  settings.autoSaveTranscripts ? 'bg-[#f59e0b]' : 'bg-gray-300 dark:bg-gray-600'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    settings.autoSaveTranscripts ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+                label="Auto-save Transcripts"
+              />
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <label className="font-medium">Notifications</label>
-                <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">
+                <label className="font-medium text-[var(--sn-ink)]">Notifications</label>
+                <p className="text-sm sn-muted">
                   Enable desktop notifications for reminders
                 </p>
               </div>
-              <button
+              <Toggle
+                on={settings.notificationEnabled}
                 onClick={() => handleSettingChange('notificationEnabled', !settings.notificationEnabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  settings.notificationEnabled ? 'bg-[#f59e0b]' : 'bg-gray-300 dark:bg-gray-600'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    settings.notificationEnabled ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+                label="Notifications"
+              />
             </div>
           </div>
         </section>
 
         {/* About */}
-        <section>
-          <h2 className="text-xl font-semibold mb-4">About</h2>
-          <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6">
-            <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">
+        <section className="sn-stagger">
+          <h2 className="sn-h2 mb-3">About</h2>
+          <div className="sn-card sn-card-pad">
+            <p className="text-sm sn-muted">
               SoulNotes v{process.env.npm_package_version || '1.0.0'}
             </p>
-            <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0] mt-2">
+            <p className="mt-2 text-sm sn-muted">
               A language learning companion for conversations and vocabulary practice.
             </p>
           </div>

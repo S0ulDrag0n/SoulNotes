@@ -372,17 +372,16 @@ export default function Home() {
   // Render
   // ---------------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-[radial-gradient(1200px_circle_at_15%_-10%,#fff3c4_0%,#f7efe2_38%,#efe8da_100%)] text-[#1f1c16] dark:bg-[radial-gradient(1200px_circle_at_15%_-10%,#2a2117_0%,#13100c_45%,#0c0a08_100%)] dark:text-[#f6f1e6]">
-      <main className="mx-auto w-full max-w-6xl px-6 py-12">
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="sn-page">
+      <main className="sn-main">
+        <header className="sn-rise flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.32em] text-[#8b7a5a] dark:text-[#c9b89f]">
-              SoulNotes
-            </p>
-            <h1 className="text-3xl font-semibold text-[#1b1a16] dark:text-[#f4e9da] sm:text-4xl">
-              Live Transcribe. Translate. Summarize.
+            <p className="sn-kicker">SoulNotes · Live Studio</p>
+            <h1 className="sn-title-xl mt-2">
+              <span className="sn-gradient-text">Live Transcribe.</span>{' '}
+              Translate. Summarize.
             </h1>
-            <p className="mt-2 max-w-2xl text-sm text-[#524637] dark:text-[#c8b7a0]">
+            <p className="sn-subtitle mt-3 max-w-2xl">
               Capture realtime speech, translate on the fly, and get structured notes
               without leaving the page.
             </p>
@@ -398,7 +397,7 @@ export default function Home() {
         </header>
 
         {/* Capture Panel - Full Width */}
-        <section className="mt-10">
+        <section className="sn-rise mt-8">
           <CapturePanel
             isDesktop={isDesktop}
             micDevices={micDevices}
@@ -415,7 +414,7 @@ export default function Home() {
         </section>
 
         {/* Transcript and Translation Panels - Side by Side */}
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <div className="sn-stagger mt-6 grid gap-6 lg:grid-cols-2">
           <TranscriptPanel
             transcriptMessages={transcriptMessages}
             isTranscribing={isTranscribing}
@@ -437,7 +436,7 @@ export default function Home() {
         </div>
 
         {/* Summary Panel - Below */}
-        <section className="mt-6">
+        <section className="sn-rise mt-6">
           <SummaryPanel
             summary={summary}
             isSummarizing={isSummarizing}

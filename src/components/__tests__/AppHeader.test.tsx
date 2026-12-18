@@ -39,7 +39,7 @@ describe('AppHeader', () => {
     render(<AppHeader />);
     
     const transcribeTab = screen.getByText('Transcribe').closest('button');
-    expect(transcribeTab?.className).toContain('bg-[#1f1c16]');
+    expect(transcribeTab?.className).toContain('sn-tab-active');
   });
 
   it('should show Flashcards tab as active on flashcards page', () => {
@@ -47,7 +47,7 @@ describe('AppHeader', () => {
     render(<AppHeader />);
     
     const flashcardsTab = screen.getByText('Flashcards').closest('button');
-    expect(flashcardsTab?.className).toContain('bg-[#1f1c16]');
+    expect(flashcardsTab?.className).toContain('sn-tab-active');
   });
 
   it('should navigate to conversation page when clicking Conversation tab', () => {

@@ -11,10 +11,10 @@ export function AchievementsDisplay() {
   const unlockedCount = achievements.filter(a => a.unlockedAt).length;
   
   return (
-    <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">Achievements</h3>
-        <span className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+    <div className="sn-card sn-card-pad">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h3 className="sn-h2">Achievements</h3>
+        <span className="sn-chip">
           {unlockedCount} / {achievements.length}
         </span>
       </div>
@@ -23,17 +23,21 @@ export function AchievementsDisplay() {
         {achievements.map((achievement) => (
           <button
             key={achievement.id}
+            type="button"
             onClick={() => setSelectedAchievement(achievement)}
-            className={`relative flex h-12 w-12 items-center justify-center rounded-lg text-2xl transition ${
+            className={`relative flex h-12 w-12 items-center justify-center rounded-xl text-2xl transition-all duration-200 hover:-translate-y-0.5 ${
               achievement.unlockedAt
-                ? 'bg-amber-100 dark:bg-amber-900/30'
-                : 'bg-gray-100 dark:bg-gray-800/30 grayscale'
+                ? 'bg-[var(--sn-warn-bg)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--sn-warn)_40%,transparent)]'
+                : 'bg-[var(--sn-surface-2)] opacity-60 grayscale hover:opacity-90'
             }`}
             title={achievement.name}
           >
             {achievement.icon}
             {achievement.unlockedAt && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-green-500 text-[10px] text-white">
+              <span
+                aria-hidden="true"
+                className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--sn-ok)] text-[10px] font-bold text-white"
+              >
                 ✓
               </span>
             )}
@@ -42,28 +46,28 @@ export function AchievementsDisplay() {
       </div>
       
       {selectedAchievement && (
-        <div className="mt-4 rounded-lg bg-[#efe0c3]/50 p-3 dark:bg-[#2a2218]/50">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl">{selectedAchievement.icon}</span>
+        <div className="sn-pop mt-4 rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3">
+          <div className="flex items-center gap-2.5">
+            <span className="text-2xl" aria-hidden="true">{selectedAchievement.icon}</span>
             <div>
-              <p className="font-medium text-[#1f1c16] dark:text-[#f3e9d8]">
+              <p className="font-semibold text-[var(--sn-ink)]">
                 {selectedAchievement.name}
               </p>
-              <p className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+              <p className="text-sm sn-muted">
                 {selectedAchievement.description}
               </p>
             </div>
           </div>
           
           {!selectedAchievement.unlockedAt && (
-            <div className="mt-2">
-              <div className="flex justify-between text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
+            <div className="mt-3">
+              <div className="flex justify-between text-xs sn-muted">
                 <span>Progress</span>
                 <span>{Math.round(selectedAchievement.progress)}%</span>
               </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#d7c7a7] dark:bg-[#3b2f1d]">
+              <div className="sn-progress mt-1.5">
                 <div
-                  className="h-full rounded-full bg-amber-500"
+                  className="sn-progress-fill"
                   style={{ width: `${selectedAchievement.progress}%` }}
                 />
               </div>
@@ -71,7 +75,7 @@ export function AchievementsDisplay() {
           )}
           
           {selectedAchievement.unlockedAt && (
-            <p className="mt-2 text-xs text-green-600 dark:text-green-400">
+            <p className="mt-2 text-xs text-[var(--sn-ok)]">
               Unlocked {new Date(selectedAchievement.unlockedAt).toLocaleDateString()}
             </p>
           )}

@@ -69,24 +69,24 @@ const POLL_INTERVAL_MS = 30_000;
 
 const BADGE_STYLES: Record<SttHealthResponse['status'], { dot: string; label: string; pill: string }> = {
   ok: {
-    dot: 'bg-[#4d8a4c]',
+    dot: 'bg-[var(--sn-ok)]',
     label: 'STT ready',
-    pill: 'border-[#4d8a4c]/40 bg-[#4d8a4c]/10 text-[#2c4a2b] dark:border-[#4d8a4c]/40 dark:bg-[#4d8a4c]/15 dark:text-[#b6d8b3]',
+    pill: 'sn-chip sn-chip-ok',
   },
   degraded: {
-    dot: 'bg-[#c98a1e]',
+    dot: 'bg-[var(--sn-warn)]',
     label: 'STT degraded',
-    pill: 'border-[#c98a1e]/40 bg-[#c98a1e]/10 text-[#6b4a10] dark:border-[#c98a1e]/40 dark:bg-[#c98a1e]/15 dark:text-[#e8c98c]',
+    pill: 'sn-chip sn-chip-warn',
   },
   down: {
-    dot: 'bg-[#b3402f]',
+    dot: 'bg-[var(--sn-danger)]',
     label: 'STT down',
-    pill: 'border-[#b3402f]/40 bg-[#b3402f]/10 text-[#6b241a] dark:border-[#b3402f]/40 dark:bg-[#b3402f]/15 dark:text-[#e8a99e]',
+    pill: 'sn-chip sn-chip-danger',
   },
   unknown: {
-    dot: 'bg-[#8b7a5a]',
+    dot: 'bg-[var(--sn-faint)]',
     label: 'STT? checking',
-    pill: 'border-black/10 bg-black/5 text-[#5c4d39] dark:border-white/10 dark:bg-white/5 dark:text-[#c8b7a0]',
+    pill: 'sn-chip',
   },
 };
 
@@ -209,9 +209,9 @@ export function SttHealthBadge({
       data-testid="stt-health-badge"
       data-status={effectiveStatus}
       data-on-fallback={onFallback ? 'true' : undefined}
-      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${styles.pill}`}
+      className={styles.pill}
     >
-      <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${styles.dot}`} />
+      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${styles.dot}`} />
       <span>{badgeLabel}</span>
     </span>
   );

@@ -71,25 +71,33 @@ export default function PronunciationPage() {
   }, [session, endSession]);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(1200px_circle_at_15%_-10%,#fff3c4_0%,#f7efe2_38%,#efe8da_100%)] text-[#1f1c16] dark:bg-[radial-gradient(1200px_circle_at_15%_-10%,#2a2117_0%,#13100c_45%,#0c0a08_100%)] dark:text-[#f6f1e6]">
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <h1 className="text-3xl font-bold mb-8">Pronunciation Practice</h1>
+    <div className="sn-page">
+      <main className="sn-main sn-main-narrow">
+        <div className="sn-rise mb-8">
+          <p className="sn-kicker">SoulNotes · Speak Clearly</p>
+          <h1 className="sn-title-lg mt-2">
+            Pronunciation Practice
+          </h1>
+          <p className="sn-subtitle mt-1.5">
+            Listen, repeat, and get instant feedback on each word.
+          </p>
+        </div>
         
         {error && (
-          <div className="mb-4 p-4 bg-red-100 dark:bg-red-900/30 border border-red-300 dark:border-red-700 rounded-lg text-red-700 dark:text-red-300">
+          <div role="alert" className="sn-alert sn-alert-error mb-4">
             {error}
           </div>
         )}
 
         {!isStarted ? (
           // Setup screen
-          <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6 space-y-6">
-            <div>
-              <label className="block text-sm font-medium mb-2">Language</label>
+          <div className="sn-card sn-card-pad sn-rise space-y-5">
+            <label className="sn-field text-sm font-medium text-[var(--sn-ink)]">
+              Language
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
-                className="w-full max-w-xs px-3 py-2 rounded-lg border border-[#e7d8a6] dark:border-[#3d3d3d] bg-white dark:bg-[#1f1f1f] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]"
+                className="sn-input max-w-xs"
               >
                 <option value="en">English</option>
                 <option value="es">Spanish</option>
@@ -99,46 +107,46 @@ export default function PronunciationPage() {
                 <option value="ja">Japanese</option>
                 <option value="ko">Korean</option>
               </select>
-            </div>
+            </label>
 
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                Custom Words (optional, comma-separated)
-              </label>
+            <label className="sn-field text-sm font-medium text-[var(--sn-ink)]">
+              Custom Words (optional, comma-separated)
               <textarea
                 value={customWords}
                 onChange={(e) => setCustomWords(e.target.value)}
                 placeholder={SAMPLE_WORDS[language]?.join(', ') || 'Enter words to practice'}
-                className="w-full px-3 py-2 rounded-lg border border-[#e7d8a6] dark:border-[#3d3d3d] bg-white dark:bg-[#1f1f1f] focus:outline-none focus:ring-2 focus:ring-[#f59e0b] min-h-[100px]"
+                className="sn-input"
               />
-              <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0] mt-1">
+              <span className="text-xs font-normal sn-faint">
                 Leave empty to use sample words for {language}
-              </p>
-            </div>
+              </span>
+            </label>
 
             <button
+              type="button"
               onClick={handleStartSession}
-              className="px-6 py-3 bg-[#f59e0b] hover:bg-[#d97706] text-white rounded-lg font-medium transition-colors"
+              className="sn-btn sn-btn-primary sn-btn-lg w-full sm:w-auto"
             >
+              <span aria-hidden="true">🎯</span>
               Start Practice
             </button>
           </div>
         ) : (
           // Practice screen
-          <div className="space-y-6">
+          <div className="sn-stagger space-y-5">
             {/* Progress */}
-            <div className="bg-white/50 dark:bg-black/20 rounded-lg p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium">
+            <div className="sn-card p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-medium text-[var(--sn-ink)]">
                   Word {session ? session.words.findIndex(w => w.word === currentWord?.word) + 1 : 0} of {session?.words.length || 0}
                 </span>
-                <span className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">
+                <span className="sn-chip sn-chip-accent">
                   Score: {session?.overallScore || 0}%
                 </span>
               </div>
-              <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+              <div className="sn-progress">
                 <div
-                  className="h-full bg-[#f59e0b] transition-all"
+                  className="sn-progress-fill"
                   style={{
                     width: session
                       ? `${((session.words.findIndex(w => w.word === currentWord?.word) + 1) / session.words.length) * 100}%`
@@ -150,47 +158,49 @@ export default function PronunciationPage() {
 
             {/* Current word */}
             {currentWord && (
-              <div className="bg-white/50 dark:bg-black/20 rounded-lg p-8 text-center">
-                <h2 className="text-4xl font-bold mb-4">{currentWord.word}</h2>
+              <div className="sn-card sn-card-pad text-center">
+                <h2 className="mb-2 text-5xl font-bold tracking-tight text-[var(--sn-ink)]">
+                  {currentWord.word}
+                </h2>
                 {currentWord.ipa && (
-                  <p className="text-lg text-[#8b7355] dark:text-[#a0a0a0] mb-4">
+                  <p className="mb-4 text-lg sn-muted">
                     /{currentWord.ipa}/
                   </p>
                 )}
 
                 {/* Controls */}
-                <div className="flex justify-center gap-4 mb-6">
+                <div className="mb-5 flex flex-wrap justify-center gap-3">
                   <button
+                    type="button"
                     onClick={playWord}
                     disabled={isPlaying || isRecording}
-                    className="px-4 py-2 bg-[#10b981] hover:bg-[#059669] text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="sn-btn sn-btn-primary"
                   >
                     {isPlaying ? 'Playing...' : '🔊 Listen'}
                   </button>
                   <button
+                    type="button"
                     onClick={playWordSlow}
                     disabled={isPlaying || isRecording}
-                    className="px-4 py-2 bg-[#6366f1] hover:bg-[#4f46e5] text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="sn-btn sn-btn-ghost"
                   >
                     🐢 Slow
                   </button>
                 </div>
 
                 {/* Recording */}
-                <div className="mb-6">
+                <div className="mb-5">
                   <button
+                    type="button"
                     onClick={handleRecordToggle}
                     disabled={isPlaying || isAnalyzing}
-                    className={`px-6 py-3 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                      isRecording
-                        ? 'bg-red-500 hover:bg-red-600 text-white'
-                        : 'bg-[#f59e0b] hover:bg-[#d97706] text-white'
-                    }`}
+                    className={`sn-btn sn-btn-lg ${isRecording ? 'sn-btn-rec' : 'sn-btn-primary'}`}
                   >
                     {isRecording ? '⏹️ Stop Recording' : '🎤 Record'}
                   </button>
                   {isAnalyzing && (
-                    <p className="mt-2 text-sm text-[#8b7355] dark:text-[#a0a0a0]">
+                    <p className="mt-2 flex items-center justify-center gap-2 text-sm sn-muted">
+                      <span className="sn-spinner sn-spinner-sm" aria-hidden="true" />
                       Analyzing pronunciation...
                     </p>
                   )}
@@ -204,24 +214,27 @@ export default function PronunciationPage() {
             )}
 
             {/* Navigation */}
-            <div className="flex justify-between">
+            <div className="flex items-center justify-between gap-2">
               <button
+                type="button"
                 onClick={previousWord}
                 disabled={!session || session.words.findIndex(w => w.word === currentWord?.word) === 0}
-                className="px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="sn-btn sn-btn-ghost"
               >
                 ← Previous
               </button>
               <button
+                type="button"
                 onClick={handleEndSession}
-                className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg font-medium transition-colors"
+                className="sn-btn sn-btn-danger"
               >
                 End Session
               </button>
               <button
+                type="button"
                 onClick={nextWord}
                 disabled={!session || session.words.findIndex(w => w.word === currentWord?.word) === session.words.length - 1}
-                className="px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="sn-btn sn-btn-ghost"
               >
                 Next →
               </button>
@@ -229,32 +242,32 @@ export default function PronunciationPage() {
 
             {/* Session summary */}
             {session && session.words.some(w => w.attempts.length > 0) && (
-              <div className="bg-white/50 dark:bg-black/20 rounded-lg p-6">
-                <h3 className="text-lg font-semibold mb-4">Session Progress</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-[#f59e0b]">
+              <div className="sn-card sn-card-pad">
+                <h3 className="sn-h2 mb-4">Session Progress</h3>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+                    <p className="text-2xl font-bold text-[var(--sn-warn)]">
                       {session.words.filter(w => w.mastered).length}
                     </p>
-                    <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">Mastered</p>
+                    <p className="text-sm sn-muted">Mastered</p>
                   </div>
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-[#10b981]">
+                  <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+                    <p className="text-2xl font-bold text-[var(--sn-ok)]">
                       {session.words.filter(w => w.attempts.length > 0).length}
                     </p>
-                    <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">Attempted</p>
+                    <p className="text-sm sn-muted">Attempted</p>
                   </div>
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-[#6366f1]">
+                  <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+                    <p className="text-2xl font-bold text-[var(--sn-accent)]">
                       {session.words.reduce((sum, w) => sum + w.attempts.length, 0)}
                     </p>
-                    <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">Total Attempts</p>
+                    <p className="text-sm sn-muted">Total Attempts</p>
                   </div>
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-[#f59e0b]">
+                  <div className="rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3 text-center">
+                    <p className="text-2xl font-bold text-[var(--sn-accent-2)]">
                       {session.overallScore}%
                     </p>
-                    <p className="text-sm text-[#8b7355] dark:text-[#a0a0a0]">Avg Score</p>
+                    <p className="text-sm sn-muted">Avg Score</p>
                   </div>
                 </div>
               </div>
@@ -271,39 +284,39 @@ function AttemptFeedback({ attempt }: { attempt: PronunciationAttempt }) {
   const feedback = attempt.feedback;
 
   const getScoreColor = (score: number) => {
-    if (score >= 80) return 'text-green-600 dark:text-green-400';
-    if (score >= 60) return 'text-yellow-600 dark:text-yellow-400';
-    return 'text-red-600 dark:text-red-400';
+    if (score >= 80) return 'text-[var(--sn-ok)]';
+    if (score >= 60) return 'text-[var(--sn-warn)]';
+    return 'text-[var(--sn-danger)]';
   };
 
   return (
-    <div className="mt-4 p-4 bg-white/80 dark:bg-black/30 rounded-lg">
-      <div className="flex items-center justify-between mb-2">
-        <span className="font-medium">Last Attempt</span>
+    <div className="sn-pop mt-4 rounded-2xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-4 text-left">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-semibold text-[var(--sn-ink)]">Last Attempt</span>
         <span className={`text-xl font-bold ${getScoreColor(score)}`}>
           {score}%
         </span>
       </div>
       
-      <div className="grid grid-cols-3 gap-2 text-sm mb-3">
-        <div className="text-center">
-          <p className="font-medium">Accuracy</p>
-          <p className={getScoreColor(feedback.accuracy)}>{feedback.accuracy}%</p>
+      <div className="mb-3 grid grid-cols-3 gap-2 text-sm">
+        <div className="rounded-xl bg-[var(--sn-surface)] p-2 text-center">
+          <p className="font-medium sn-muted">Accuracy</p>
+          <p className={`font-semibold ${getScoreColor(feedback.accuracy)}`}>{feedback.accuracy}%</p>
         </div>
-        <div className="text-center">
-          <p className="font-medium">Fluency</p>
-          <p className={getScoreColor(feedback.fluency)}>{feedback.fluency}%</p>
+        <div className="rounded-xl bg-[var(--sn-surface)] p-2 text-center">
+          <p className="font-medium sn-muted">Fluency</p>
+          <p className={`font-semibold ${getScoreColor(feedback.fluency)}`}>{feedback.fluency}%</p>
         </div>
-        <div className="text-center">
-          <p className="font-medium">Completeness</p>
-          <p className={getScoreColor(feedback.completeness)}>{feedback.completeness}%</p>
+        <div className="rounded-xl bg-[var(--sn-surface)] p-2 text-center">
+          <p className="font-medium sn-muted">Completeness</p>
+          <p className={`font-semibold ${getScoreColor(feedback.completeness)}`}>{feedback.completeness}%</p>
         </div>
       </div>
 
       {feedback.issues.length > 0 && (
         <div className="mb-3">
-          <p className="text-sm font-medium mb-1">Issues:</p>
-          <ul className="text-sm text-[#8b7355] dark:text-[#a0a0a0] list-disc list-inside">
+          <p className="mb-1 text-sm font-medium text-[var(--sn-ink)]">Issues:</p>
+          <ul className="list-inside list-disc text-sm sn-muted">
             {feedback.issues.map((issue, i) => (
               <li key={i}>
                 {issue.type}: expected {String.fromCharCode(34)}{issue.expected}{String.fromCharCode(34)} but got {String.fromCharCode(34)}{issue.actual}{String.fromCharCode(34)}
@@ -315,8 +328,8 @@ function AttemptFeedback({ attempt }: { attempt: PronunciationAttempt }) {
 
       {feedback.suggestions.length > 0 && (
         <div>
-          <p className="text-sm font-medium mb-1">Suggestions:</p>
-          <ul className="text-sm text-[#8b7355] dark:text-[#a0a0a0] list-disc list-inside">
+          <p className="mb-1 text-sm font-medium text-[var(--sn-ink)]">Suggestions:</p>
+          <ul className="list-inside list-disc text-sm sn-muted">
             {feedback.suggestions.map((suggestion, i) => (
               <li key={i}>{suggestion}</li>
             ))}

@@ -10,20 +10,29 @@ export function StreakDisplay() {
   const { currentStreak, longestStreak } = userProgress;
   
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-      <div className="flex items-center gap-2">
-        <span className="text-2xl">🔥</span>
+    <div className="sn-card sn-card-pad flex items-center justify-between gap-4">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-warn-bg)] text-2xl"
+        >
+          🔥
+        </span>
         <div>
-          <p className="text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">Current Streak</p>
-          <p className="text-2xl font-bold text-[#1f1c16] dark:text-[#f3e9d8]">{currentStreak} days</p>
+          <p className="text-xs font-medium uppercase tracking-wider sn-muted">Current Streak</p>
+          <p className="text-2xl font-bold tracking-tight text-[var(--sn-ink)]">
+            {currentStreak} days
+          </p>
         </div>
       </div>
       
-      <div className="h-8 w-px bg-[#d7c7a7] dark:bg-[#3b2f1d]" />
+      <div className="h-10 w-px bg-[var(--sn-border)]" />
       
-      <div>
-        <p className="text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">Longest</p>
-        <p className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">{longestStreak} days</p>
+      <div className="text-right">
+        <p className="text-xs font-medium uppercase tracking-wider sn-muted">Longest</p>
+        <p className="text-lg font-semibold text-[var(--sn-ink)]">
+          {longestStreak} days
+        </p>
       </div>
     </div>
   );

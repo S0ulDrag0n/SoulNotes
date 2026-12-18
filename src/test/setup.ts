@@ -3,13 +3,13 @@
 
 import { configure } from '@testing-library/react'
 
-// Under full-suite parallel load (76 jsdom environments), testing-library's
+// Under full-suite parallel load (96 jsdom environments), testing-library's
 // default 1s waitFor budget is too tight for the heaviest render chains:
 // the resulting flakes moved files every run (FlashcardReview session
 // summary, realtime-streaming promotion) while each passed in isolation
-// (2026-12-14). A generous budget removes the timing tax; genuinely-wrong
-// assertions still fail deterministically.
-configure({ asyncUtilTimeout: 5000 })
+// (2026-12-14). Raised again to 10s after 5s still expired under the
+// larger suite's load (2026-12-18). Genuinely-wrong assertions still fail.
+configure({ asyncUtilTimeout: 10000 })
 
 // Mock Web Audio API
 class MockAudioContext {

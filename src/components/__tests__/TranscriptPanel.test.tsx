@@ -55,9 +55,9 @@ describe('TranscriptPanel', () => {
 
     // The streaming entry gets the amber treatment + the pulsing ellipsis.
     const streaming = screen.getByText('second utt').parentElement!;
-    expect(streaming.className).toContain('border-amber-200');
+    expect(streaming.getAttribute('data-streaming')).toBe('true');
     const final = screen.getByText('Hello world').parentElement!;
-    expect(final.className).not.toContain('border-amber-200');
+    expect(final.getAttribute('data-streaming')).toBeNull();
   });
 
   it('Clear and Save are enabled with content and call back', () => {

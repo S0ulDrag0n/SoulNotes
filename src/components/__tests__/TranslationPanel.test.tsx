@@ -59,7 +59,7 @@ describe('TranslationPanel', () => {
 
     expect(screen.getByText('こんにちは')).toBeInTheDocument();
     const streaming = screen.getByText('部分訳').parentElement!;
-    expect(streaming.className).toContain('border-blue-200');
+    expect(streaming.getAttribute('data-streaming')).toBe('true');
   });
 
   it('Clear and Save are enabled with content and call back', () => {

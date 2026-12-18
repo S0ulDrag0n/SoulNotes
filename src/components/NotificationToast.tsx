@@ -3,31 +3,26 @@
 import { useNotifications } from '@/contexts/NotificationContext';
 import type { NotificationType } from '@/types/notifications';
 
-const typeStyles: Record<NotificationType, { bg: string; border: string; iconBg: string }> = {
+const typeStyles: Record<NotificationType, { accent: string; iconBg: string }> = {
   xp: {
-    bg: 'bg-amber-50 dark:bg-amber-900/20',
-    border: 'border-amber-300 dark:border-amber-700',
-    iconBg: 'bg-amber-100 dark:bg-amber-800/50',
+    accent: 'border-l-[var(--sn-warn)]',
+    iconBg: 'bg-[var(--sn-warn-bg)]',
   },
   achievement: {
-    bg: 'bg-purple-50 dark:bg-purple-900/20',
-    border: 'border-purple-300 dark:border-purple-700',
-    iconBg: 'bg-purple-100 dark:bg-purple-800/50',
+    accent: 'border-l-[var(--sn-accent)]',
+    iconBg: 'bg-[var(--sn-accent-bg)]',
   },
   'level-up': {
-    bg: 'bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20',
-    border: 'border-amber-400 dark:border-amber-600',
-    iconBg: 'bg-gradient-to-br from-amber-200 to-orange-200 dark:from-amber-700 dark:to-orange-700',
+    accent: 'border-l-[var(--sn-accent-2)]',
+    iconBg: 'bg-[var(--sn-accent-bg)]',
   },
   streak: {
-    bg: 'bg-orange-50 dark:bg-orange-900/20',
-    border: 'border-orange-300 dark:border-orange-700',
-    iconBg: 'bg-orange-100 dark:bg-orange-800/50',
+    accent: 'border-l-[var(--sn-warn)]',
+    iconBg: 'bg-[var(--sn-warn-bg)]',
   },
   debug: {
-    bg: 'bg-slate-50 dark:bg-slate-900/20',
-    border: 'border-slate-300 dark:border-slate-700',
-    iconBg: 'bg-slate-100 dark:bg-slate-800/50',
+    accent: 'border-l-[var(--sn-border-strong)]',
+    iconBg: 'bg-[var(--sn-surface-2)]',
   },
 };
 
@@ -37,34 +32,33 @@ export function NotificationToast() {
   if (notifications.length === 0) return null;
 
   return (
-    <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+    <div className="fixed right-4 top-4 z-50 flex max-w-sm flex-col gap-2">
       {notifications.map((notification) => {
         const styles = typeStyles[notification.type];
         
         return (
           <div
             key={notification.id}
-            className={`
-              animate-slide-in-right flex items-start gap-3 rounded-lg border p-4 shadow-lg
-              ${styles.bg} ${styles.border}
-            `}
+            className={`animate-slide-in-right sn-card flex cursor-pointer items-start gap-3 border-l-4 p-4 ${styles.accent}`}
             onClick={() => removeNotification(notification.id)}
           >
             {notification.icon && (
-              <div className={`flex-shrink-0 rounded-full p-2 ${styles.iconBg}`}>
-                <span className="text-xl">{notification.icon}</span>
+              <div className={`flex-shrink-0 rounded-xl p-2 ${styles.iconBg}`}>
+                <span className="text-xl" aria-hidden="true">{notification.icon}</span>
               </div>
             )}
-            <div className="flex-1 min-w-0">
-              <p className="font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-[var(--sn-ink)]">
                 {notification.title}
               </p>
-              <p className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+              <p className="text-sm sn-muted">
                 {notification.message}
               </p>
             </div>
             <button
-              className="flex-shrink-0 text-[#8b7a5a] hover:text-[#1f1c16] dark:text-[#6b5a3f] dark:hover:text-[#f3e9d8] transition-colors"
+              type="button"
+              aria-label="Dismiss notification"
+              className="flex-shrink-0 rounded-lg p-1 sn-faint transition-colors hover:bg-[var(--sn-surface-2)] hover:text-[var(--sn-ink)]"
               onClick={(e) => {
                 e.stopPropagation();
                 removeNotification(notification.id);

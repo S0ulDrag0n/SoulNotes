@@ -142,7 +142,7 @@ describe('ConversationSession', () => {
 
       const status = screen.getByRole('status');
       expect(status).toHaveTextContent('Recording… speak now, then tap Stop & send.');
-      expect(status.className).toContain('text-red');
+      expect(status.className).toContain('sn-status-rec');
     });
 
     it('processing: mic is disabled and the hint explains why', () => {

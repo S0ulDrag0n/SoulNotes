@@ -37,9 +37,14 @@ export default function RootLayout({
           <GamificationProvider>
             <VocabularyProvider>
               <NotificationProvider>
-                <AppHeader />
-                {children}
-                <NotificationToast />
+                <div className="sn-app">
+                  <div className="sn-aurora" aria-hidden="true">
+                    <span />
+                  </div>
+                  <AppHeader />
+                  <div className="relative z-10">{children}</div>
+                  <NotificationToast />
+                </div>
               </NotificationProvider>
             </VocabularyProvider>
           </GamificationProvider>

@@ -18,19 +18,20 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
 
   if (error) {
     return (
-      <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-        <h3 className="mb-4 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+      <div className="sn-card sn-card-pad">
+        <h3 className="sn-h2 mb-4">
           Practice Recommendations
         </h3>
-        <p className="mb-4 text-sm text-red-600 dark:text-red-400">
+        <p className="sn-alert sn-alert-error mb-4">
           {error}
         </p>
         <button
+          type="button"
           onClick={() => {
             clearError();
             getRecommendations(language);
           }}
-          className="rounded-lg bg-[#1f1c16] px-4 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+          className="sn-btn sn-btn-primary w-full"
         >
           Try Again
         </button>
@@ -40,9 +41,10 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+      <div className="sn-card sn-card-pad">
+        <h3 className="sn-h2 mb-4">Practice Recommendations</h3>
         <div className="flex min-h-[100px] items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1f1c16] border-t-transparent dark:border-[#f6e9cc]" />
+          <span className="sn-spinner" />
         </div>
       </div>
     );
@@ -54,11 +56,11 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
     recommendations.pronunciation.length === 0
   )) {
     return (
-      <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-        <h3 className="mb-4 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+      <div className="sn-card sn-card-pad">
+        <h3 className="sn-h2 mb-4">
           Practice Recommendations
         </h3>
-        <p className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+        <p className="text-sm sn-muted">
           Complete more practice sessions to get personalized recommendations.
         </p>
       </div>
@@ -66,40 +68,34 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
   }
 
   return (
-    <div className="rounded-xl border border-[#d7c7a7] bg-white/70 p-4 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
-      <h3 className="mb-4 text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+    <div className="sn-card sn-card-pad">
+      <h3 className="sn-h2 mb-4">
         Practice Recommendations
       </h3>
 
       {/* Tabs */}
-      <div className="mb-4 flex gap-1 rounded-lg bg-[#efe0c3] p-1 dark:bg-[#2a2218]">
+      <div className="sn-tabs mb-4 flex w-full">
         <button
+          type="button"
           onClick={() => setActiveTab('grammar')}
-          className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition ${
-            activeTab === 'grammar'
-              ? 'bg-white text-[#1f1c16] shadow dark:bg-[#1b1711] dark:text-[#f3e9d8]'
-              : 'text-[#5c4d39] dark:text-[#c8b7a0]'
-          }`}
+          aria-pressed={activeTab === 'grammar'}
+          className={`sn-tab flex-1 whitespace-nowrap px-2 text-xs ${activeTab === 'grammar' ? 'sn-tab-active' : ''}`}
         >
           Grammar ({recommendations.grammar.length})
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('vocabulary')}
-          className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition ${
-            activeTab === 'vocabulary'
-              ? 'bg-white text-[#1f1c16] shadow dark:bg-[#1b1711] dark:text-[#f3e9d8]'
-              : 'text-[#5c4d39] dark:text-[#c8b7a0]'
-          }`}
+          aria-pressed={activeTab === 'vocabulary'}
+          className={`sn-tab flex-1 whitespace-nowrap px-2 text-xs ${activeTab === 'vocabulary' ? 'sn-tab-active' : ''}`}
         >
           Vocabulary ({recommendations.vocabulary.length})
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('pronunciation')}
-          className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition ${
-            activeTab === 'pronunciation'
-              ? 'bg-white text-[#1f1c16] shadow dark:bg-[#1b1711] dark:text-[#f3e9d8]'
-              : 'text-[#5c4d39] dark:text-[#c8b7a0]'
-          }`}
+          aria-pressed={activeTab === 'pronunciation'}
+          className={`sn-tab flex-1 whitespace-nowrap px-2 text-xs ${activeTab === 'pronunciation' ? 'sn-tab-active' : ''}`}
         >
           Pronunciation ({recommendations.pronunciation.length})
         </button>
@@ -127,20 +123,20 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
 
 function GrammarRecommendation({ item }: { item: GrammarWeakness }) {
   return (
-    <div className="rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-900/20">
-      <div className="flex items-start justify-between">
+    <div className="rounded-2xl border border-[color-mix(in_srgb,var(--sn-danger)_25%,transparent)] bg-[var(--sn-danger-bg)] p-3">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-medium text-red-800 dark:text-red-200">{item.pattern}</p>
-          <p className="text-xs text-red-600 dark:text-red-400">
+          <p className="font-semibold text-[var(--sn-danger)]">{item.pattern}</p>
+          <p className="text-xs opacity-80">
             {item.category.replace(/_/g, ' ')}
           </p>
         </div>
-        <span className="rounded-full bg-red-200 px-2 py-0.5 text-xs text-red-800 dark:bg-red-800 dark:text-red-200">
+        <span className="sn-chip sn-chip-danger shrink-0">
           {item.errorCount} errors
         </span>
       </div>
       {item.examples.length > 0 && (
-        <p className="mt-2 text-xs text-red-600 dark:text-red-400">
+        <p className="mt-2 text-xs opacity-80">
           Example: {String.fromCharCode(8220)}{item.examples[0]}{String.fromCharCode(8221)}
         </p>
       )}
@@ -150,23 +146,23 @@ function GrammarRecommendation({ item }: { item: GrammarWeakness }) {
 
 function VocabularyRecommendation({ item }: { item: VocabularyGap }) {
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
-      <div className="flex items-start justify-between">
+    <div className="rounded-2xl border border-[color-mix(in_srgb,var(--sn-warn)_25%,transparent)] bg-[var(--sn-warn-bg)] p-3">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-medium text-amber-800 dark:text-amber-200">{item.word}</p>
-          <p className="text-sm text-amber-600 dark:text-amber-400">{item.translation}</p>
+          <p className="font-semibold text-[var(--sn-warn)]">{item.word}</p>
+          <p className="text-sm opacity-80">{item.translation}</p>
         </div>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${
+        <span className={`sn-chip shrink-0 ${
           item.priority === 'high' 
-            ? 'bg-red-200 text-red-800 dark:bg-red-800 dark:text-red-200'
+            ? 'sn-chip-danger'
             : item.priority === 'medium'
-            ? 'bg-amber-200 text-amber-800 dark:bg-amber-800 dark:text-amber-200'
-            : 'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-200'
+            ? 'sn-chip-warn'
+            : ''
         }`}>
           {item.priority}
         </span>
       </div>
-      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+      <p className="mt-1 text-xs opacity-80">
         Seen {item.encounterCount} times
       </p>
     </div>
@@ -175,15 +171,15 @@ function VocabularyRecommendation({ item }: { item: VocabularyGap }) {
 
 function PronunciationRecommendation({ item }: { item: PronunciationIssue }) {
   return (
-    <div className="rounded-lg border border-purple-200 bg-purple-50 p-3 dark:border-purple-800 dark:bg-purple-900/20">
-      <div className="flex items-start justify-between">
+    <div className="rounded-2xl border border-[color-mix(in_srgb,var(--sn-accent)_25%,transparent)] bg-[var(--sn-accent-bg)] p-3">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-medium text-purple-800 dark:text-purple-200">Sound: {item.sound}</p>
-          <p className="text-xs text-purple-600 dark:text-purple-400">
+          <p className="font-semibold text-[var(--sn-accent)]">Sound: {item.sound}</p>
+          <p className="text-xs opacity-80">
             Words: {item.wordExamples.slice(0, 3).join(', ')}
           </p>
         </div>
-        <span className="rounded-full bg-purple-200 px-2 py-0.5 text-xs text-purple-800 dark:bg-purple-800 dark:text-purple-200">
+        <span className="sn-chip sn-chip-accent shrink-0">
           {item.issueCount} issues
         </span>
       </div>

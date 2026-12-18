@@ -29,7 +29,7 @@ describe('ModeTab', () => {
     );
 
     const button = container.querySelector('button');
-    expect(button?.className).toContain('bg-[#1f1c16]');
+    expect(button?.className).toContain('sn-tab-active');
   });
 
   it('should show inactive state correctly', () => {
@@ -43,7 +43,8 @@ describe('ModeTab', () => {
     );
 
     const button = container.querySelector('button');
-    expect(button?.className).toContain('text-[#5c4d39]');
+    expect(button?.className).toContain('sn-tab');
+    expect(button?.className).not.toContain('sn-tab-active');
   });
 
   it('should call onClick when clicked', () => {
@@ -75,7 +76,7 @@ describe('ModeTab', () => {
     expect(button?.getAttribute('title')).toBe('Transcribe');
   });
 
-  it('should apply hover styles for inactive tabs', () => {
+  it('should not mark inactive tabs as active', () => {
     const { container } = render(
       <ModeTab
         label="Transcribe"
@@ -86,6 +87,6 @@ describe('ModeTab', () => {
     );
 
     const button = container.querySelector('button');
-    expect(button?.className).toContain('hover:bg-[#efe0c3]');
+    expect(button?.className).not.toContain('sn-tab-active');
   });
 });

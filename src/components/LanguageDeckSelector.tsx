@@ -59,49 +59,52 @@ export function LanguageDeckSelector({
   return (
     <div className="relative">
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 rounded-lg border border-[#d7c7a7] bg-white/70 px-3 py-1.5 text-sm font-medium text-[#1f1c16] transition hover:bg-[#efe0c3] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6] dark:hover:bg-[#2a2218]"
+        className="sn-btn sn-btn-ghost"
       >
-        <span>📚</span>
+        <span aria-hidden="true">📚</span>
         <span>{currentDeck?.name || 'Select Deck'}</span>
-        <span className="text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
+        <span className="text-xs sn-faint">
           ({currentDeck?.stats?.totalWords || 0} words)
         </span>
         <svg
-          className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          className={`h-4 w-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
+          aria-hidden="true"
         >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full z-10 mt-1 w-64 rounded-lg border border-[#d7c7a7] bg-white p-2 shadow-lg dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+        <div className="sn-pop sn-scroll absolute right-0 top-full z-30 mt-2 max-h-80 w-64 overflow-y-auto rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-surface-solid)] p-2 shadow-[0_24px_70px_-24px_rgba(0,0,0,0.55)]">
           {!showCreateForm ? (
             <>
               <div className="max-h-48 overflow-y-auto">
                 {decks.length === 0 ? (
-                  <p className="px-3 py-2 text-sm text-[#8b7a5a] dark:text-[#6b5a3f]">
+                  <p className="px-3 py-2 text-sm sn-muted">
                     No decks yet. Create one to get started.
                   </p>
                 ) : (
                   decks.map((deck) => (
                     <button
                       key={deck.id}
+                      type="button"
                       onClick={() => {
                         onSelect(deck);
                         setIsOpen(false);
                       }}
-                      className={`w-full rounded-md px-3 py-2 text-left text-sm transition ${
+                      className={`w-full rounded-xl px-3 py-2 text-left text-sm transition ${
                         currentDeck?.id === deck.id
-                          ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
-                          : 'text-[#1f1c16] hover:bg-[#efe0c3] dark:text-[#f6f1e6] dark:hover:bg-[#2a2218]'
+                          ? 'bg-[var(--sn-accent-bg)] text-[var(--sn-ink)] ring-1 ring-[var(--sn-accent)]'
+                          : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-2)]'
                       }`}
                     >
                       <div className="font-medium">{deck.name}</div>
-                      <div className="text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
+                      <div className="text-xs sn-muted">
                         {deck.language}
                       </div>
                     </button>
@@ -109,28 +112,29 @@ export function LanguageDeckSelector({
                 )}
               </div>
               
-              <div className="mt-2 border-t border-[#d7c7a7] pt-2 dark:border-[#3b2f1d]">
+              <div className="mt-2 border-t border-[var(--sn-border)] pt-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setError(null);
                     setShowCreateForm(true);
                   }}
-                  className="w-full rounded-md px-3 py-2 text-left text-sm font-medium text-[#1f1c16] transition hover:bg-[#efe0c3] dark:text-[#f6f1e6] dark:hover:bg-[#2a2218]"
+                  className="sn-btn sn-btn-ghost sn-btn-sm w-full"
                 >
                   + New Deck
                 </button>
               </div>
             </>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 p-1">
               <div>
-                <label className="block text-xs font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+                <label className="sn-label block">
                   Language
                 </label>
                 <select
                   value={newLanguage}
                   onChange={(e) => setNewLanguage(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-[#d7c7a7] bg-white px-2 py-1.5 text-sm text-[#1f1c16] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+                  className="sn-input mt-1"
                 >
                   {COMMON_LANGUAGES.map((lang) => (
                     <option key={lang.code} value={lang.code}>
@@ -141,7 +145,7 @@ export function LanguageDeckSelector({
               </div>
               
               <div>
-                <label className="block text-xs font-medium text-[#5c4d39] dark:text-[#d6c5ad]">
+                <label className="sn-label block">
                   Deck Name
                 </label>
                 <input
@@ -149,27 +153,29 @@ export function LanguageDeckSelector({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g., Spanish Basics"
-                  className="mt-1 w-full rounded-md border border-[#d7c7a7] bg-white px-2 py-1.5 text-sm text-[#1f1c16] placeholder:text-[#a08a68] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6] dark:placeholder:text-[#6b5a3f]"
+                  className="sn-input mt-1"
                 />
               </div>
 
               {error && (
-                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                <p role="alert" className="sn-alert sn-alert-error p-2 text-xs">
                   {error}
                 </p>
               )}
               
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => setShowCreateForm(false)}
-                  className="flex-1 rounded-md border border-[#d7c7a7] px-3 py-1.5 text-sm font-medium text-[#5c4d39] transition hover:bg-[#efe0c3] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]"
+                  className="sn-btn sn-btn-ghost sn-btn-sm flex-1"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={handleCreate}
                   disabled={isCreating || !newName.trim()}
-                  className="flex-1 rounded-md bg-[#1f1c16] px-3 py-1.5 text-sm font-medium text-[#f6e9cc] transition hover:bg-[#342d22] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+                  className="sn-btn sn-btn-primary sn-btn-sm flex-1"
                 >
                   {isCreating ? 'Creating...' : 'Create'}
                 </button>

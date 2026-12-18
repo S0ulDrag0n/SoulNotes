@@ -45,7 +45,7 @@ describe('XPDisplay', () => {
     expect(screen.getByText('200 XP to next level')).toBeInTheDocument();
 
     // Bar width tracks the percentage from the hook.
-    const bar = document.querySelector('.bg-gradient-to-r') as HTMLElement;
+    const bar = document.querySelector('.sn-progress-fill') as HTMLElement;
     expect(bar.style.width).toBe('20%');
   });
 
@@ -56,7 +56,7 @@ describe('XPDisplay', () => {
 
     expect(screen.getByText('Max level reached')).toBeInTheDocument();
     expect(screen.queryByText(/to next level/)).not.toBeInTheDocument();
-    const bar = document.querySelector('.bg-gradient-to-r') as HTMLElement;
+    const bar = document.querySelector('.sn-progress-fill') as HTMLElement;
     expect(bar.style.width).toBe('100%');
   });
 });

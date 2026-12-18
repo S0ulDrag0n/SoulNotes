@@ -137,28 +137,28 @@ export function TextSelectionToolbar({
     <div
       ref={toolbarRef}
       style={toolbarStyle}
-      className="w-80 rounded-xl border-2 border-[#c9a66b] bg-white p-4 shadow-[0_8px_30px_rgba(0,0,0,0.2)] dark:border-[#8b6914] dark:bg-[#1a1612]"
+      className="w-80 rounded-2xl border border-[var(--sn-border-strong)] bg-[var(--sn-surface-solid)] p-4 text-[var(--sn-ink)] shadow-[0_24px_70px_-24px_rgba(0,0,0,0.55)]"
       role="dialog"
       aria-label="Text selection toolbar"
     >
       {/* Selected Text */}
       <div className="mb-3">
-        <label className="mb-1 block text-xs font-medium text-[#8b7a5a] dark:text-[#6b5a3f]">
+        <label className="mb-1 block text-xs font-medium sn-muted">
           Selected Text
         </label>
-        <p className="rounded-lg bg-[#efe0c3]/50 px-3 py-2 text-sm text-[#1f1c16] dark:bg-[#2a2218]/50 dark:text-[#f3e9d8]">
+        <p className="rounded-xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] px-3 py-2 text-sm text-[var(--sn-ink)]">
           {selectedText}
         </p>
       </div>
 
       {/* Translation */}
       <div className="mb-3">
-        <label className="mb-1 block text-xs font-medium text-[#8b7a5a] dark:text-[#6b5a3f]">
+        <label className="mb-1 block text-xs font-medium sn-muted">
           Translation
         </label>
         {isTranslating ? (
-          <div className="flex items-center gap-2 rounded-lg bg-[#efe0c3]/50 px-3 py-2 text-sm text-[#8b7a5a] dark:bg-[#2a2218]/50 dark:text-[#6b5a3f]">
-            <div className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <div className="flex items-center gap-2 rounded-xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] px-3 py-2 text-sm sn-muted">
+            <span className="sn-spinner sn-spinner-sm" aria-hidden="true" />
             Translating...
           </div>
         ) : (
@@ -166,7 +166,7 @@ export function TextSelectionToolbar({
             type="text"
             value={displayTranslation}
             onChange={(e) => setEditedTranslation(e.target.value)}
-            className="w-full rounded-lg border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#1f1c16] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
+            className="sn-input"
             placeholder="Enter translation"
           />
         )}
@@ -175,12 +175,12 @@ export function TextSelectionToolbar({
       {/* Deck Selector (shown when needed) */}
       {showDeckSelector && (
         <div className="mb-3">
-          <label className="mb-1 block text-xs font-medium text-[#8b7a5a] dark:text-[#6b5a3f]">
+          <label className="mb-1 block text-xs font-medium sn-muted">
             Select Deck
           </label>
-          <div className="max-h-32 overflow-y-auto rounded-lg border border-[#d7c7a7] bg-white dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+          <div className="sn-scroll max-h-32 overflow-y-auto rounded-xl border border-[var(--sn-border)] bg-[var(--sn-surface-solid)]">
             {decks.length === 0 ? (
-              <p className="p-2 text-sm text-[#8b7a5a] dark:text-[#6b5a3f]">
+              <p className="p-2 text-sm sn-muted">
                 No decks available. Create one first.
               </p>
             ) : (
@@ -188,7 +188,7 @@ export function TextSelectionToolbar({
                 <button
                   key={deck.id}
                   onClick={() => handleDeckSelect(deck)}
-                  className="w-full px-3 py-2 text-left text-sm text-[#1f1c16] transition hover:bg-[#efe0c3] dark:text-[#f3e9d8] dark:hover:bg-[#2a2218]"
+                  className="w-full px-3 py-2 text-left text-sm text-[var(--sn-ink)] transition hover:bg-[var(--sn-accent-bg)]"
                 >
                   {deck.name} ({deck.language})
                 </button>
@@ -200,7 +200,7 @@ export function TextSelectionToolbar({
 
       {/* Error Message */}
       {error && (
-        <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-200">
+        <div className="sn-alert sn-alert-error mb-3 p-2 text-xs">
           {error}
         </div>
       )}
@@ -210,11 +210,11 @@ export function TextSelectionToolbar({
         <button
           type="button"
           onClick={() => setShowDeckSelector(true)}
-          className="mb-3 flex w-full items-center justify-between rounded-lg border border-[#d7c7a7] bg-[#efe0c3]/30 px-3 py-2 text-left text-xs text-[#8b7a5a] transition hover:bg-[#efe0c3]/50 dark:border-[#3b2f1d] dark:bg-[#2a2218]/30 dark:text-[#6b5a3f] dark:hover:bg-[#2a2218]/50"
+          className="mb-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] px-3 py-2 text-left text-xs sn-muted transition hover:border-[var(--sn-border-strong)]"
         >
           <span>Adding to:</span>
-          <span className="font-medium text-[#5c4d39] dark:text-[#c8b7a0]">{currentDeck.name} ({currentDeck.language})</span>
-          <span className="text-[#8b7a5a] dark:text-[#6b5a3f]">▼</span>
+          <span className="font-medium text-[var(--sn-ink)]">{currentDeck.name} ({currentDeck.language})</span>
+          <span aria-hidden="true" className="sn-faint">▼</span>
         </button>
       )}
 
@@ -222,14 +222,14 @@ export function TextSelectionToolbar({
       <div className="flex gap-2">
         <button
           onClick={onDismiss}
-          className="flex-1 rounded-lg border border-[#d7c7a7] px-3 py-2 text-sm font-medium text-[#5c4d39] transition hover:bg-[#efe0c3] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]"
+          className="sn-btn sn-btn-ghost flex-1"
         >
           Cancel
         </button>
         <button
           onClick={handleAddToFlashcards}
           disabled={isTranslating || isAdding || !displayTranslation.trim()}
-          className="flex-1 rounded-lg bg-[#1f1c16] px-3 py-2 text-sm font-medium text-[#f6e9cc] transition hover:bg-[#342d22] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+          className="sn-btn sn-btn-primary flex-1"
         >
           {isAdding ? 'Adding...' : 'Add to Flashcards'}
         </button>

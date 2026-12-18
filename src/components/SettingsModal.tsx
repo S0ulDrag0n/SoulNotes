@@ -113,7 +113,7 @@ function ModelComboInput({
     setIsOpen(!isOpen);
   };
 
-  const inputClass = "w-full rounded-lg border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]";
+  const inputClass = "sn-input";
 
   return (
     <div ref={wrapperRef} className="relative mt-1">
@@ -130,7 +130,7 @@ function ModelComboInput({
           <button
             type="button"
             onClick={handleToggleDropdown}
-            className={`flex items-center justify-center rounded-r-lg border border-[#d7c7a7] bg-white px-2 text-[#6b5a3f] hover:bg-[#f0e6d6] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218] ${isOpen ? 'ring-2 ring-[#f3b34b]' : ''}`}
+            className={`flex items-center justify-center sn-btn sn-btn-ghost sn-btn-icon rounded-l-none ${isOpen ? 'ring-2 ring-[var(--sn-accent)]' : ''}`}
             disabled={disabled}
             aria-label="Select model from list"
             aria-expanded={isOpen}
@@ -144,15 +144,15 @@ function ModelComboInput({
 
       {/* Dropdown list */}
       {isOpen && models.length > 0 && (
-        <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-[#d7c7a7] bg-white shadow-lg dark:border-[#3b2f1d] dark:bg-[#1b1711]">
+        <div className="sn-pop sn-scroll absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-[var(--sn-border-strong)] bg-[var(--sn-surface-solid)] shadow-xl">
           {!isLoading && value && !valueInList && (
             <button
               type="button"
               onClick={() => handleSelect(value)}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-[#f3b34b] hover:bg-[#f0e6d6] dark:hover:bg-[#2a2218]"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm font-medium text-[var(--sn-accent)] hover:bg-[var(--sn-accent-bg)]"
             >
               <span className="truncate">{value}</span>
-              <span className="shrink-0 rounded bg-[#f3b34b]/20 px-1 py-0.5 text-[10px] text-[#f3b34b]">current</span>
+              <span className="shrink-0 rounded bg-[var(--sn-accent-bg)] px-1 py-0.5 text-[10px] text-[var(--sn-accent)]">current</span>
             </button>
           )}
           {models.map(m => (
@@ -160,11 +160,11 @@ function ModelComboInput({
               key={m.id}
               type="button"
               onClick={() => handleSelect(m.id)}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-[#f0e6d6] dark:hover:bg-[#2a2218] ${m.id === value ? 'bg-[#f3b34b]/10 text-[#2a241b] dark:text-[#f6f1e6]' : 'text-[#2a241b] dark:text-[#f6f1e6]'}`}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-[var(--sn-ink)] hover:bg-[var(--sn-accent-bg)] ${m.id === value ? 'bg-[var(--sn-accent-bg)] text-[var(--sn-ink)]' : 'text-[var(--sn-ink)]'}`}
             >
               <span className="truncate">{m.name}</span>
               {m.id === value && (
-                <svg className="h-3.5 w-3.5 shrink-0 text-[#f3b34b]" fill="currentColor" viewBox="0 0 20 20">
+                <svg className="h-3.5 w-3.5 shrink-0 text-[var(--sn-accent)]" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                 </svg>
               )}
@@ -175,7 +175,7 @@ function ModelComboInput({
 
       {/* Loading state */}
       {isLoading && models.length === 0 && (
-        <div className="mt-1 text-xs text-[#9c8a6f]">Loading models…</div>
+        <div className="mt-1 text-xs sn-faint">Loading models…</div>
       )}
     </div>
   );
@@ -322,7 +322,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   if (!isOpen) return null;
 
   // Shared input class
-  const inputClass = "mt-1 w-full rounded-lg border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]";
+  const inputClass = "sn-input mt-1";
 
   // Section header with inline refresh icon
   const renderSectionHeader = (
@@ -338,12 +338,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
     return (
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-[#5c4d39] dark:text-[#d6c5ad]">{title}</h3>
+        <h3 className="sn-label text-sm">{title}</h3>
         <button
           type="button"
           onClick={() => fetchModels(provider)}
           disabled={disabled || state.isLoading}
-          className="flex items-center gap-1 rounded-md p-1 text-[#6b5a3f] hover:bg-[#f0e6d6] hover:text-[#5c4d39] disabled:opacity-40 disabled:cursor-not-allowed dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]"
+          className="flex items-center gap-1 rounded-md p-1 sn-muted hover:bg-[var(--sn-accent-bg)] hover:sn-muted disabled:opacity-40 disabled:cursor-not-allowed dark:sn-muted "
           title={`Refresh ${label} models`}
           aria-label={`Refresh ${label} models`}
         >
@@ -363,7 +363,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     <button
       type="button"
       onClick={onToggle}
-      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#6b5a3f] hover:text-[#5c4d39] dark:text-[#c8b7a0]"
+      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 sn-muted hover:sn-muted dark:sn-muted"
       aria-label={show ? 'Hide token' : 'Show token'}
     >
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -393,7 +393,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       {renderSectionHeader('OpenAI Compatible', 'openai-compatible', openaiModelState, false)}
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Base URL</span>
+        <span className="text-xs sn-muted">Base URL</span>
         <input
           type="text"
           value={settings.openai_compatible_base_url}
@@ -404,8 +404,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-          API Token <span className="text-[#9c8a6f]">(optional)</span>
+        <span className="text-xs sn-muted">
+          API Token <span className="sn-faint">(optional)</span>
         </span>
         <div className="relative mt-1">
           <input
@@ -422,7 +422,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       {renderModelError(openaiModelState)}
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Conversation Model</span>
+        <span className="text-xs sn-muted">Conversation Model</span>
         <ModelComboInput
           value={settings.openai_compatible_conversation_model}
           onChange={(v) => handleChange('openai_compatible_conversation_model', v)}
@@ -434,7 +434,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Translation Model</span>
+        <span className="text-xs sn-muted">Translation Model</span>
         <ModelComboInput
           value={settings.openai_compatible_translate_model}
           onChange={(v) => handleChange('openai_compatible_translate_model', v)}
@@ -446,7 +446,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Summarization Model</span>
+        <span className="text-xs sn-muted">Summarization Model</span>
         <ModelComboInput
           value={settings.openai_compatible_summarize_model}
           onChange={(v) => handleChange('openai_compatible_summarize_model', v)}
@@ -465,7 +465,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       {renderSectionHeader('Audio Server (Transcription + Speech)', 'audio', audioModelState, false)}
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Server URL</span>
+        <span className="text-xs sn-muted">Server URL</span>
         <input
           type="text"
           value={settings.stt_base_url}
@@ -476,8 +476,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-          API Token <span className="text-[#9c8a6f]">(leave empty if the server needs no token)</span>
+        <span className="text-xs sn-muted">
+          API Token <span className="sn-faint">(leave empty if the server needs no token)</span>
         </span>
         <div className="relative mt-1">
           <input
@@ -494,7 +494,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       {renderModelError(audioModelState)}
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">Transcribe Model</span>
+        <span className="text-xs sn-muted">Transcribe Model</span>
         <ModelComboInput
           value={settings.stt_transcribe_model}
           onChange={(v) => handleChange('stt_transcribe_model', v)}
@@ -506,8 +506,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
-          Transcribe Language <span className="text-[#9c8a6f]">(e.g. zh-CN — a bare "zh" is rejected)</span>
+        <span className="text-xs sn-muted">
+          Transcribe Language <span className="sn-faint">(e.g. zh-CN — a bare "zh" is rejected)</span>
         </span>
         <input
           type="text"
@@ -523,11 +523,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           type="checkbox"
           checked={settings.stt_live_enabled}
           onChange={(e) => setSettings((prev) => ({ ...prev, stt_live_enabled: e.target.checked }))}
-          className="mt-0.5 h-4 w-4 rounded border-[#d7c7a7]"
+          className="mt-0.5 h-4 w-4 rounded border-[var(--sn-border)]"
         />
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">
+        <span className="text-xs sn-muted">
           Live partial transcription{' '}
-          <span className="text-[#9c8a6f]">
+          <span className="sn-faint">
             (words appear while you speak; off = one batch request per utterance
             after you stop. Applies after restarting the app)
           </span>
@@ -535,7 +535,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">TTS Model</span>
+        <span className="text-xs sn-muted">TTS Model</span>
         <ModelComboInput
           value={settings.tts_model}
           onChange={(v) => handleChange('tts_model', v)}
@@ -547,7 +547,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       </label>
 
       <label className="block">
-        <span className="text-xs text-[#6b5a3f] dark:text-[#c8b7a0]">TTS Voice</span>
+        <span className="text-xs sn-muted">TTS Voice</span>
         <input
           type="text"
           value={settings.tts_voice}
@@ -561,11 +561,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+      className="sn-backdrop"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div 
-        className="w-full max-w-xl rounded-2xl border border-black/10 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-[#1a1611]"
+        className="sn-modal sn-scroll max-h-[85vh] max-w-xl overflow-y-auto p-6"
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-modal-title"
@@ -573,15 +573,17 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         <div className="mb-4 flex items-center justify-between">
           <h2 
             id="settings-modal-title"
-            className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]"
+            className="sn-h2 text-lg"
           >
             Desktop Settings
           </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[#6b5a3f] hover:bg-[#f0e6d6] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]"
+            aria-label="Close settings"
+            className="sn-btn sn-btn-ghost sn-btn-icon"
           >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
@@ -597,11 +599,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
         {/* Save message */}
         {saveMessage && (
-          <div className={`mt-4 rounded-lg p-3 text-sm ${
-            saveMessage.type === 'success' 
-              ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' 
-              : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
-          }`}>
+          <div className={`sn-alert mt-4 ${saveMessage.type === 'success' ? 'sn-alert-info' : 'sn-alert-error'}`}>
             {saveMessage.text}
           </div>
         )}
@@ -609,15 +607,17 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         {/* Actions */}
         <div className="mt-6 flex justify-end gap-3">
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#d7c7a7] px-4 py-2 text-sm font-medium text-[#6b5a3f] hover:bg-[#f0e6d6] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]"
+            className="sn-btn sn-btn-ghost"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleSave}
             disabled={isSaving}
-            className="rounded-lg bg-[#1f1c16] px-4 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+            className="sn-btn sn-btn-primary"
           >
             {isSaving ? 'Saving…' : 'Save Settings'}
           </button>

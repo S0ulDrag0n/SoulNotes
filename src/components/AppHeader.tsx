@@ -7,28 +7,28 @@ import { useState } from 'react';
 import { isDesktopMode } from '@/utils/platform';
 
 const MODES = [
-  { 
-    id: 'transcribe', 
-    label: 'Transcribe', 
-    icon: '🎤', 
+  {
+    id: 'transcribe',
+    label: 'Transcribe',
+    icon: '🎤',
     path: '/'
   },
-  { 
-    id: 'conversation', 
-    label: 'Conversation', 
-    icon: '💬', 
+  {
+    id: 'conversation',
+    label: 'Conversation',
+    icon: '💬',
     path: '/conversation'
   },
-  { 
-    id: 'flashcards', 
-    label: 'Flashcards', 
-    icon: '📚', 
+  {
+    id: 'flashcards',
+    label: 'Flashcards',
+    icon: '📚',
     path: '/flashcards'
   },
-  { 
-    id: 'dashboard', 
-    label: 'Dashboard', 
-    icon: '📊', 
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    icon: '📊',
     path: '/dashboard'
   },
 ] as const;
@@ -45,17 +45,28 @@ export function AppHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-50 border-b border-black/10 bg-white/80 backdrop-blur dark:border-white/10 dark:bg-[#15120d]/90">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
+      <header className="sticky top-0 z-50 px-3 pt-3 sm:px-6 sm:pt-4">
+        <div className="sn-glass mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-2xl px-3 py-2 sm:px-4">
           {/* Logo */}
-          <div className="flex items-center gap-2">
-            <span className="text-lg font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+          <button
+            type="button"
+            onClick={() => handleModeClick('/')}
+            className="group flex items-center gap-2.5 rounded-xl px-1 py-0.5"
+            title="SoulNotes"
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 items-center justify-center rounded-xl sn-bg-grad text-sm font-bold text-[var(--sn-accent-ink)] shadow-[0_8px_20px_-8px_var(--sn-accent)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95"
+            >
+              S
+            </span>
+            <span className="text-lg font-semibold tracking-tight text-[var(--sn-ink)]">
               SoulNotes
             </span>
-          </div>
+          </button>
 
           {/* Mode Tabs */}
-          <nav className="flex gap-1">
+          <nav className="sn-scroll flex max-w-full items-center gap-1 overflow-x-auto" aria-label="Main navigation">
             {MODES.map((mode) => (
               <ModeTab
                 key={mode.id}
@@ -68,15 +79,17 @@ export function AppHeader() {
           </nav>
 
           {/* Right side buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {/* Settings button - only in desktop mode */}
             {isDesktop && (
               <button
+                type="button"
                 onClick={() => setShowSettingsModal(true)}
-                className="rounded-lg border border-[#d7c7a7] px-3 py-1.5 text-sm font-medium text-[#6b5a3f] transition hover:bg-[#f0e6d6] dark:border-[#3b2f1d] dark:text-[#c8b7a0] dark:hover:bg-[#2a2218]"
+                className="sn-btn sn-btn-ghost sn-btn-icon"
                 title="Settings"
+                aria-label="Settings"
               >
-                ⚙️
+                <span aria-hidden="true">⚙️</span>
               </button>
             )}
           </div>

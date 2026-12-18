@@ -279,13 +279,13 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
 
   if (!deck) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center rounded-2xl border border-black/10 bg-white/80 p-8 dark:border-white/10 dark:bg-[#15120d]/85">
+      <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="mb-4 text-6xl">📚</div>
-          <h2 className="mb-2 text-xl font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+          <div className="sn-float mb-4 text-6xl" aria-hidden="true">📚</div>
+          <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             No Deck Selected
           </h2>
-          <p className="max-w-md text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+          <p className="mx-auto max-w-md text-sm sn-muted">
             Select a vocabulary deck to start reviewing flashcards.
           </p>
         </div>
@@ -295,21 +295,21 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center rounded-2xl border border-black/10 bg-white/80 p-8 dark:border-white/10 dark:bg-[#15120d]/85">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1f1c16] border-t-transparent dark:border-[#f6e9cc]" />
+      <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
+        <span className="sn-spinner" />
       </div>
     );
   }
 
   if (cards.length === 0) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center rounded-2xl border border-black/10 bg-white/80 p-8 dark:border-white/10 dark:bg-[#15120d]/85">
+      <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="mb-4 text-6xl">🎉</div>
-          <h2 className="mb-2 text-xl font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+          <div className="sn-float mb-4 text-6xl" aria-hidden="true">🎉</div>
+          <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             All Caught Up!
           </h2>
-          <p className="max-w-md text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+          <p className="mx-auto max-w-md text-sm sn-muted">
             No cards due for review. Check back later or add more words to your deck.
           </p>
         </div>
@@ -333,38 +333,39 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
   // Fallback summary if session data isn't available
   if (showSummary) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center rounded-2xl border border-black/10 bg-white/80 p-8 dark:border-white/10 dark:bg-[#15120d]/85">
+      <div className="sn-card flex min-h-[400px] items-center justify-center p-8">
         <div className="text-center">
-          <div className="mb-4 text-6xl">✨</div>
-          <h2 className="mb-2 text-xl font-semibold text-[#1f1c16] dark:text-[#f3e9d8]">
+          <div className="sn-float mb-4 text-6xl" aria-hidden="true">✨</div>
+          <h2 className="mb-2 text-xl font-semibold tracking-tight text-[var(--sn-ink)]">
             Session Complete!
           </h2>
-          <p className="mb-6 text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+          <p className="mb-6 text-sm sn-muted">
             You reviewed {sessionStats.reviewed} cards.
           </p>
           
-          <div className="mb-6 grid grid-cols-4 gap-4">
-            <div className="rounded-lg bg-red-50 p-3 dark:bg-red-900/20">
-              <div className="text-2xl font-bold text-red-600 dark:text-red-400">{sessionStats.again}</div>
-              <div className="text-xs text-red-600 dark:text-red-400">Again</div>
+          <div className="mb-6 grid grid-cols-4 gap-3">
+            <div className="rounded-2xl bg-[var(--sn-danger-bg)] p-3">
+              <div className="text-2xl font-bold text-[var(--sn-danger)]">{sessionStats.again}</div>
+              <div className="text-xs text-[var(--sn-danger)]">Again</div>
             </div>
-            <div className="rounded-lg bg-orange-50 p-3 dark:bg-orange-900/20">
-              <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">{sessionStats.hard}</div>
-              <div className="text-xs text-orange-600 dark:text-orange-400">Hard</div>
+            <div className="rounded-2xl bg-[var(--sn-warn-bg)] p-3">
+              <div className="text-2xl font-bold text-[var(--sn-warn)]">{sessionStats.hard}</div>
+              <div className="text-xs text-[var(--sn-warn)]">Hard</div>
             </div>
-            <div className="rounded-lg bg-green-50 p-3 dark:bg-green-900/20">
-              <div className="text-2xl font-bold text-green-600 dark:text-green-400">{sessionStats.good}</div>
-              <div className="text-xs text-green-600 dark:text-green-400">Good</div>
+            <div className="rounded-2xl bg-[var(--sn-ok-bg)] p-3">
+              <div className="text-2xl font-bold text-[var(--sn-ok)]">{sessionStats.good}</div>
+              <div className="text-xs text-[var(--sn-ok)]">Good</div>
             </div>
-            <div className="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
-              <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">{sessionStats.easy}</div>
-              <div className="text-xs text-blue-600 dark:text-blue-400">Easy</div>
+            <div className="rounded-2xl bg-[var(--sn-accent-bg)] p-3">
+              <div className="text-2xl font-bold text-[var(--sn-accent)]">{sessionStats.easy}</div>
+              <div className="text-xs text-[var(--sn-accent)]">Easy</div>
             </div>
           </div>
           
           <button
+            type="button"
             onClick={handleRestart}
-            className="rounded-lg bg-[#1f1c16] px-6 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]"
+            className="sn-btn sn-btn-primary"
           >
             Start New Session
           </button>
@@ -386,14 +387,14 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
       {/* Progress bar */}
       <div className="flex items-center gap-4">
         <div className="flex-1">
-          <div className="h-2 overflow-hidden rounded-full bg-[#efe0c3] dark:bg-[#2a2218]">
+          <div className="sn-progress">
             <div
-              className="h-full rounded-full bg-[#1f1c16] transition-all dark:bg-[#f6e9cc]"
+              className="sn-progress-fill"
               style={{ width: `${progress}%` }}
             />
           </div>
         </div>
-        <span className="text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+        <span className="font-mono text-sm sn-muted">
           {currentIndex + 1} / {cards.length}
         </span>
       </div>
@@ -401,44 +402,39 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
       {/* Flashcard */}
       <div
         onClick={handleFlip}
-        className="relative min-h-[300px] cursor-pointer rounded-2xl border border-black/10 bg-white/80 p-8 shadow-lg transition-all hover:shadow-xl dark:border-white/10 dark:bg-[#15120d]/85"
-        style={{ perspective: '1000px' }}
+        className="sn-flip cursor-pointer"
       >
         <div
-          className={`transition-transform duration-300 ${isFlipped ? '[transform:rotateY(180deg)]' : ''}`}
-          style={{ transformStyle: 'preserve-3d' }}
+          className="sn-flip-inner"
+          data-flipped={isFlipped}
         >
           {/* Front */}
-          <div
-            className={`absolute inset-0 flex flex-col items-center justify-center p-8 [backface-visibility:hidden]`}
-          >
+          <div className="sn-flip-face">
             <div className="text-center">
-              <div className="mb-2 text-xs uppercase tracking-wide text-[#8b7a5a] dark:text-[#6b5a3f]">
+              <div className="mb-2 text-xs uppercase tracking-[0.25em] sn-faint">
                 {currentCard.type === 'basic' ? 'Word' : 'Translation'}
               </div>
-              <div className="text-3xl font-bold text-[#1f1c16] dark:text-[#f3e9d8]">
+              <div className="text-3xl font-bold tracking-tight text-[var(--sn-ink)] sm:text-4xl">
                 {currentCard.front}
               </div>
               {currentCard.item?.context && (
-                <p className="mt-4 max-w-md text-sm text-[#5c4d39] dark:text-[#c8b7a0]">
+                <p className="mx-auto mt-4 max-w-md text-sm sn-muted">
                   {currentCard.item.context}
                 </p>
               )}
             </div>
-            <div className="mt-8 text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
+            <div className="mt-8 text-xs sn-faint">
               Click to reveal answer
             </div>
           </div>
 
           {/* Back */}
-          <div
-            className={`absolute inset-0 flex flex-col items-center justify-center p-8 [backface-visibility:hidden] [transform:rotateY(180deg)]`}
-          >
+          <div className="sn-flip-face sn-flip-back">
             <div className="text-center">
-              <div className="mb-2 text-xs uppercase tracking-wide text-[#8b7a5a] dark:text-[#6b5a3f]">
+              <div className="mb-2 text-xs uppercase tracking-[0.25em] sn-faint">
                 {currentCard.type === 'basic' ? 'Translation' : 'Word'}
               </div>
-              <div className="text-3xl font-bold text-[#1f1c16] dark:text-[#f3e9d8]">
+              <div className="sn-gradient-text text-3xl font-bold tracking-tight sm:text-4xl">
                 {currentCard.back}
               </div>
             </div>
@@ -448,32 +444,36 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
 
       {/* Rating buttons */}
       {isFlipped && (
-        <div className="flex justify-center gap-2">
+        <div className="sn-pop flex justify-center gap-2">
           <button
+            type="button"
             onClick={() => handleRate('again')}
             disabled={isRating}
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
+            className="sn-btn flex-1 border-[color-mix(in_srgb,var(--sn-danger)_35%,transparent)] bg-[var(--sn-danger-bg)] text-[var(--sn-danger)] hover:brightness-110"
           >
             Again
           </button>
           <button
+            type="button"
             onClick={() => handleRate('hard')}
             disabled={isRating}
-            className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2 text-sm font-medium text-orange-700 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400 dark:hover:bg-orange-900/30"
+            className="sn-btn flex-1 border-[color-mix(in_srgb,var(--sn-warn)_35%,transparent)] bg-[var(--sn-warn-bg)] text-[var(--sn-warn)] hover:brightness-110"
           >
             Hard
           </button>
           <button
+            type="button"
             onClick={() => handleRate('good')}
             disabled={isRating}
-            className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30"
+            className="sn-btn flex-1 border-[color-mix(in_srgb,var(--sn-ok)_35%,transparent)] bg-[var(--sn-ok-bg)] text-[var(--sn-ok)] hover:brightness-110"
           >
             Good
           </button>
           <button
+            type="button"
             onClick={() => handleRate('easy')}
             disabled={isRating}
-            className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/30"
+            className="sn-btn sn-btn-primary flex-1"
           >
             Easy
           </button>
