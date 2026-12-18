@@ -91,6 +91,8 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `:10101` serves a different 19-model list (Qwen3.x, Gemma4, Kat-Coder…) —
   do not mix the two model names.
 - Tests: **vitest** (web). No e2e framework yet.
+- UI: **Aurora Glass** design system (`src/app/globals.css`) + stroke SVG icon
+  set (`src/components/icons.tsx`) — see the UI section below.
 
 ## Config model (important)
 
@@ -146,9 +148,32 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   the same leak on the context side. Images built before 2026-12-11 may contain the
   operator's real tokens — rebuild, don't reuse.
 
-## Verified working (2026-12-11)
+## UI design system ("Aurora Glass", 2026-12-18)
 
-- `npx vitest run`: 48 files, 690 tests green (includes the audio-purge grep
+- Tokens + component classes live in `src/app/globals.css` (`--sn-*`, `.sn-*`,
+  `@layer components`, transform/opacity animations, reduced-motion kill
+  switch). Pure CSS — no external images/fonts/JS — so it renders identically in
+  the browser and the Tauri WebView. Use `.sn-bg-grad` for the gradient
+  background (`bg-[var(--sn-grad)]` compiles to `background-color`).
+- Icons: `src/components/icons.tsx` is the single stroke-based SVG family
+  (24px viewBox, `currentColor`, `aria-hidden`). Emoji UI glyphs were replaced
+  everywhere; `ScenarioIcon` / `AchievementIcon` map the legacy emoji fields in
+  `types/conversation.ts` / `types/gamification.ts` without changing stored
+  data. Add new UI icons here (platform emoji render differently on web vs Tauri).
+- `AppHeader` is a 3-column grid (`minmax(0,1fr) auto minmax(0,1fr)`) so the nav
+  stays truly centred and never overflows: logo mark <640px, wordmark ≥640px,
+  tab labels ≥1024px. The light/dark toggle (`useTheme()`) is in the header on
+  **every** mode; `StatusBar` no longer carries a theme chip (desktop settings
+  gear sits next to the toggle). Home hero stacks status pills below the
+  headline until `lg`.
+- Mobile: audited from 320px up — `.sn-main` padding, 16px inputs ≤640px, coarse
+  pointer touch targets, safe-area padding, `min-w-0` on split panels, wrapping
+  toolbars/modals, and responsive kicker tracking (0.2em base, 0.13em ≤640px).
+  Layout/style bugs need a browser check; API tests cannot see CSS.
+
+## Verified working (2026-12-18)
+
+- `npx vitest run`: 96 files, 1112 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -156,6 +181,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   (`vad-service-frames.test.ts`))
 - `npm run build`: clean (Next standalone + Tauri static copy + standalone prune);
   `/api/stt/live` and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
+- Browser QA 2026-12-18: Aurora Glass redesign + mobile sweep verified at
+  320–1280px (centred non-overflowing header, theme toggle from every mode,
+  kicker fits from 280px up, no horizontal overflow on all pages)
 - `node .next/standalone/server.js` with **no config file and no env overrides**:
   `/api/config` resolved the built-in defaults correctly (`audio-cpp`,
   `http://10.61.46.95:10109`, `nemotron-asr-stream`, `zh-CN` → default since
@@ -202,6 +230,11 @@ npx next dev -p 3457   # then curl the /api/* routes
 bundle, so the page renders blank. Those two half-failures are why headless smokes never
 caught either. For browser QA use `npx next dev -p <port>`: it serves assets correctly and
 reads `config.yml` (a hand-booted standalone server falls back to built-in defaults).
+
+**If dev styling vanishes** (page renders unstyled and the served CSS lacks
+`.sn-*` rules), it is a stale/corrupted Turbopack cache, not a code bug: kill the
+process listening on port 3000, delete `.next/dev` and `.next/turbopack`, then
+restart `npx next dev` (never delete those dirs while the server is running).
 
 The microphone path (getUserMedia) cannot be exercised from a headless
 sandbox — audio needs a human at the wheel. Live capture itself CAN be driven
