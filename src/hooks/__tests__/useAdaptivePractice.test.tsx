@@ -26,6 +26,16 @@ vi.mock('@/lib/learning-profile-service', () => ({
   getLearningProfileService: async () => h.service,
 }));
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 function grammar(pattern: string): GrammarWeakness {
   return {
     pattern,
@@ -118,6 +128,75 @@ describe('useAdaptivePractice', () => {
 
     act(() => result.current.clearError());
     expect(result.current.error).toBeNull();
+  });
+
+  it('a superseded language lookup cannot overwrite the newer recommendations', async () => {
+    const esDeferred = deferred<typeof recsFixture>();
+    const jaFixture = {
+      grammar: [grammar('particles')],
+      vocabulary: [vocabGap('お茶')],
+      pronunciation: [],
+    };
+    h.service.getPracticeRecommendations.mockImplementation((lang: string) =>
+      lang === 'es' ? esDeferred.promise : Promise.resolve(jaFixture)
+    );
+
+    const { result } = renderHook(() => useAdaptivePractice());
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.getRecommendations('es');
+    });
+    act(() => {
+      second = result.current.getRecommendations('ja');
+    });
+
+    // The newer language resolves first...
+    await act(async () => {
+      await second;
+    });
+    expect(result.current.recommendations).toEqual(jaFixture);
+    expect(result.current.isLoading).toBe(false);
+
+    // ...then the older 'es' response lands late: it must be dropped, and it
+    // must not flip the spinner back on/off or clear the newer data.
+    await act(async () => {
+      esDeferred.resolve(recsFixture);
+      await first;
+    });
+    expect(result.current.recommendations).toEqual(jaFixture);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('a superseded failure does not clobber the newer result with an error', async () => {
+    const esDeferred = deferred<typeof recsFixture>();
+    const jaFixture = { grammar: [grammar('particles')], vocabulary: [], pronunciation: [] };
+    h.service.getPracticeRecommendations.mockImplementation((lang: string) =>
+      lang === 'es' ? esDeferred.promise : Promise.resolve(jaFixture)
+    );
+
+    const { result } = renderHook(() => useAdaptivePractice());
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.getRecommendations('es');
+    });
+    act(() => {
+      second = result.current.getRecommendations('ja');
+    });
+    await act(async () => {
+      await second;
+    });
+
+    await act(async () => {
+      esDeferred.reject(new Error('stale failure'));
+      await first;
+    });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.recommendations).toEqual(jaFixture);
   });
 
   it('startPracticeSession creates the profile when none exists yet', async () => {

@@ -7,7 +7,7 @@ export function XPDisplay() {
   
   if (!userProgress) return null;
   
-  const { current, needed, percentage } = getXPProgress();
+  const { current, needed, percentage, isMaxLevel } = getXPProgress();
   const levelName = getLevelName(userProgress.currentLevel);
   
   return (
@@ -25,7 +25,7 @@ export function XPDisplay() {
       <div className="mt-3">
         <div className="flex justify-between text-xs text-[#8b7a5a] dark:text-[#6b5a3f]">
           <span>{current} XP</span>
-          <span>{needed} XP to next level</span>
+          <span>{isMaxLevel ? 'Max level reached' : `${needed} XP to next level`}</span>
         </div>
         <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#efe0c3] dark:bg-[#2a2218]">
           <div

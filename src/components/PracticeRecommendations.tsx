@@ -118,10 +118,9 @@ export function PracticeRecommendations({ language }: PracticeRecommendationsPro
         ))}
       </div>
 
-      {/* Start Practice Button */}
-      <button className="mt-4 w-full rounded-lg bg-[#1f1c16] px-4 py-2 text-sm font-semibold text-[#f6e9cc] transition hover:bg-[#342d22] dark:bg-[#f6e9cc] dark:text-[#1f1c16] dark:hover:bg-[#e9d3a7]">
-        Start Focused Practice
-      </button>
+      {/* (2026-12-18 scan: a "Start Focused Practice" button lived here with
+          NO onClick handler — a dead affordance. Removed until a practice
+          flow exists to link to.) */}
     </div>
   );
 }

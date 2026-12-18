@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { getGamificationDB } from '@/lib/gamification-db';
 import { applyLanguageProgress } from '@/lib/language-progress';
 import { subscribeNewWord } from '@/lib/new-word-events';
+import { localDateKey, localYesterdayKey } from '@/lib/local-date';
 import { useGamificationInit } from '@/providers/GamificationProvider';
 import {
   UserProgress,
@@ -39,7 +40,7 @@ interface UseGamificationReturn {
   addNewWordXP: (language?: string) => Promise<void>;
   checkAchievements: () => Promise<Achievement[]>;
   getLevelName: (level: number) => string;
-  getXPProgress: () => { current: number; needed: number; percentage: number };
+  getXPProgress: () => { current: number; needed: number; percentage: number; isMaxLevel: boolean };
   refreshProgress: () => Promise<void>;
 }
 
@@ -72,8 +73,14 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
   const calculateLevel = useCallback((xp: number): { level: number; xpToNext: number } => {
     for (let i = LEVEL_THRESHOLDS.length - 1; i >= 0; i--) {
       if (xp >= LEVEL_THRESHOLDS[i]) {
-        const nextThreshold = LEVEL_THRESHOLDS[i + 1] || LEVEL_THRESHOLDS[i];
-        return { level: i + 1, xpToNext: nextThreshold - xp };
+        const nextThreshold = LEVEL_THRESHOLDS[i + 1];
+        // At max level there is no next threshold. The old fallback
+        // (LEVEL_THRESHOLDS[i]) made xpToNext negative once totalXP passed
+        // the cap (2026-12-18 scan).
+        return {
+          level: i + 1,
+          xpToNext: nextThreshold === undefined ? 0 : Math.max(0, nextThreshold - xp),
+        };
       }
     }
     return { level: 1, xpToNext: LEVEL_THRESHOLDS[1] };
@@ -176,17 +183,17 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     if (!progress) progress = createDefaultUserProgress();
     
     const previousStreak = progress.currentStreak;
-    const today = new Date().toISOString().split('T')[0];
+    // LOCAL calendar day keys (was toISOString() = UTC date: at 20:00 in
+    // UTC-8 that is already "tomorrow", so evening reviews reset the streak
+    // or same-day evening reviews incremented it twice — 2026-12-18 scan).
+    const today = localDateKey();
     const lastReview = progress.lastReviewDate;
     
     if (lastReview) {
-      const lastDate = new Date(lastReview);
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      
-      const lastDateStr = lastDate.toISOString().split('T')[0];
-      const yesterdayStr = yesterday.toISOString().split('T')[0];
-      
+      // lastReviewDate is a local calendar key; tolerate legacy full-ISO rows.
+      const lastDateStr = lastReview.slice(0, 10);
+      const yesterdayStr = localYesterdayKey();
+
       if (lastDateStr === yesterdayStr) {
         // Consecutive day
         progress.currentStreak += 1;
@@ -277,9 +284,10 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     // Add XP
     await addXP(xp);
     
-    // Update streak if first review of the day
-    const today = new Date().toISOString().split('T')[0];
-    if (progress?.lastReviewDate !== today) {
+    // Update streak if first review of the day (local calendar key, matching
+    // the key updateStreak stores).
+    const today = localDateKey();
+    if (progress?.lastReviewDate?.slice(0, 10) !== today) {
       await updateStreak();
     }
 
@@ -458,18 +466,32 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
   }, []);
 
   // Get XP progress for current level
-  const getXPProgress = useCallback((): { current: number; needed: number; percentage: number } => {
-    if (!userProgress) return { current: 0, needed: LEVEL_THRESHOLDS[1], percentage: 0 };
-    
-    const currentLevelThreshold = LEVEL_THRESHOLDS[userProgress.currentLevel - 1] || 0;
-    const nextLevelThreshold = LEVEL_THRESHOLDS[userProgress.currentLevel] || currentLevelThreshold;
-    const xpInLevel = userProgress.totalXP - currentLevelThreshold;
-    const xpNeeded = nextLevelThreshold - currentLevelThreshold;
-    
+  const getXPProgress = useCallback((): { current: number; needed: number; percentage: number; isMaxLevel: boolean } => {
+    if (!userProgress) return { current: 0, needed: LEVEL_THRESHOLDS[1], percentage: 0, isMaxLevel: false };
+
+    const maxLevel = LEVEL_THRESHOLDS.length;
+    const currentLevel = Math.min(Math.max(userProgress.currentLevel, 1), maxLevel);
+    const currentLevelThreshold = LEVEL_THRESHOLDS[currentLevel - 1];
+    const xpInLevel = Math.max(0, userProgress.totalXP - currentLevelThreshold);
+
+    if (currentLevel >= maxLevel) {
+      // Top level: no next threshold to divide by. The old math produced
+      // NaN (0/0) at the cap and told max-level users "0 XP to next level"
+      // (2026-12-18 scan).
+      return { current: xpInLevel, needed: 0, percentage: 100, isMaxLevel: true };
+    }
+
+    const nextLevelThreshold = LEVEL_THRESHOLDS[currentLevel];
+    const levelSpan = nextLevelThreshold - currentLevelThreshold;
+
     return {
       current: xpInLevel,
-      needed: xpNeeded,
-      percentage: Math.min(100, (xpInLevel / xpNeeded) * 100),
+      // Remaining XP to the next level. This used to return the level SPAN
+      // (nextThreshold - currentThreshold), so XPDisplay read "50 XP ...
+      // 250 XP to next level" when only 200 was actually left.
+      needed: Math.max(0, nextLevelThreshold - userProgress.totalXP),
+      percentage: levelSpan > 0 ? Math.min(100, (xpInLevel / levelSpan) * 100) : 100,
+      isMaxLevel: false,
     };
   }, [userProgress]);
 

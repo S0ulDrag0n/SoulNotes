@@ -23,10 +23,6 @@ vi.mock('@/lib/learning-profile-service', () => ({
     }),
 }));
 
-vi.mock('@/hooks/useGamification', () => ({
-  useGamification: () => ({ userProgress: null }),
-}));
-
 vi.mock('@/components/StreakDisplay', () => ({ StreakDisplay: () => <div data-testid="streak" /> }));
 vi.mock('@/components/XPDisplay', () => ({ XPDisplay: () => <div data-testid="xp" /> }));
 vi.mock('@/components/AchievementsDisplay', () => ({
@@ -59,6 +55,9 @@ function profileStub(id: string, language: string) {
 describe('Dashboard language switch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetAllProfiles.mockReset();
+    mockGetProfile.mockReset();
+    mockGetWeeklyProgress.mockReset();
   });
 
   it('discards a stale profile/weekly response for a previously selected language', async () => {
@@ -117,5 +116,67 @@ describe('Dashboard language switch', () => {
     const select = await screen.findByRole('combobox');
     const options = Array.from(select.querySelectorAll('option')).map((o) => o.value);
     expect(options).toEqual(['en', 'es']);
+  });
+});
+
+describe('Dashboard page states', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAllProfiles.mockReset();
+    mockGetProfile.mockReset();
+    mockGetWeeklyProgress.mockReset();
+  });
+
+  it('shows an accessible loading status while the first profile load is in flight', async () => {
+    const pending = deferred<unknown[]>();
+    mockGetAllProfiles.mockReturnValue(pending.promise);
+    mockGetProfile.mockResolvedValue(profileStub('p-en', 'en'));
+    mockGetWeeklyProgress.mockResolvedValue([]);
+
+    render(<DashboardPage />);
+    expect(screen.getByRole('status', { name: 'Loading dashboard' })).toBeInTheDocument();
+
+    pending.resolve([profileStub('p-en', 'en')]);
+    await waitFor(() => {
+      expect(screen.queryByRole('status', { name: 'Loading dashboard' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('error state: explains the failure and offers Refresh Page', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockGetAllProfiles.mockRejectedValue(new Error('db down'));
+    mockGetProfile.mockResolvedValue(null);
+    mockGetWeeklyProgress.mockResolvedValue([]);
+
+    render(<DashboardPage />);
+
+    expect(await screen.findByText('Something went wrong')).toBeInTheDocument();
+    expect(
+      screen.getByText('Failed to load your learning profile. Please try refreshing the page.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh Page' })).toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
+
+  it('no profiles yet: shows the start-practicing call-to-action and an empty chart', async () => {
+    mockGetAllProfiles.mockResolvedValue([]);
+    mockGetProfile.mockResolvedValue(null);
+    mockGetWeeklyProgress.mockResolvedValue([]);
+
+    render(<DashboardPage />);
+
+    expect(await screen.findByText(/Start practicing to build your learning profile/)).toBeInTheDocument();
+    expect(screen.getByTestId('chart')).toHaveTextContent('0');
+    expect(screen.queryByTestId('profile')).not.toBeInTheDocument();
+  });
+
+  it('the language selector has an accessible name', async () => {
+    mockGetAllProfiles.mockResolvedValue([profileStub('p-en', 'en'), profileStub('p-es', 'es')]);
+    mockGetProfile.mockResolvedValue(profileStub('p-en', 'en'));
+    mockGetWeeklyProgress.mockResolvedValue([]);
+
+    render(<DashboardPage />);
+
+    expect(await screen.findByRole('combobox', { name: 'Select language' })).toBeInTheDocument();
   });
 });

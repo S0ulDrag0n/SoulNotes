@@ -369,6 +369,46 @@ describe('LearningProfileService', () => {
       expect(new Date(weeks[0].weekStart).getDay()).toBe(0); // week keyed to Sunday
     });
 
+    it("computes week-over-week improvement against the previous week's score snapshot", async () => {
+      // Only Date is faked — fake-indexeddb's async scheduling stays real.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        // Week 1 (week of Sun Jun 7): one medium vocab gap -> vocabularyScore 98.
+        vi.setSystemTime(new Date(2026, 5, 10, 12, 0));
+        await service.createProfile('es');
+        await service.recordVocabularyGap('es', 'casa', 'house', '');
+        const s1 = await service.createPracticeSession('es', 'mixed');
+        await service.endPracticeSession(s1.id, []);
+
+        let weeks = await service.getWeeklyProgress('es');
+        expect(weeks).toHaveLength(1);
+        // First week: no previous baseline -> zeros (never a fabricated delta).
+        expect(weeks[0].improvement).toEqual({ grammar: 0, vocabulary: 0, pronunciation: 0, fluency: 0 });
+        expect(weeks[0].scores).toMatchObject({ vocabulary: 98, grammar: 100 });
+
+        // Week 2 (week of Sun Jun 14): grammar error (100 -> 0) + second vocab gap (98 -> 96).
+        vi.setSystemTime(new Date(2026, 5, 17, 12, 0));
+        await service.recordGrammarError('es', 'articles', 'article_usage', 'un libro');
+        await service.recordVocabularyGap('es', 'perro', 'dog', '');
+        const s2 = await service.createPracticeSession('es', 'mixed');
+        await service.endPracticeSession(s2.id, []);
+
+        weeks = await service.getWeeklyProgress('es');
+        expect(weeks).toHaveLength(2); // newest first
+        // The dashboard's "Week-over-Week Improvement" block reads this.
+        expect(weeks[0].improvement).toEqual({
+          grammar: -100, // 0 - 100
+          vocabulary: -2, // 96 - 98
+          pronunciation: 0,
+          fluency: 0,
+        });
+        // The baseline week itself is not rewritten by a later week.
+        expect(weeks[1].improvement).toEqual({ grammar: 0, vocabulary: 0, pronunciation: 0, fluency: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('returns nothing for a language without profile', async () => {
       expect(await service.getWeeklyProgress('zz')).toEqual([]);
     });

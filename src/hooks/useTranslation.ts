@@ -87,7 +87,9 @@ export function useTranslation(options: UseTranslationOptions): UseTranslationRe
         );
       } else {
         const newStreamingMessage: TranslationMessage = {
-          id: `translating-${Date.now()}`,
+          // Unique per placeholder (Date.now() alone collided within one ms;
+          // same fix as the transcription placeholder id — 2026-12-18).
+          id: `translating-${generateMessageId()}`,
           text: trimmed,
           timestamp: new Date(),
         };

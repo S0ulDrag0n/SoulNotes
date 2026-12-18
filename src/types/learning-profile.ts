@@ -116,6 +116,18 @@ export interface WeeklyProgress {
     pronunciation: number;
     fluency: number;
   };
+  /**
+   * Profile dimension scores (0-100) at the last update of this week.
+   * Snapshot kept so the NEXT week's `improvement` can be computed as a
+   * week-over-week delta (2026-12-18: improvement was never written and
+   * stayed at hard-coded zeros forever). Optional for legacy rows.
+   */
+  scores?: {
+    grammar: number;
+    vocabulary: number;
+    pronunciation: number;
+    fluency: number;
+  };
 }
 
 export interface MeetingReport {

@@ -7,12 +7,14 @@ import { AchievementsDisplay } from '@/components/AchievementsDisplay';
 import { WeeklyProgressChart } from '@/components/WeeklyProgressChart';
 import { LearningProfileCard } from '@/components/LearningProfileCard';
 import { PracticeRecommendations } from '@/components/PracticeRecommendations';
-import { useGamification } from '@/hooks/useGamification';
 import { getLearningProfileService } from '@/lib/learning-profile-service';
 import type { LearningProfile, WeeklyProgress } from '@/types/learning-profile';
 
 export default function DashboardPage() {
-  const { userProgress } = useGamification();
+  // (2026-12-18 scan: this page called useGamification() and discarded the
+  // result — a third full instance on top of the three inside StreakDisplay,
+  // XPDisplay and AchievementsDisplay, doing extra DB loads and default
+  // writes for nothing. Removed.)
   const [selectedLanguage, setSelectedLanguage] = useState<string>('en');
   const [currentProfile, setCurrentProfile] = useState<LearningProfile | null>(null);
   const [weeklyProgress, setWeeklyProgress] = useState<WeeklyProgress[]>([]);
@@ -92,6 +94,7 @@ export default function DashboardPage() {
             <select
               value={selectedLanguage}
               onChange={(e) => setSelectedLanguage(e.target.value)}
+              aria-label="Select language"
               className="rounded-lg border border-[#d7c7a7] bg-white px-3 py-2 text-sm text-[#2a241b] focus:outline-none focus:ring-2 focus:ring-[#f3b34b] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6]"
             >
               {availableLanguages.map((lang) => (
@@ -102,7 +105,11 @@ export default function DashboardPage() {
         </div>
 
         {isLoading ? (
-          <div className="flex min-h-[400px] items-center justify-center">
+          <div
+            role="status"
+            aria-label="Loading dashboard"
+            className="flex min-h-[400px] items-center justify-center"
+          >
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1f1c16] border-t-transparent dark:border-[#f6e9cc]" />
           </div>
         ) : error ? (

@@ -158,4 +158,35 @@ describe('useRealtimeTranscription — partial/final promotion', () => {
 
     expect(result.current.transcriptMessages).toHaveLength(0);
   });
+
+  it('consecutive streaming placeholders get unique ids even within one millisecond', async () => {
+    // Same-millisecond placeholder ids (streaming-${Date.now()}) collided and
+    // the final promote rewrote BOTH entries to the new text. Freezing
+    // Date.now makes the collision deterministic (was a load-dependent flake).
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const { result, deliver } = await mount();
+
+      await act(async () => {
+        deliver(partialFrame('First'));
+      });
+      await act(async () => {
+        deliver(finalFrame('First.'));
+      });
+      await act(async () => {
+        deliver(partialFrame('Second'));
+      });
+      await act(async () => {
+        deliver(finalFrame('Second.'));
+      });
+
+      const messages = result.current.transcriptMessages;
+      expect(messages).toHaveLength(2);
+      expect(messages[0].text).toBe('First.');
+      expect(messages[1].text).toBe('Second.');
+      expect(new Set(messages.map((m) => m.id)).size).toBe(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

@@ -526,9 +526,62 @@ describe('useGamification', () => {
 
       // 300 total XP, level 3 threshold is 250
       // Current in level: 300 - 250 = 50
-      // Next level (4) threshold: 500, so needed: 500 - 250 = 250
+      // Next level (4) threshold: 500, so 200 XP remains (the old code
+      // returned the level SPAN, 250, and displayed it as "XP to next level").
       expect(xpProgress.current).toBe(50);
-      expect(xpProgress.needed).toBe(250);
+      expect(xpProgress.needed).toBe(200);
+      expect(xpProgress.percentage).toBeCloseTo(20); // 50 / 250
+      expect(xpProgress.isMaxLevel).toBe(false);
+    });
+
+    it('max level: full bar, no NaN, and a max-level flag instead of "0 XP to next level"', async () => {
+      const progress: UserProgress = {
+        ...createDefaultUserProgress(),
+        totalXP: 170000, // LEVEL_THRESHOLDS[19] — final level 20
+        currentLevel: 20,
+      };
+      mockDBMethods.getUserProgress.mockResolvedValue(progress);
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+      const { result } = renderHook(() => useGamification());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      const xp = result.current.getXPProgress();
+      expect(xp).toEqual({ current: 0, needed: 0, percentage: 100, isMaxLevel: true });
+      expect(Number.isNaN(xp.percentage)).toBe(false); // old math: 0/0
+    });
+
+    it('beyond the cap keeps a full bar and never stores a negative xpToNextLevel', async () => {
+      const progress: UserProgress = {
+        ...createDefaultUserProgress(),
+        totalXP: 170000,
+        currentLevel: 20,
+      };
+      mockDBMethods.getUserProgress.mockResolvedValue(progress);
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+      const { result } = renderHook(() => useGamification());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.addConversationXP(1); // +20 XP past the cap
+      });
+
+      expect(result.current.getXPProgress()).toMatchObject({
+        current: 20,
+        needed: 0,
+        percentage: 100,
+        isMaxLevel: true,
+      });
+      const saved = mockDBMethods.saveUserProgress.mock.calls[0][0] as UserProgress;
+      expect(saved.currentLevel).toBe(20);
+      expect(saved.xpToNextLevel).toBe(0); // was 170000 - 170020 = -20
     });
   });
 
@@ -558,6 +611,101 @@ describe('useGamification', () => {
 
       // Streak should be updated
       expect(mockDBMethods.saveUserProgress).toHaveBeenCalled();
+    });
+
+    it('evening review (local) continues the streak: day keys are LOCAL, not UTC', async () => {
+      // Only Date is faked; fake-indexeddb isn't used here (DB is mocked) but
+      // keep the convention. Local 20:00 in a negative-offset timezone is
+      // already the NEXT day in UTC.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date(2026, 5, 10, 20, 0, 0));
+        const progress: UserProgress = {
+          ...createDefaultUserProgress(),
+          currentStreak: 3,
+          longestStreak: 5,
+          lastReviewDate: '2026-06-09', // yesterday, local
+        };
+        mockDBMethods.getUserProgress.mockResolvedValue(progress);
+        mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+        mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+        const { result } = renderHook(() => useGamification());
+        await waitFor(() => {
+          expect(result.current.isLoading).toBe(false);
+        }, { timeout: 5000 });
+
+        await act(async () => {
+          await result.current.startReviewSession('deck-1');
+        });
+        await act(async () => {
+          await result.current.recordReview(true, 'good', 'es');
+        });
+
+        expect(progress.currentStreak).toBe(4); // was reset to 1 by the UTC key
+        expect(progress.lastReviewDate).toBe('2026-06-10');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a second review on the same LOCAL day does not increment the streak again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date(2026, 5, 10, 20, 0, 0));
+        const progress: UserProgress = {
+          ...createDefaultUserProgress(),
+          currentStreak: 3,
+          longestStreak: 5,
+          lastReviewDate: '2026-06-10', // today, local
+        };
+        mockDBMethods.getUserProgress.mockResolvedValue(progress);
+        mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+        mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+        const { result } = renderHook(() => useGamification());
+        await waitFor(() => {
+          expect(result.current.isLoading).toBe(false);
+        }, { timeout: 5000 });
+
+        await act(async () => {
+          await result.current.startReviewSession('deck-1');
+        });
+        await act(async () => {
+          await result.current.recordReview(true, 'good', 'es');
+        });
+
+        expect(progress.currentStreak).toBe(3); // old UTC key double-counted: 4
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a gap of more than one day resets the streak to 1, keeping the longest', async () => {
+      const progress: UserProgress = {
+        ...createDefaultUserProgress(),
+        currentStreak: 6,
+        longestStreak: 8,
+        lastReviewDate: '2020-01-01',
+      };
+      mockDBMethods.getUserProgress.mockResolvedValue(progress);
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+      const { result } = renderHook(() => useGamification());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.startReviewSession('deck-1');
+      });
+      await act(async () => {
+        await result.current.recordReview(true, 'good');
+      });
+
+      expect(progress.currentStreak).toBe(1);
+      expect(progress.longestStreak).toBe(8);
     });
   });
 });

@@ -1,6 +1,6 @@
 // src/hooks/useAdaptivePractice.ts
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { getLearningProfileService } from '@/lib/learning-profile-service';
 import type { 
   PracticeType, 
@@ -39,18 +39,27 @@ export function useAdaptivePractice(): UseAdaptivePracticeReturn {
     setError(null);
   }, []);
 
+  // Latest-request guard (2026-12-18 scan): switching the dashboard language
+  // fires a second getRecommendations while the first is still in flight; the
+  // old closure could resolve last and show the previous language's data.
+  // Same protection the dashboard page applies to its profile load.
+  const requestIdRef = useRef(0);
+
   const getRecommendations = useCallback(async (language: string) => {
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     setError(null);
     try {
       const service = await getLearningProfileService();
       const recs = await service.getPracticeRecommendations(language);
+      if (requestIdRef.current !== requestId) return; // superseded
       setRecommendations(recs);
     } catch (err) {
+      if (requestIdRef.current !== requestId) return;
       console.error('Failed to get recommendations:', err);
       setError('Failed to load practice recommendations. Please try again.');
     } finally {
-      setIsLoading(false);
+      if (requestIdRef.current === requestId) setIsLoading(false);
     }
   }, []);
 

@@ -211,4 +211,41 @@ describe('useTranslation', () => {
     await flush();
     expect(h.translateMock).toHaveBeenCalledTimes(2);
   });
+
+  it('streaming placeholder ids are unique across takes even when Date.now is frozen', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      let release!: () => void;
+      h.translateMock.mockImplementation(async (text: string, _o: unknown, onChunk: (c: string) => unknown) => {
+        await onChunk(`T[${text}]`);
+        await new Promise<void>((res) => {
+          release = res;
+        });
+      });
+      const { result } = renderTranslation();
+
+      act(() => result.current.triggerTranslate('one'));
+      await waitFor(() => expect(result.current.translationMessages).toHaveLength(1));
+      const firstStreamingId = result.current.translationMessages[0].id;
+      expect(firstStreamingId).toMatch(/^translating-/);
+      await act(async () => {
+        release();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+      act(() => result.current.triggerTranslate('one two'));
+      await waitFor(() => expect(result.current.translationMessages).toHaveLength(2));
+      const secondStreamingId = result.current.translationMessages[1].id;
+      expect(secondStreamingId).toMatch(/^translating-/);
+      // Old id: `translating-<Date.now()>` — equal here, so updating one
+      // placeholder text could hit both entries.
+      expect(secondStreamingId).not.toBe(firstStreamingId);
+      await act(async () => {
+        release();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

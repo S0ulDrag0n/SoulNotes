@@ -495,7 +495,16 @@ class LearningProfileService {
         }
       }
 
-      await this.updateWeeklyProgress(profile.id, minutes, results, overallScore);
+      // Re-read the profile: recordGrammarCorrect above reloads + rewrites the
+      // row, so the `profile` in hand has stale scores. The weekly rollup
+      // snapshots these dimension scores for the NEXT week's improvement.
+      const latestProfile = (await this.getProfileById(profile.id)) ?? profile;
+      await this.updateWeeklyProgress(profile.id, minutes, results, overallScore, {
+        grammar: latestProfile.grammarScore,
+        vocabulary: latestProfile.vocabularyScore,
+        pronunciation: latestProfile.pronunciationScore,
+        fluency: latestProfile.fluencyScore,
+      });
     }
 
     return updatedSession;
@@ -528,7 +537,8 @@ class LearningProfileService {
     profileId: string,
     minutes: number,
     results: PracticeResult[],
-    score: number
+    score: number,
+    scores: { grammar: number; vocabulary: number; pronunciation: number; fluency: number }
   ): Promise<void> {
     const db = this.ensureDb();
     const now = new Date();
@@ -537,11 +547,12 @@ class LearningProfileService {
     weekStart.setHours(0, 0, 0, 0);
 
     const weekId = `${profileId}-${weekStart.toISOString().split('T')[0]}`;
+    const weekStartMs = weekStart.getTime();
 
     return new Promise((resolve, reject) => {
       const transaction = db.transaction('weeklyProgress', 'readwrite');
       const store = transaction.objectStore('weeklyProgress');
-      const getRequest = store.get(weekId);
+      const getAllRequest = store.getAll();
 
       // Resolve on transaction completion, not on get-success: a caller
       // reading weekly progress right after endPracticeSession could
@@ -550,8 +561,21 @@ class LearningProfileService {
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(transaction.error);
 
-      getRequest.onsuccess = () => {
-        let progress = getRequest.result as (WeeklyProgress & { id: string; profileId: string }) | undefined;
+      getAllRequest.onsuccess = () => {
+        const rows = (getAllRequest.result || []) as (WeeklyProgress & { id: string; profileId: string })[];
+        let progress = rows.find(r => r.id === weekId);
+
+        // Newest row for this profile strictly before the current week — its
+        // `scores` snapshot is the baseline for this week's improvement.
+        let previous: (typeof rows)[number] | undefined;
+        for (const row of rows) {
+          if (row.profileId !== profileId) continue;
+          const startMs = new Date(row.weekStart).getTime();
+          if (startMs >= weekStartMs) continue;
+          if (!previous || startMs > new Date(previous.weekStart).getTime()) {
+            previous = row;
+          }
+        }
 
         if (!progress) {
           const weekEnd = new Date(weekStart);
@@ -573,6 +597,22 @@ class LearningProfileService {
           };
         }
 
+        // Week-over-week improvement: delta vs the previous week's snapshot.
+        // This used to be initialised to zeros and NEVER updated, so the
+        // dashboard's "Week-over-Week Improvement" block was a permanent
+        // +0% (2026-12-18 scan). No previous week (or a legacy row without
+        // a snapshot) -> no baseline yet, stay at 0.
+        const baseline = previous?.scores;
+        progress.improvement = baseline
+          ? {
+              grammar: Math.round(scores.grammar - baseline.grammar),
+              vocabulary: Math.round(scores.vocabulary - baseline.vocabulary),
+              pronunciation: Math.round(scores.pronunciation - baseline.pronunciation),
+              fluency: Math.round(scores.fluency - baseline.fluency),
+            }
+          : { grammar: 0, vocabulary: 0, pronunciation: 0, fluency: 0 };
+        progress.scores = { ...scores };
+
         progress.totalMinutes += minutes;
         progress.sessionsCompleted += 1;
         
@@ -589,7 +629,7 @@ class LearningProfileService {
         store.put(progress);
       };
 
-      getRequest.onerror = () => reject(getRequest.error);
+      getAllRequest.onerror = () => reject(getAllRequest.error);
     });
   }
 

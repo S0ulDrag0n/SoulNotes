@@ -528,7 +528,11 @@ export function useRealtimeTranscription(
       // Update or create current streaming message ref
       if (!currentMessageRef.current) {
         currentMessageRef.current = {
-          id: `streaming-${Date.now()}`,
+          // Unique per placeholder: Date.now() alone collided when two
+          // utterances started in the same millisecond, and the promote
+          // then rewrote BOTH entries to the new final (2026-12-18; seen
+          // first as a load-dependent streaming-test flake).
+          id: `streaming-${generateMessageId()}`,
           text: trimmed,
           timestamp: new Date(),
         };
