@@ -152,6 +152,12 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   which THROW `AuthError`; every `catch` must translate `error instanceof
   AuthError` into `error.statusCode` (see `src/app/api/board/route.ts` for
   the canonical shape).
+- **Tauri `frontendDist` is `.next/server/app`** and needs both `.next/static`
+  and `public/` copied into it by `scripts/copy-static.js` (models/ort-wasm,
+  worklets, icons). Missing `public/models/silero_vad.onnx` makes built desktop
+  capture fail VAD → no utterance commits while speaking (2026-12-18 bug).
+  Also keep `@tauri-apps/*` npm versions pinned to the Rust crate versions or
+  `tauri build` refuses to run.
 - **`npm run build` ends with `scripts/prune-standalone.js`, and that is load-bearing.**
   The runtime config read is `join(process.cwd(), CONFIG_PATHS.primary)` — unresolvable
   to Next's file tracer (imported constant, not a literal), so with `output:
