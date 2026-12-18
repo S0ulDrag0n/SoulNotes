@@ -35,9 +35,9 @@ import type { TauriAppConfig } from '../tauri';
 
 const resetStore = () => useAppStoreInternal.getState().resetToDefaults();
 
-async function bootstrap(config: TauriAppConfig | null) {
+async function bootstrap(config: TauriAppConfig | null, seedLanguage = true) {
   const getConfig = vi.fn(async () => config ?? ({} as TauriAppConfig));
-  await bootstrapDesktopAudio({ getConfig });
+  await bootstrapDesktopAudio({ getConfig, seedLanguage });
   return getConfig;
 }
 
@@ -131,5 +131,40 @@ describe('bootstrapDesktopAudio', () => {
   it('the web relay transport is NOT installed on web (seam default untouched)', () => {
     // Guards the plug-point semantics the desktop bootstrap depends on.
     expect(getTranscriptTransport()).not.toBe(sentinelTransport);
+  });
+
+  it('clearing the STT token in config clears the runtime token too', async () => {
+    await bootstrap({ stt_api_token: 'stale-token' });
+    expect(useAppStoreInternal.getState().realtimeConfig.apiToken).toBe('stale-token');
+    expect(useAppStoreInternal.getState().realtimeConfig.hasApiToken).toBe(true);
+
+    await bootstrap({ stt_api_token: '' });
+    expect(useAppStoreInternal.getState().realtimeConfig.apiToken).toBeUndefined();
+    expect(useAppStoreInternal.getState().realtimeConfig.hasApiToken).toBe(false);
+  });
+
+  it('refresh with seedLanguage=false keeps the current source language selection', async () => {
+    await bootstrap({ stt_transcribe_language: 'zh-CN' });
+    expect(useAppStoreInternal.getState().sourceLanguage).toBe('zh');
+
+    useAppStoreInternal.getState().setSourceLanguage('ja');
+    await bootstrap({ stt_transcribe_language: 'zh-CN' }, false);
+    expect(useAppStoreInternal.getState().sourceLanguage).toBe('ja');
+    expect(useAppStoreInternal.getState().realtimeConfig.defaultLanguage).toBe('zh-CN');
+  });
+
+  it('a later refresh with empty TTS/STT values restores built-in defaults', async () => {
+    await bootstrap({
+      stt_base_url: 'http://custom:10109',
+      stt_transcribe_model: 'custom-model',
+      tts_model: 'custom-tts',
+      tts_voice: 'custom-voice',
+    });
+    await bootstrap({});
+    const { realtimeConfig, ttsConfig } = useAppStoreInternal.getState();
+    expect(realtimeConfig.baseUrl).toBe(DEFAULT_REALTIME_CONFIG.baseUrl);
+    expect(realtimeConfig.transcribeModel).toBe(DEFAULT_REALTIME_CONFIG.transcribeModel);
+    expect(ttsConfig.model).toBe(DEFAULT_TTS_CONFIG.model);
+    expect(ttsConfig.voice).toBe(DEFAULT_TTS_CONFIG.voice);
   });
 });

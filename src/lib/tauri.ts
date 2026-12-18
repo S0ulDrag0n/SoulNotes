@@ -7,6 +7,7 @@ import type {
   TranslationOptions,
   SummarizationOptions,
   AudioDevice,
+  BackendCaptureMode,
 } from './types';
 import type { LearningProfile } from '@/types/conversation';
 // DEPRECATED-SPEACHES-COMPAT — client-safe shim module (load-config imports fs).
@@ -40,13 +41,8 @@ export interface TauriAppConfig {
 // ---------------------------------------------------------------------
 // Lazy import Tauri APIs to avoid errors in browser mode
 // ---------------------------------------------------------------------
-async function getTauri(): Promise<{
-  invoke: typeof import('@tauri-apps/api/core').invoke;
-  listen: typeof import('@tauri-apps/api/event').listen;
-}> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  const { listen } = await import('@tauri-apps/api/event');
-  return { invoke, listen };
+async function getTauri() {
+  return import('@tauri-apps/api/core');
 }
 
 // ---------------------------------------------------------------------
@@ -90,36 +86,25 @@ export const tauriTranslationService: ITranslationService = {
     options: TranslationOptions,
     onChunk?: (chunk: string) => Promise<void>
   ): Promise<string> {
-    const { invoke, listen } = await getTauri();
+    const { invoke, Channel } = await getTauri();
     let accumulatedText = '';
-    let chunkUnlisten: (() => void) | null = null;
-    let completeUnlisten: (() => void) | null = null;
 
-    try {
-      if (onChunk) {
-        // Set up event listeners for streaming
-        chunkUnlisten = await listen<string>('translation-chunk', (event: { payload: string }) => {
-          accumulatedText += event.payload;
-          onChunk(event.payload);
-        });
+    // Per-request channel instead of global events: concurrent or overlapping
+    // translations can no longer interleave each other's chunks.
+    const channel = new Channel<string>();
+    channel.onmessage = (delta: string) => {
+      accumulatedText += delta;
+      if (onChunk) void onChunk(delta);
+    };
 
-        completeUnlisten = await listen<string>('translation-complete', () => {
-          // Translation complete
-        });
-      }
+    const result = await invoke<string>('translate_text', {
+      text,
+      sourceLanguage: options.sourceLanguage,
+      targetLanguage: options.targetLanguage,
+      onEvent: channel,
+    });
 
-      // Call the translate command (it will stream events)
-      const result = await invoke<string>('translate_text', {
-        text,
-        sourceLanguage: options.sourceLanguage,
-        targetLanguage: options.targetLanguage,
-      });
-
-      return result || accumulatedText;
-    } finally {
-      if (chunkUnlisten) chunkUnlisten();
-      if (completeUnlisten) completeUnlisten();
-    }
+    return result || accumulatedText;
   },
 };
 
@@ -161,7 +146,7 @@ export const tauriAudioDeviceService: IAudioDeviceService = {
   async saveDeviceSettings(
     micDevice: string | null,
     systemAudioDevice: string | null,
-    captureMode: 'microphone' | 'system' | 'dual'
+    captureMode: BackendCaptureMode
   ): Promise<void> {
     const { invoke } = await getTauri();
     await invoke('save_device_settings', {

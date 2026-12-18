@@ -6,7 +6,6 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { isDesktopMode } from '@/utils/platform';
 import { saveToFile, formatTranscriptForSave } from '@/utils/text';
-import { bootstrapDesktopAudio } from '@/lib/desktop-bootstrap';
 import { useRealtimeTranscription } from '@/hooks/useRealtimeTranscription';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSummarization } from '@/hooks/useSummarization';
@@ -174,19 +173,11 @@ export default function Home() {
   // Effects
   // ---------------------------------------------------------------------
 
-  // Desktop bootstrap (Phase 2): read the Rust `get_config`, layer it over the
-  // constants defaults in the store, and install the tauri-plugin-http STT
-  // transports once. The static export has no /api/config route, so this is
-  // desktop's config path — with NO config file the built-in defaults already
-  // point at http://10.61.46.95:10109 / nemotron-asr-stream / breeze-tts2.
+  // Load config on mount (web only). Desktop's Rust `get_config` bootstrap is
+  // owned by DesktopRuntimeInit; hitting /api/config there would race it with
+  // server/dev-server values.
   useEffect(() => {
-    if (!isDesktop) return;
-    void bootstrapDesktopAudio();
-  }, [isDesktop]);
-
-  // Load config on mount. Desktop's get_config bootstrap (above) layers
-  // machine-local overrides on top of these server-resolved values.
-  useEffect(() => {
+    if (isDesktop) return;
     const loadConfig = async () => {
       try {
         const response = await fetch('/api/config');

@@ -40,10 +40,12 @@ export default function FlashcardsPage() {
         </div>
 
         {/* Gamification Stats */}
-        <div className="sn-stagger mb-6 grid gap-4 sm:grid-cols-3">
-          <StreakDisplay />
-          <XPDisplay />
-          <AchievementsDisplay />
+        <div className="sn-stagger mb-6 space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <StreakDisplay />
+            <XPDisplay />
+          </div>
+          <AchievementsDisplay gridClassName="grid-cols-5 sm:grid-cols-10" />
         </div>
 
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

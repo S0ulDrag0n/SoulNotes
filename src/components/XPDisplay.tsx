@@ -12,9 +12,9 @@ export function XPDisplay() {
   const levelName = getLevelName(userProgress.currentLevel);
   
   return (
-    <div className="sn-card sn-card-pad">
+    <div className="sn-card sn-card-pad flex flex-col">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden="true"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]"
@@ -30,14 +30,14 @@ export function XPDisplay() {
             </p>
           </div>
         </div>
-        <div className="text-right">
+        <div className="shrink-0 text-right">
           <p className="text-sm font-medium sn-muted">
             {userProgress.totalXP.toLocaleString()} XP
           </p>
         </div>
       </div>
       
-      <div className="mt-4">
+      <div className="mt-auto pt-4">
         <div className="flex justify-between text-xs sn-muted">
           <span>{current} XP</span>
           <span>{isMaxLevel ? 'Max level reached' : `${needed} XP to next level`}</span>

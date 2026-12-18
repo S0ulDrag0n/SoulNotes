@@ -35,9 +35,26 @@ use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::ipc::Channel;
 use tokio::sync::mpsc;
+
+use crate::sse;
+use crate::util::truncate_chars;
+
+/// One shared HTTP client with a bounded connect timeout (a dead host must not
+/// hang the live relay forever; streaming responses stay open as long as the
+/// server keeps sending).
+fn http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
 
 /// Liveness of a pump task. Tauri's `JoinHandle` wrapper exposes no
 /// `is_finished`, so each task flips this flag false (however it returns) by
@@ -111,22 +128,22 @@ fn live_query(model: &str, language: Option<&str>) -> Vec<(String, String)> {
 }
 
 /// Pull every complete `data:` payload out of the SSE buffer (in place).
-/// Comment lines and non-`data` fields are dropped; frames may straddle TCP
-/// chunks and non-UTF8 bytes are lossy-converted (audio.cpp emits pure JSON).
+/// Comment lines, non-`data` fields, and the `[DONE]` sentinel are dropped.
 fn take_sse_payloads(buf: &mut Vec<u8>) -> Vec<String> {
-    let mut out = Vec::new();
-    while let Some(nl) = buf.iter().position(|&b| b == b'\n') {
-        let line: Vec<u8> = buf.drain(..=nl).collect();
-        let line = String::from_utf8_lossy(&line);
-        let line = line.trim_end_matches(['\r', '\n']);
-        if let Some(payload) = line.strip_prefix("data:") {
-            let payload = payload.trim();
-            if !payload.is_empty() && payload != "[DONE]" {
-                out.push(payload.to_string());
-            }
+    sse::drain_data_lines(buf)
+        .into_iter()
+        .filter(|payload| payload != "[DONE]")
+        .collect()
+}
+
+/// Forward payloads verbatim; returns false if the webview channel is gone.
+fn forward_payloads(payloads: Vec<String>, on_event: &Channel<LiveEvent>) -> bool {
+    for payload in payloads {
+        if on_event.send(LiveEvent::Data { payload }).is_err() {
+            return false;
         }
     }
-    out
+    true
 }
 
 /// True when an HTTP status means "worth retrying" (busy/timeout) rather than
@@ -159,7 +176,7 @@ async fn run_utterance(
     }));
 
     let url = format!("{}/v1/audio/transcriptions/live", base_url.trim_end_matches('/'));
-    let mut req = reqwest::Client::new()
+    let mut req = http_client()
         .post(&url)
         .query(&live_query(&model, language.as_deref()))
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream");
@@ -175,7 +192,11 @@ async fn run_utterance(
                 let detail = if body_text.is_empty() {
                     format!("POST /live -> {}", status.as_u16())
                 } else {
-                    format!("POST /live -> {}: {}", status.as_u16(), &body_text[..body_text.len().min(240)])
+                    format!(
+                        "POST /live -> {}: {}",
+                        status.as_u16(),
+                        truncate_chars(&body_text, 240)
+                    )
                 };
                 fault("http", detail, fault_retryable(status.as_u16()));
                 return;
@@ -198,10 +219,8 @@ async fn run_utterance(
         match chunk {
             Ok(bytes) => {
                 buf.extend_from_slice(&bytes);
-                for payload in take_sse_payloads(&mut buf) {
-                    if on_event.send(LiveEvent::Data { payload }).is_err() {
-                        return; // webview gone: drop the body stream, server idles out
-                    }
+                if !forward_payloads(take_sse_payloads(&mut buf), &on_event) {
+                    return; // webview gone: drop the body stream, server idles out
                 }
             }
             Err(err) => {
@@ -210,6 +229,13 @@ async fn run_utterance(
             }
         }
     }
+    // Some servers omit the newline after the last frame; flush it so a final
+    // `transcript.text.done` is never dropped at EOF.
+    let trailing: Vec<String> = sse::flush_data_lines(&mut buf)
+        .into_iter()
+        .filter(|payload| payload != "[DONE]")
+        .collect();
+    let _ = forward_payloads(trailing, &on_event);
 }
 
 /// Ensure an utterance request exists; start one on first append after open/commit.
@@ -241,6 +267,16 @@ fn ensure_utterance(session: &mut LiveSession) {
     session.pumps.push((alive, handle));
 }
 
+/// Tear down a session's in-flight utterance(s) — shared by clear/close/replace.
+fn abort_session(session: &mut LiveSession) {
+    if let Some(tx) = session.body_tx.take() {
+        drop(tx);
+    }
+    for (_, handle) in session.pumps.drain(..) {
+        handle.abort();
+    }
+}
+
 #[tauri::command]
 pub fn stt_live_open(
     state: tauri::State<'_, LiveSessions>,
@@ -252,6 +288,10 @@ pub fn stt_live_open(
     on_event: Channel<LiveEvent>,
 ) -> Result<(), String> {
     let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
+    // Re-opening an existing id must not leak its in-flight pumps/tasks.
+    if let Some(mut previous) = sessions.remove(&session_id) {
+        abort_session(&mut previous);
+    }
     sessions.insert(
         session_id,
         LiveSession {
@@ -312,12 +352,7 @@ pub fn stt_live_clear(state: tauri::State<'_, LiveSessions>, session_id: String)
     let session = sessions.get_mut(&session_id).ok_or("unknown session_id")?;
     // Hard reset: kill every in-flight request (the server's stream-error path
     // releases the model lock) so no stale deltas reach the wire.
-    if let Some(tx) = session.body_tx.take() {
-        drop(tx);
-    }
-    for (_, handle) in session.pumps.drain(..) {
-        handle.abort();
-    }
+    abort_session(session);
     Ok(())
 }
 
@@ -325,12 +360,7 @@ pub fn stt_live_clear(state: tauri::State<'_, LiveSessions>, session_id: String)
 pub fn stt_live_close(state: tauri::State<'_, LiveSessions>, session_id: String) -> Result<(), String> {
     let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
     if let Some(mut session) = sessions.remove(&session_id) {
-        if let Some(tx) = session.body_tx.take() {
-            drop(tx);
-        }
-        for (_, handle) in session.pumps.drain(..) {
-            handle.abort();
-        }
+        abort_session(&mut session);
     }
     Ok(())
 }

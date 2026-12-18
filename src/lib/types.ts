@@ -5,6 +5,12 @@ export interface AudioDevice {
   name: string;
 }
 
+/** Capture mode as used by the UI. */
+export type CaptureMode = 'microphone' | 'system' | 'dual';
+
+/** Capture mode as stored/sent to the desktop backend (`mic` not `microphone`). */
+export type BackendCaptureMode = 'mic' | 'system' | 'dual';
+
 export interface TranslationOptions {
   sourceLanguage: string;
   targetLanguage: string;
@@ -30,7 +36,7 @@ export interface IAudioDeviceService {
   saveDeviceSettings(
     micDevice: string | null,
     systemAudioDevice: string | null,
-    captureMode: 'microphone' | 'system' | 'dual'
+    captureMode: BackendCaptureMode
   ): Promise<void>;
   getConfig(): Promise<{
     mic_device?: string;

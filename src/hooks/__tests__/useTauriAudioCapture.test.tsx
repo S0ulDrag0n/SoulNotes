@@ -120,6 +120,31 @@ describe('useTauriAudioCapture', () => {
       expect(unlistens['audio-chunk'][0]).toHaveBeenCalledTimes(1);
     });
 
+    it('ignores a concurrent start while the first start is still in flight', async () => {
+      let releaseInvoke: () => void = () => {};
+      h.invokeMock.mockImplementationOnce(
+        () => new Promise<void>((resolve) => { releaseInvoke = resolve; })
+      );
+      const { result } = await rendered();
+
+      let first: Promise<void>;
+      await act(async () => {
+        first = result.current.startCapture('microphone', 'mic-1');
+        // Second call arrives before the first start settles.
+        await result.current.startCapture('dual', 'mic-1', 'speakers');
+      });
+      await act(async () => {
+        releaseInvoke();
+        await first!;
+      });
+
+      const starts = h.invokeMock.mock.calls.filter(c =>
+        c[0] === 'start_audio_capture' || c[0] === 'start_dual_audio_capture'
+      );
+      expect(starts).toHaveLength(1);
+      expect(unlistens['audio-chunk']).toHaveLength(1);
+    });
+
     it('a failed start unlistens BOTH event handlers (no listener stacking)', async () => {
       h.invokeMock.mockRejectedValueOnce(new Error('no such device'));
       const { result } = await rendered();
@@ -178,6 +203,41 @@ describe('useTauriAudioCapture', () => {
       expect(combined).toHaveLength(4096);
       expect(combined[0]).toBe(16383); // avg(0.4, 0.6) = 0.5
       expect(source).toBe('system');
+    });
+
+    it('downmixes multichannel audio (e.g. 4-channel loopback) to mono', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'system');
+
+      // 4096 4-channel frames -> 4096 mono samples.
+      const interleaved = Array.from({ length: 4096 * 4 }, (_, i) => {
+        const channel = i % 4;
+        return channel === 0 ? 0.4 : channel === 3 ? 0.6 : 0.5;
+      });
+      emit({
+        data: f32Bytes(interleaved),
+        sample_rate: 24000,
+        channels: 4,
+        source: 'system',
+      });
+
+      expect(onChunk).toHaveBeenCalledTimes(1);
+      const [combined] = onChunk.mock.calls[0] as [Int16Array, number, string];
+      expect(combined).toHaveLength(4096);
+      expect(combined[0]).toBe(16383); // avg(0.4, 0.5, 0.5, 0.6) = 0.5
+    });
+
+    it('ignores malformed audio chunks whose byte length is not a multiple of 4', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'microphone');
+
+      emit({ data: [1, 2, 3], sample_rate: 24000, channels: 1, source: 'mic' });
+
+      expect(onChunk).not.toHaveBeenCalled();
     });
 
     it('resamples 48kHz device audio down to the 24kHz convention', async () => {

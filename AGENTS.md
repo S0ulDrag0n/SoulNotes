@@ -17,7 +17,17 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - **Tauri** (Rust) for the desktop shell — the Rust toolchain DOES work in this
   sandbox (`cargo 1.92`, verified 2026-12-11: `cargo test -p app --lib` runs in
   `src-tauri/`), so desktop changes are gateable locally; `next build` +
-  `vitest` remain the web gates
+  `vitest` remain the web gates. Backend modules (2026-12-18 split):
+  `lib.rs` builder/command registry; `audio.rs` capture state + cpal devices;
+  `wasapi_loopback.rs` Windows system audio (format-aware f32 conversion);
+  `config.rs` AppConfig + secret-safe persistence (in-memory tokens are
+  plaintext, encrypted only on disk; Settings saves preserve device/prompt/
+  tts_base_url fields); `encryption.rs` AES-256-GCM v2 (random nonce; decrypts
+  legacy v1); `llm.rs` OpenAI-compatible translate/summarize/conversation
+  (per-request `Channel` streaming, shared SSE parser in `sse.rs`);
+  `models.rs` `/v1/models`; `stt_live.rs` `/live` relay; `util.rs` helpers.
+  Frontend desktop bootstrap lives in `DesktopRuntimeInit` (layout root) and
+  re-runs after Settings save (transports installed once; live toggle re-applied).
 - **Transcription + TTS (2026-12 cutover)**: a single **audio.cpp** server
   (0xShug0/audio.cpp, `audiocpp_server`) behind `stt_base_url` (default
   `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
@@ -173,7 +183,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-18)
 
-- `npx vitest run`: 96 files, 1112 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 97 files, 1122 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -193,7 +203,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
   standalone server, no config): live partials work **outside `next dev` too** — first
   delta 390ms, 34 deltas, 56/56 characters
-- `cargo test -p app --lib` (in `src-tauri/`): 31 passed
+- `cargo test -p app --lib` (in `src-tauri/`): 53 passed
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`

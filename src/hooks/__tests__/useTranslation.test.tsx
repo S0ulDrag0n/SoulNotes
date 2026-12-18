@@ -212,6 +212,16 @@ describe('useTranslation', () => {
     expect(h.translateMock).toHaveBeenCalledTimes(2);
   });
 
+  it('uses the resolved return value when an adapter emits no chunk callbacks', async () => {
+    h.translateMock.mockResolvedValue('Resolved without streaming');
+    const { result } = renderTranslation();
+
+    act(() => result.current.triggerTranslate('你好'));
+    await waitFor(() => expect(result.current.translation).toBe('Resolved without streaming'));
+    await waitFor(() => expect(result.current.isTranslating).toBe(false));
+    expect(result.current.translationMessages.map(m => m.text)).toEqual(['Resolved without streaming']);
+  });
+
   it('streaming placeholder ids are unique across takes even when Date.now is frozen', async () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     try {

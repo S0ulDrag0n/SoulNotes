@@ -1,20 +1,20 @@
 // ---------------------------------------------------------------------------
 // Desktop audio bootstrap — Rust `get_config` → app store + transports
 // ---------------------------------------------------------------------------
-// Phase 2 of plans/audiocpp-stt-migration.md §6. The static-export desktop
-// build has no /api/config route, so without this the app would run frozen at
-// the built-in constants defaults and silently ignore a machine-local
-// config.yml. On desktop startup we:
-//   1. read the Rust AppConfig via `get_config` (snake_case, new key names);
-//   2. layer it OVER the constants defaults already in the app store
-//      (missing/null/empty values keep the defaults — the app boots correctly
-//      with NO config file at all against http://10.61.46.95:10109);
+// The static-export desktop build has no usable /api/config route, so on
+// desktop startup we:
+//   1. read the Rust AppConfig via `get_config`;
+//   2. apply it over the constants defaults (missing/null/empty values restore
+//      defaults — the app boots correctly with NO config file at all);
 //   3. install the tauri-plugin-http transports ONCE: the batch STT transport
 //      (transport.setTranscriptTransport) plus the origin-fetch companion used
-//      by the shim's health gate and the shallow badge probes.
+//      by the shim's health gate and shallow badge probes;
+//   4. (re)install the in-app `/live` relay factory according to
+//      `stt_live_enabled` (called again after Settings save, so toggling live
+//      streaming works without an app restart).
 // ---------------------------------------------------------------------------
 
-import { DEFAULT_REALTIME_CONFIG, fromSourceLocale } from './constants';
+import { DEFAULT_REALTIME_CONFIG, DEFAULT_TTS_CONFIG, fromSourceLocale } from './constants';
 import { tauriAudioDeviceService, type TauriAppConfig } from './tauri';
 import { setDesktopOriginFetch, setTranscriptTransport } from '@/lib/stt/transport';
 import { createDesktopTranscriptTransport, desktopOriginFetch } from '@/lib/stt/transport-desktop';
@@ -36,12 +36,18 @@ export function __resetDesktopBootstrapForTests(): void {
 export interface DesktopBootstrapOptions {
   /** Injectable for tests; defaults to the real Tauri `get_config` wrapper. */
   getConfig?: () => Promise<TauriAppConfig>;
+  /**
+   * Seed the source language selector from the configured default language.
+   * True on app boot; false when refreshing after a Settings save so an
+   * unrelated settings change does not reset the user's current selection.
+   */
+  seedLanguage?: boolean;
 }
 
 /**
- * Run the desktop audio bootstrap (idempotent — installs transports once).
- * Never throws: a missing/failed `get_config` just leaves the constants
- * defaults in place, which is exactly the zero-config boot posture.
+ * Run the desktop audio bootstrap (transports installed once; config values
+ * re-applied on every call). Never throws: a missing/failed `get_config` just
+ * leaves the constants defaults in place.
  */
 export async function bootstrapDesktopAudio(
   options: DesktopBootstrapOptions = {},
@@ -58,36 +64,38 @@ export async function bootstrapDesktopAudio(
   const store = useAppStoreInternal.getState();
 
   // --- STT: merge Rust config over the constants defaults ------------------
-  const baseUrl = trimmed(config.stt_base_url);
-  const transcribeModel = trimmed(config.stt_transcribe_model);
-  const transcribeLanguage = trimmed(config.stt_transcribe_language);
+  const baseUrl = trimmed(config.stt_base_url) ?? DEFAULT_REALTIME_CONFIG.baseUrl;
+  const transcribeModel =
+    trimmed(config.stt_transcribe_model) ?? DEFAULT_REALTIME_CONFIG.transcribeModel;
+  const transcribeLanguage =
+    trimmed(config.stt_transcribe_language) ?? DEFAULT_REALTIME_CONFIG.defaultLanguage;
   const apiToken = trimmed(config.stt_api_token);
 
   store.updateRealtimeConfig({
-    ...(baseUrl ? { baseUrl } : {}),
-    ...(transcribeModel ? { transcribeModel } : {}),
-    ...(transcribeLanguage ? { defaultLanguage: transcribeLanguage } : {}),
-    ...(apiToken ? { apiToken, hasApiToken: true } : {}),
+    baseUrl,
+    transcribeModel,
+    defaultLanguage: transcribeLanguage,
+    // Always assign so clearing the token in Settings also clears the runtime
+    // token (conditional spreading used to leave the old one in memory).
+    apiToken,
+    hasApiToken: Boolean(apiToken),
   });
 
-  if (transcribeLanguage) {
-    // Mirror the web /api/config wiring (page.tsx) so the source-language
-    // selector starts on the configured language on both runtimes — via
-    // fromSourceLocale, so a configured 'zh-CN' lands as (zh, simplified)
-    // and the dropdown can actually display it (raw 'zh-CN' matched no
-    // option and silently displayed "English" while capture sent zh-CN).
+  if (options.seedLanguage !== false && trimmed(config.stt_transcribe_language)) {
+    // Mirror the web /api/config wiring so the source-language selector starts
+    // on the configured language on both runtimes — via fromSourceLocale, so
+    // a configured 'zh-CN' lands as (zh, simplified).
     const seed = fromSourceLocale(transcribeLanguage);
     store.setSourceLanguage(seed.language, seed.chineseVariant);
   }
 
   // --- TTS: origin shares STT unless tts_base_url overrides ----------------
-  const effectiveBaseUrl = baseUrl ?? DEFAULT_REALTIME_CONFIG.baseUrl;
-  const ttsBaseUrl = trimmed(config.tts_base_url) ?? effectiveBaseUrl;
-  const ttsModel = trimmed(config.tts_model);
-  const ttsVoice = trimmed(config.tts_voice);
+  const ttsBaseUrl = trimmed(config.tts_base_url) ?? baseUrl;
+  const ttsModel = trimmed(config.tts_model) ?? DEFAULT_TTS_CONFIG.model;
+  const ttsVoice = trimmed(config.tts_voice) ?? DEFAULT_TTS_CONFIG.voice;
   store.updateTtsConfig({
-    ...(ttsModel ? { model: ttsModel } : {}),
-    ...(ttsVoice ? { voice: ttsVoice } : {}),
+    model: ttsModel,
+    voice: ttsVoice,
     baseUrl: ttsBaseUrl,
   });
 
@@ -96,10 +104,8 @@ export async function bootstrapDesktopAudio(
     bootstrapped = true;
     setTranscriptTransport(createDesktopTranscriptTransport());
     setDesktopOriginFetch(desktopOriginFetch);
-    // Live streaming partials ride the app's OWN Rust `/live` relay
-    // (`src-tauri/src/stt_live.rs`) over Tauri IPC — compiled into the app, so
-    // there is nothing to deploy and no port to open. `stt_live_enabled: false`
-    // in config.yml restores the shipped finals-only posture.
-    installDesktopLiveChannel(config.stt_live_enabled !== false);
   }
+  // Live relay factory is cheap and idempotent; re-install on refresh so the
+  // `stt_live_enabled` setting takes effect without restarting the app.
+  installDesktopLiveChannel(config.stt_live_enabled !== false);
 }

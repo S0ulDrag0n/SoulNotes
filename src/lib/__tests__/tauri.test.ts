@@ -2,16 +2,20 @@
 
 // Mock Tauri APIs
 const mockInvoke = vi.fn()
-const mockListen = vi.fn()
 const mockSave = vi.fn()
 const mockWriteTextFile = vi.fn()
+const mockChannels: Array<{ onmessage: ((message: string) => void) | null }> = []
+
+class MockChannel {
+  onmessage: ((message: string) => void) | null = null
+  constructor() {
+    mockChannels.push(this)
+  }
+}
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: mockInvoke,
-}))
-
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: mockListen,
+  Channel: MockChannel,
 }))
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({
@@ -25,6 +29,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 describe('Tauri Services', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockChannels.length = 0
   })
 
   afterEach(() => {
@@ -64,11 +69,10 @@ describe('Tauri Services', () => {
   })
 
   describe('tauriTranslationService', () => {
-    it('should call translate_text command with correct parameters', async () => {
+    it('should call translate_text command with a per-request channel', async () => {
       const { tauriTranslationService } = await import('../tauri')
-      
+
       mockInvoke.mockResolvedValue('Translated text')
-      mockListen.mockResolvedValue(vi.fn())
 
       const result = await tauriTranslationService.translate(
         'Hello',
@@ -79,26 +83,20 @@ describe('Tauri Services', () => {
         text: 'Hello',
         sourceLanguage: 'en',
         targetLanguage: 'es',
+        onEvent: expect.anything(),
       })
+      expect(mockChannels).toHaveLength(1)
       expect(result).toBe('Translated text')
     })
 
-    it('should call onChunk callback when streaming', async () => {
+    it('should call onChunk callback for deltas delivered on the channel', async () => {
       const { tauriTranslationService } = await import('../tauri')
-      
-      const chunks: string[] = []
-      const onChunk = vi.fn(async (chunk: string) => {
-        chunks.push(chunk)
-      })
+      const onChunk = vi.fn(async () => {})
 
-      mockInvoke.mockResolvedValue('')
-      mockListen.mockImplementation(async (eventName: string, callback: (event: { payload: string }) => void) => {
-        if (eventName === 'translation-chunk') {
-          // Simulate streaming chunks
-          setTimeout(() => callback({ payload: 'Hello ' }), 0)
-          setTimeout(() => callback({ payload: 'world' }), 10)
-        }
-        return vi.fn()
+      mockInvoke.mockImplementation(async (_cmd: string, args: { onEvent: MockChannel }) => {
+        args.onEvent.onmessage?.('Hello ')
+        args.onEvent.onmessage?.('world')
+        return ''
       })
 
       const result = await tauriTranslationService.translate(
@@ -107,10 +105,9 @@ describe('Tauri Services', () => {
         onChunk
       )
 
-      // Wait for the timeouts
-      await new Promise(resolve => setTimeout(resolve, 50))
-
-      expect(onChunk).toHaveBeenCalled()
+      expect(onChunk).toHaveBeenCalledWith('Hello ')
+      expect(onChunk).toHaveBeenCalledWith('world')
+      expect(result).toBe('Hello world')
     })
   })
 
@@ -212,12 +209,12 @@ describe('Tauri Services', () => {
         
         mockInvoke.mockResolvedValue(undefined)
 
-        await tauriAudioDeviceService.saveDeviceSettings(null, null, 'microphone')
+        await tauriAudioDeviceService.saveDeviceSettings(null, null, 'mic')
 
         expect(mockInvoke).toHaveBeenCalledWith('save_device_settings', {
           micDevice: null,
           systemAudioDevice: null,
-          captureMode: 'microphone',
+          captureMode: 'mic',
         })
       })
     })

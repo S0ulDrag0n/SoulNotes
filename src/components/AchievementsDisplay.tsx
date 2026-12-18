@@ -5,7 +5,12 @@ import { useGamification } from '@/hooks/useGamification';
 import type { Achievement } from '@/types/gamification';
 import { AchievementIcon, CheckIcon } from './icons';
 
-export function AchievementsDisplay() {
+interface AchievementsDisplayProps {
+  /** Override the icon-grid columns when the card spans a wider row. */
+  gridClassName?: string;
+}
+
+export function AchievementsDisplay({ gridClassName = 'grid-cols-5' }: AchievementsDisplayProps = {}) {
   const { achievements } = useGamification();
   const [selectedAchievement, setSelectedAchievement] = useState<Achievement | null>(null);
   
@@ -20,13 +25,13 @@ export function AchievementsDisplay() {
         </span>
       </div>
       
-      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+      <div className={`grid justify-items-center gap-1 sm:gap-1.5 xl:gap-2 ${gridClassName}`}>
         {achievements.map((achievement) => (
           <button
             key={achievement.id}
             type="button"
             onClick={() => setSelectedAchievement(achievement)}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-xl text-xl transition-all duration-200 hover:-translate-y-0.5 sm:h-12 sm:w-12 sm:text-2xl ${
+            className={`relative flex h-10 w-10 items-center justify-center rounded-xl text-xl transition-all duration-200 hover:-translate-y-0.5 sm:h-11 sm:w-11 xl:h-12 xl:w-12 ${
               achievement.unlockedAt
                 ? 'bg-[var(--sn-warn-bg)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--sn-warn)_40%,transparent)]'
                 : 'bg-[var(--sn-surface-2)] opacity-60 grayscale hover:opacity-90'

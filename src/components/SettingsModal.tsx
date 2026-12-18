@@ -6,6 +6,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { isDesktopMode } from '@/utils/platform';
 // DEPRECATED-SPEACHES-COMPAT — client-safe shim module (load-config imports fs).
 import { LEGACY_RUST_AUDIO_MODELS_COMMAND, mapLegacyRustAudioConfig } from '@/lib/deprecated-audio-config';
+import { bootstrapDesktopAudio } from '@/lib/desktop-bootstrap';
+import type { TauriAppConfig } from '@/lib/tauri';
 import {
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   DEFAULT_REALTIME_CONFIG,
@@ -219,21 +221,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       // defense against OLD pre-Phase-2 binaries still emitting the legacy
       // triple. No-op on the new shape.
       const raw = await invoke<Record<string, unknown>>('get_config');
-      const config = mapLegacyRustAudioConfig(raw) as {
-        openai_compatible_base_url?: string;
-        openai_compatible_api_token?: string;
-        openai_compatible_conversation_model?: string;
-        openai_compatible_translate_model?: string;
-        openai_compatible_summarize_model?: string;
-        stt_base_url?: string;
-        stt_transcribe_model?: string;
-        stt_transcribe_language?: string;
-        stt_api_token?: string;
-        tts_model?: string;
-        tts_voice?: string;
-        tts_base_url?: string;
-        stt_live_enabled?: boolean | null;
-      };
+      const config = mapLegacyRustAudioConfig(raw) as TauriAppConfig;
       setSettings({
         openai_compatible_base_url: config.openai_compatible_base_url || DEFAULT_SETTINGS.openai_compatible_base_url,
         openai_compatible_api_token: config.openai_compatible_api_token || '',
@@ -263,6 +251,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       await invoke('save_config', { config: settings });
+      // Apply the saved config to the live runtime stores (STT/TTS endpoint,
+      // model, token, live-streaming toggle) without restarting the app.
+      await bootstrapDesktopAudio({ seedLanguage: false });
       setSaveMessage({ type: 'success', text: 'Settings saved successfully!' });
       setTimeout(() => {
         onClose();
@@ -270,7 +261,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     } catch (error) {
       setSaveMessage({ 
         type: 'error', 
-        text: error instanceof Error ? error.message : 'Failed to save settings' 
+        text: typeof error === 'string' ? error : error instanceof Error ? error.message : 'Failed to save settings' 
       });
     } finally {
       setIsSaving(false);

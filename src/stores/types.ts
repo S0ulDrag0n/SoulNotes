@@ -3,6 +3,9 @@
  */
 
 import type { SttFallbackConfig } from '@/lib/stt/failover';
+import type { CaptureMode } from '@/lib/types';
+
+export type { CaptureMode };
 
 export type ChineseVariant = 'simplified' | 'traditional';
 
@@ -50,6 +53,4 @@ export interface TranscriptMessage {
   timestamp: Date;
 }
 
-// Match the CaptureMode from useAudioDevices hook
-export type CaptureMode = 'microphone' | 'system' | 'dual';
 export type ActivePanel = 'translation' | 'summary';

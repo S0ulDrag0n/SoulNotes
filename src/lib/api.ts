@@ -7,6 +7,7 @@ import type {
   TranslationOptions,
   SummarizationOptions,
   AudioDevice,
+  BackendCaptureMode,
 } from './types';
 import { API_ROUTES } from './constants';
 
@@ -126,7 +127,11 @@ export const webAudioDeviceService: IAudioDeviceService = {
     return [];
   },
 
-  async saveDeviceSettings(): Promise<void> {
+  async saveDeviceSettings(
+    _micDevice: string | null,
+    _systemAudioDevice: string | null,
+    _captureMode: BackendCaptureMode
+  ): Promise<void> {
     // No-op in browser mode
   },
 

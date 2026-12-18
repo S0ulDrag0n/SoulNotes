@@ -74,6 +74,17 @@ describe('useAudioDevices', () => {
     expect(result.current.isLoading).toBe(false);
   });
 
+  it('desktop: empty saved config ({}) still defaults both selections to the first device', async () => {
+    h.getConfig.mockResolvedValue({});
+
+    const { result } = renderHook(() => useAudioDevices());
+    await flush();
+
+    expect(result.current.selectedMicDevice).toBe('micA');
+    expect(result.current.selectedSystemDevice).toBe('spk1');
+    expect(result.current.captureMode).toBe('dual');
+  });
+
   it('desktop: applies saved config, normalizing backend "mic" and replacing dead device ids', async () => {
     h.getConfig.mockResolvedValue({
       capture_mode: 'mic',

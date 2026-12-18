@@ -107,7 +107,7 @@ export function useTranslation(options: UseTranslationOptions): UseTranslationRe
       setIsTranslating(true);
       let accumulatedText = '';
 
-      await platform.translation.translate(
+      const result = await platform.translation.translate(
         text,
         { sourceLanguage, targetLanguage },
         async (chunk) => {
@@ -118,9 +118,11 @@ export function useTranslation(options: UseTranslationOptions): UseTranslationRe
         }
       );
 
-      // Finalize - only if still valid and mounted
-      if (accumulatedText && translateRequestIdRef.current === requestId && isMountedRef.current) {
-        addTranslationMessage(accumulatedText, true);
+      // Finalize - prefer streamed chunks, but fall back to the returned text
+      // if the adapter/transport resolved without emitting chunk callbacks.
+      const finalText = accumulatedText || result || '';
+      if (finalText && translateRequestIdRef.current === requestId && isMountedRef.current) {
+        addTranslationMessage(finalText, true);
       }
     } catch (err) {
       console.error('Translation error:', err);

@@ -13,7 +13,6 @@
     "http:allow-fetch-cancel",
     "http:allow-fetch-read-body",
     "http:allow-fetch-send",
-    "http:default",
     {
       "identifier": "http:default",
       "allow": [

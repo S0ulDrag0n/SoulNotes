@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Space_Grotesk, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppHeader } from "@/components/AppHeader";
+import { DesktopRuntimeInit } from "@/components/DesktopRuntimeInit";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { NotificationProvider } from "@/contexts/NotificationContext";
 import { NotificationToast } from "@/components/NotificationToast";
@@ -41,6 +42,7 @@ export default function RootLayout({
                   <div className="sn-aurora" aria-hidden="true">
                     <span />
                   </div>
+                  <DesktopRuntimeInit />
                   <AppHeader />
                   <div className="relative z-10">{children}</div>
                   <NotificationToast />
