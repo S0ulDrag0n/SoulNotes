@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../.next/server/app",
     "devUrl": "http://localhost:3000",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "node scripts/sync-tauri-config.js && npm run dev",
+    "beforeBuildCommand": "node scripts/sync-tauri-config.js && npm run build"
   },
   "app": {
     "withGlobalTauri": true,

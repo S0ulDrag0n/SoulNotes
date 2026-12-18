@@ -157,7 +157,14 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   worklets, icons). Missing `public/models/silero_vad.onnx` makes built desktop
   capture fail VAD → no utterance commits while speaking (2026-12-18 bug).
   Also keep `@tauri-apps/*` npm versions pinned to the Rust crate versions or
-  `tauri build` refuses to run.
+  `tauri build` refuses to run. `npm run tauri:build` / `tauri:dev` run
+  `scripts/sync-tauri-config.js` first: it copies root `config.yml` into
+  `target/release` and `target/debug` so stale configs left by old builds do
+  not override the current project config (target/ is gitignored and not
+  bundled into installers). `src-tauri/capabilities/default.json` HTTP scope
+  must use `http://*:*/*` / `https://*:*/*`: `http://**` does not match URLs
+  with an explicit port (plugin-http throws "url not allowed on the configured
+  scope").
 - **`npm run build` ends with `scripts/prune-standalone.js`, and that is load-bearing.**
   The runtime config read is `join(process.cwd(), CONFIG_PATHS.primary)` — unresolvable
   to Next's file tracer (imported constant, not a literal), so with `output:

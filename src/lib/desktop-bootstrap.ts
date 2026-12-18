@@ -58,6 +58,16 @@ export interface DesktopBootstrapOptions {
 export async function bootstrapDesktopAudio(
   options: DesktopBootstrapOptions = {},
 ): Promise<void> {
+  // Install the desktop origin/transport seams synchronously BEFORE awaiting
+  // get_config(): sibling effects (e.g. the STT health badge's mount probe) can
+  // run while the IPC call is still pending, and a browser fetch to the LAN
+  // origin is CORS-blocked.
+  if (!bootstrapped) {
+    bootstrapped = true;
+    setTranscriptTransport(createDesktopTranscriptTransport());
+    setDesktopOriginFetch(desktopOriginFetch);
+  }
+
   const getConfig = options.getConfig ?? (() => tauriAudioDeviceService.getConfig());
 
   let config: TauriAppConfig = {};
@@ -117,12 +127,6 @@ export async function bootstrapDesktopAudio(
     baseUrl: ttsBaseUrl,
   });
 
-  // --- Transports: install exactly once ------------------------------------
-  if (!bootstrapped) {
-    bootstrapped = true;
-    setTranscriptTransport(createDesktopTranscriptTransport());
-    setDesktopOriginFetch(desktopOriginFetch);
-  }
   // Live relay factory is cheap and idempotent; re-install on refresh so the
   // `stt_live_enabled` setting takes effect without restarting the app.
   installDesktopLiveChannel(config.stt_live_enabled !== false);
