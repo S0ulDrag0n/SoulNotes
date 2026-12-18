@@ -480,6 +480,53 @@ describe('FlashcardReview', () => {
       });
     }, 15000);
 
+    it('summary reflects the FINAL rating (count + persisted endedAt) — no stale-session snapshot', async () => {
+      mockGamificationDB.updateSession.mockClear();
+      render(
+        <FlashcardReview
+          deck={mockDeck}
+          items={mockItems}
+        />
+      );
+
+      // Card 1
+      await waitFor(() => {
+        expect(screen.getByText(mockDueCards[0].front)).toBeDefined();
+      });
+      fireEvent.click(screen.getByText(mockDueCards[0].front));
+      await waitFor(() => {
+        expect(screen.getByText('Good')).toBeDefined();
+      });
+      fireEvent.click(screen.getByText('Good'));
+
+      // Card 2 (the last card)
+      await waitFor(() => {
+        expect(screen.getByText(mockDueCards[1].front)).toBeDefined();
+      });
+      fireEvent.click(screen.getByText(mockDueCards[1].front));
+      await waitFor(() => {
+        expect(screen.getByText('Good')).toBeDefined();
+      });
+      fireEvent.click(screen.getByText('Good'));
+
+      await waitFor(() => {
+        expect(screen.getByText('Cards Reviewed')).toBeDefined();
+      });
+
+      // ReviewSummary shows the real final count (was N-1 via the stale snapshot).
+      expect(screen.getByText('Cards Reviewed').previousElementSibling).toHaveTextContent('2');
+
+      // The LAST persisted session includes the final card and an end time
+      // (previously overwritten by endReviewSession's stale closure).
+      const updates = mockGamificationDB.updateSession.mock.calls.map(
+        (c) => c[0] as { cardsReviewed: number; correctAnswers: number; endedAt: unknown }
+      );
+      const final = updates[updates.length - 1];
+      expect(final.cardsReviewed).toBe(2);
+      expect(final.correctAnswers).toBe(2);
+      expect(final.endedAt).toBeInstanceOf(Date);
+    }, 15000);
+
     it('should restart session when "Continue" is clicked in summary', async () => {
       render(
         <FlashcardReview
@@ -602,6 +649,24 @@ describe('FlashcardReview', () => {
       };
       expect(saved.language).toBe('es');
       expect(saved.totalReviews).toBe(1);
+    });
+  });
+
+  describe('item context linkage', () => {
+    it('shows the item context even when items arrive AFTER the due-cards load', async () => {
+      // useVocabulary sets currentDeck before its getItems() resolves, so the
+      // first render has items=[] and the items prop arrives on a later
+      // render. The card must pick up its item link then (2026-12-18 scan).
+      mockDB.getDueCardsForDeck.mockResolvedValue([mockDueCards[0]]);
+      const { rerender } = render(<FlashcardReview deck={mockDeck} items={[]} />);
+
+      await waitFor(() => {
+        expect(screen.getByText(mockDueCards[0].front)).toBeDefined();
+      });
+      expect(screen.queryByText('A greeting')).toBeNull(); // no item linked yet
+
+      rerender(<FlashcardReview deck={mockDeck} items={mockItems} />);
+      expect(screen.getByText('A greeting')).toBeDefined();
     });
   });
 });

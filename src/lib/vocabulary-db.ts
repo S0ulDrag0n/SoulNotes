@@ -4,6 +4,7 @@
 
 import type { LanguageDeck, VocabularyItem, Flashcard } from '@/types/vocabulary';
 import { openDatabase } from './idb';
+import { isDueOnOrBeforeToday } from './srs';
 
 const DB_NAME = 'soulnotes-vocabulary';
 const DB_VERSION = 1;
@@ -202,8 +203,6 @@ export class VocabularyDatabase {
 
   async getDueCards(): Promise<Flashcard[]> {
     const db = this.ensureDb();
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
 
     return new Promise((resolve, reject) => {
       const transaction = db.transaction('flashcards', 'readonly');
@@ -211,9 +210,7 @@ export class VocabularyDatabase {
       const request = store.getAll();
 
       request.onsuccess = () => {
-        const cards = request.result.filter(card => 
-          new Date(card.dueDate) <= now
-        );
+        const cards = request.result.filter(card => isDueOnOrBeforeToday(card.dueDate));
         resolve(cards);
       };
       request.onerror = () => reject(request.error);
@@ -222,8 +219,6 @@ export class VocabularyDatabase {
 
   async getDueCardsForDeck(deckId: string): Promise<Flashcard[]> {
     const db = this.ensureDb();
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
 
     // First get all items for the deck
     const items = await this.getItems(deckId);
@@ -235,8 +230,8 @@ export class VocabularyDatabase {
       const request = store.getAll();
 
       request.onsuccess = () => {
-        const cards = request.result.filter(card => 
-          itemIds.has(card.vocabularyId) && new Date(card.dueDate) <= now
+        const cards = request.result.filter(card =>
+          itemIds.has(card.vocabularyId) && isDueOnOrBeforeToday(card.dueDate)
         );
         resolve(cards);
       };
@@ -327,18 +322,17 @@ export class VocabularyDatabase {
 
     // Real dueToday/wordsLearned (2026-12-14 audit): these fields were created
     // at deck creation and never recomputed. dueToday mirrors the review-queue
-    // rule (cards due on or before local midnight, getDueCardsForDeck);
+    // rule (due any time today or earlier — isDueOnOrBeforeToday; the old
+    // midnight cutoff excluded cards due later today, 2026-12-18);
     // wordsLearned counts DISTINCT words with at least one mature card
     // (Anki convention: interval >= 21 days).
     const itemIds = new Set(items.map((item) => item.id));
     const allCards = await this.getAllFlashcards();
-    const endOfToday = new Date();
-    endOfToday.setHours(0, 0, 0, 0);
     let dueToday = 0;
     const learnedWordIds = new Set<string>();
     for (const card of allCards) {
       if (!itemIds.has(card.vocabularyId)) continue;
-      if (new Date(card.dueDate) <= endOfToday) dueToday += 1;
+      if (isDueOnOrBeforeToday(card.dueDate)) dueToday += 1;
       if (card.interval >= MATURE_CARD_INTERVAL_DAYS) learnedWordIds.add(card.vocabularyId);
     }
 

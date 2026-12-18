@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getGamificationDB } from '@/lib/gamification-db';
 import { applyLanguageProgress } from '@/lib/language-progress';
 import { subscribeNewWord } from '@/lib/new-word-events';
@@ -35,7 +35,7 @@ interface UseGamificationReturn {
   // Actions
   startReviewSession: (deckId: string) => Promise<void>;
   recordReview: (correct: boolean, rating: 'again' | 'hard' | 'good' | 'easy', language?: string) => Promise<number>; // returns XP earned
-  endReviewSession: () => Promise<void>;
+  endReviewSession: () => Promise<ReviewSession | null>;
   addConversationXP: (minutes: number, language?: string) => Promise<void>;
   addNewWordXP: (language?: string) => Promise<void>;
   checkAchievements: () => Promise<Achievement[]>;
@@ -51,6 +51,28 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [currentSession, setCurrentSession] = useState<ReviewSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Live mirror of currentSession + a setter that updates BOTH synchronously.
+  // recordReview / endReviewSession / checkAchievements run inside async
+  // handlers in FlashcardReview; those closures captured the session from the
+  // render when the click started. On the LAST card of a session that meant
+  // the summary and the persisted row used the pre-rating session (last card
+  // missing, endedAt null — 2026-12-18 scan). Reading a ref that is updated
+  // synchronously fixes every stale-closure path.
+  const currentSessionRef = useRef<ReviewSession | null>(null);
+  const setSession = useCallback((session: ReviewSession | null) => {
+    currentSessionRef.current = session;
+    setCurrentSession(session);
+  }, []);
+
+  // Callbacks live in a ref: a fresh callbacks object on every render (the
+  // FlashcardReview pattern) used to churn addXP/checkAchievements/
+  // addNewWordXP identities, re-subscribing the new-word listener on every
+  // render (2026-12-18 scan).
+  const callbacksRef = useRef<GamificationCallbacks | undefined>(callbacks);
+  useEffect(() => {
+    callbacksRef.current = callbacks;
+  });
 
   // Create default user progress
   const createDefaultUserProgress = useCallback((): UserProgress => ({
@@ -167,14 +189,14 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     setUserProgress(progress);
     
     // Notify XP earned
-    callbacks?.onXPEarned?.(amount, reason);
+    callbacksRef.current?.onXPEarned?.(amount, reason);
     
     // Check for level up
     if (level > previousLevel) {
       const levelName = LEVEL_NAMES[level] || `Level ${level}`;
-      callbacks?.onLevelUp?.(level, levelName);
+      callbacksRef.current?.onLevelUp?.(level, levelName);
     }
-  }, [createDefaultUserProgress, calculateLevel, callbacks]);
+  }, [createDefaultUserProgress, calculateLevel]);
 
   // Update streak
   const updateStreak = useCallback(async (): Promise<void> => {
@@ -215,9 +237,9 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     
     // Notify streak update if it changed
     if (progress.currentStreak !== previousStreak && progress.currentStreak > 0) {
-      callbacks?.onStreakUpdated?.(progress.currentStreak);
+      callbacksRef.current?.onStreakUpdated?.(progress.currentStreak);
     }
-  }, [createDefaultUserProgress, callbacks]);
+  }, [createDefaultUserProgress]);
 
   // Start a review session
   const startReviewSession = useCallback(async (deckId: string): Promise<void> => {
@@ -234,8 +256,8 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     
     const db = await getGamificationDB();
     await db.createSession(session);
-    setCurrentSession(session);
-  }, []);
+    setSession(session);
+  }, [setSession]);
 
   // Record a review
   const recordReview = useCallback(async (
@@ -243,7 +265,8 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     rating: 'again' | 'hard' | 'good' | 'easy',
     language?: string
   ): Promise<number> => {
-    if (!currentSession) return 0;
+    const session = currentSessionRef.current;
+    if (!session) return 0;
     
     // Calculate XP
     let xp = XP_VALUES.CARD_REVIEW;
@@ -263,14 +286,14 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     
     // Update session
     const updatedSession = {
-      ...currentSession,
-      cardsReviewed: currentSession.cardsReviewed + 1,
-      correctAnswers: currentSession.correctAnswers + (correct ? 1 : 0),
-      xpEarned: currentSession.xpEarned + xp,
-      perfectStreak: correct ? currentSession.perfectStreak + 1 : 0,
+      ...session,
+      cardsReviewed: session.cardsReviewed + 1,
+      correctAnswers: session.correctAnswers + (correct ? 1 : 0),
+      xpEarned: session.xpEarned + xp,
+      perfectStreak: correct ? session.perfectStreak + 1 : 0,
     };
     await db.updateSession(updatedSession);
-    setCurrentSession(updatedSession);
+    setSession(updatedSession);
     
     // Update user progress
     let progress = await db.getUserProgress();
@@ -296,24 +319,11 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     await applyLanguageProgress(language, { xp, reviewCorrect: correct });
     
     return xp;
-  }, [currentSession, userProgress, addXP, updateStreak]);
+  }, [userProgress, addXP, updateStreak, setSession]);
 
-  // End review session
-  const endReviewSession = useCallback(async (): Promise<void> => {
-    if (!currentSession) return;
-    
-    const db = await getGamificationDB();
-    const endedSession = {
-      ...currentSession,
-      endedAt: new Date(),
-    };
-    await db.updateSession(endedSession);
-    
-    // Check for session-based achievements
-    await checkAchievements();
-    
-    setCurrentSession(null);
-  }, [currentSession]);
+  // (endReviewSession lives BELOW checkAchievements: it awaits that callback,
+  // and it now returns the ended session so callers don't need to snapshot
+  // the possibly-stale currentSession state themselves.)
 
   // Add conversation XP
   const addConversationXP = useCallback(async (minutes: number, language?: string): Promise<void> => {
@@ -366,6 +376,8 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     const progress = await db.getUserProgress();
     const currentAchievements = await db.getAchievements();
     const newlyUnlocked: Achievement[] = [];
+    // Latest session from the ref, NOT a closure copy (stale on the last card).
+    const session = currentSessionRef.current;
     
     for (const achievement of currentAchievements) {
       if (achievement.unlockedAt) continue;
@@ -394,7 +406,7 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
           break;
         case 'perfect_10':
         case 'perfect_50':
-          newProgress = currentSession?.perfectStreak || 0;
+          newProgress = session?.perfectStreak || 0;
           unlocked = newProgress >= achievement.requirement;
           break;
         case 'conversation_10':
@@ -418,21 +430,21 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
           newProgress = unlocked ? 1 : 0;
           break;
         case 'marathon':
-          if (currentSession) {
-            const minutes = (Date.now() - new Date(currentSession.startedAt).getTime()) / 60000;
+          if (session) {
+            const minutes = (Date.now() - new Date(session.startedAt).getTime()) / 60000;
             newProgress = Math.floor(minutes);
             unlocked = minutes >= achievement.requirement;
           }
           break;
         case 'sprinter':
-          newProgress = currentSession?.cardsReviewed || 0;
+          newProgress = session?.cardsReviewed || 0;
           unlocked = newProgress >= achievement.requirement;
           break;
         case 'perfectionist':
-          if (currentSession && currentSession.cardsReviewed > 0) {
-            const accuracy = (currentSession.correctAnswers / currentSession.cardsReviewed) * 100;
+          if (session && session.cardsReviewed > 0) {
+            const accuracy = (session.correctAnswers / session.cardsReviewed) * 100;
             newProgress = Math.floor(accuracy);
-            unlocked = accuracy >= 100 && currentSession.cardsReviewed >= 10;
+            unlocked = accuracy >= 100 && session.cardsReviewed >= 10;
           }
           break;
         case 'polyglot':
@@ -450,7 +462,7 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
         await addXP(XP_VALUES.ACHIEVEMENT_BONUS, 'Achievement unlocked!');
         
         // Notify achievement unlocked
-        callbacks?.onAchievementUnlocked?.(achievement);
+        callbacksRef.current?.onAchievementUnlocked?.(achievement);
       }
       
       await db.saveAchievement(achievement);
@@ -458,7 +470,31 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     
     setAchievements([...currentAchievements]);
     return newlyUnlocked;
-  }, [currentSession, addXP, callbacks]);
+  }, [addXP]);
+
+  // End review session — returns the FINAL session (including the last
+  // rating + endedAt) so callers can snapshot it without racing state.
+  const endReviewSession = useCallback(async (): Promise<ReviewSession | null> => {
+    const session = currentSessionRef.current;
+    if (!session) return null;
+
+    const db = await getGamificationDB();
+    const endedSession: ReviewSession = {
+      ...session,
+      endedAt: new Date(),
+    };
+    await db.updateSession(endedSession);
+
+    // Keep the ref pointing at the ENDED session while the achievement check
+    // runs (session-based achievements read it), then clear the state.
+    setSession(endedSession);
+
+    // Check for session-based achievements
+    await checkAchievements();
+
+    setSession(null);
+    return endedSession;
+  }, [checkAchievements, setSession]);
 
   // Get level name
   const getLevelName = useCallback((level: number): string => {

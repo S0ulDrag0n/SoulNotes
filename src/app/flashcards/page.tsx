@@ -57,7 +57,9 @@ export default function FlashcardsPage() {
           
           <div className="flex rounded-lg border border-[#d7c7a7] bg-white/70 p-1 dark:border-[#3b2f1d] dark:bg-[#1b1711]">
             <button
+              type="button"
               onClick={() => setActiveView('review')}
+              aria-pressed={activeView === 'review'}
               className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
                 activeView === 'review'
                   ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
@@ -67,7 +69,9 @@ export default function FlashcardsPage() {
               Review
             </button>
             <button
+              type="button"
               onClick={() => setActiveView('manage')}
+              aria-pressed={activeView === 'manage'}
               className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
                 activeView === 'manage'
                   ? 'bg-[#1f1c16] text-[#f6e9cc] dark:bg-[#f6e9cc] dark:text-[#1f1c16]'
@@ -86,7 +90,11 @@ export default function FlashcardsPage() {
         )}
 
         {isLoading ? (
-          <div className="flex min-h-[400px] items-center justify-center">
+          <div
+            role="status"
+            aria-label="Loading flashcards"
+            className="flex min-h-[400px] items-center justify-center"
+          >
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1f1c16] border-t-transparent dark:border-[#f6e9cc]" />
           </div>
         ) : activeView === 'review' ? (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { Flashcard, VocabularyItem } from '@/types/vocabulary';
 import type { ReviewSession } from '@/types/gamification';
 import { calculateNextReview, type Rating } from '@/lib/srs';
@@ -23,7 +23,16 @@ interface CardWithItem extends Flashcard {
 }
 
 export function FlashcardReview({ deck, items, language = 'en' }: FlashcardReviewProps) {
-  const [cards, setCards] = useState<CardWithItem[]>([]);
+  const [dueCards, setDueCards] = useState<Flashcard[]>([]);
+  // Link each card to its vocabulary item at RENDER time from the latest
+  // `items` prop. loadDueCards used to attach the item from the closure's
+  // items at load time; on the real page currentDeck is set before
+  // useVocabulary's getItems() resolves, so the cards came back with no item
+  // and the context hint stayed missing for the whole session (2026-12-18).
+  const cards = useMemo<CardWithItem[]>(() => {
+    const itemById = new Map(items.map((item) => [item.id, item]));
+    return dueCards.map((card) => ({ ...card, item: itemById.get(card.vocabularyId) }));
+  }, [dueCards, items]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -63,7 +72,6 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
     endReviewSession,
     currentSession,
     isLoading: gamificationLoading,
-    checkAchievements,
   } = useGamification(gamificationCallbacks);
 
   // The deck's own language is authoritative for profile tracking and XP
@@ -79,29 +87,21 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
 
   const loadDueCards = useCallback(async () => {
     if (!deck) {
-      setCards([]);
+      setDueCards([]);
       setIsLoading(false);
       return;
     }
 
     try {
       const db = await getVocabularyDB();
-      const dueCards = await db.getDueCardsForDeck(deck.id);
-
-      // Attach vocabulary items to cards
-      const itemMap = new Map(items.map(item => [item.id, item]));
-      const cardsWithItems = dueCards.map(card => ({
-        ...card,
-        item: itemMap.get(card.vocabularyId),
-      }));
-
-      setCards(cardsWithItems);
+      const due = await db.getDueCardsForDeck(deck.id);
+      setDueCards(due);
     } catch (error) {
       console.error('Failed to load due cards:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [deck, items]);
+  }, [deck]);
 
   // Load due cards only when the deck itself changes (or on explicit restart).
   // recordReview() replaces currentSession after EVERY rating, and an effect
@@ -213,11 +213,16 @@ export function FlashcardReview({ deck, items, language = 'en' }: FlashcardRevie
         setCurrentIndex(currentIndex + 1);
         setIsFlipped(false);
       } else {
-        // End session and check achievements
-        // Snapshot the session first — endReviewSession nulls currentSession
-        setCompletedSession(currentSession);
-        await endReviewSession();
-        await checkAchievements();
+        // End session. endReviewSession returns the FINAL session (including
+        // this last rating + endedAt) — snapshotting the closure's
+        // currentSession here was one rating stale: the summary lost the last
+        // card, "Minutes" was always 0 (endedAt null) and the stale
+        // endReviewSession overwrote the DB row without the last card
+        // (2026-12-18 scan). It also runs the achievement check against the
+        // ended session, so the old extra checkAchievements() call here
+        // (which would now see no session) is gone.
+        const endedSession = await endReviewSession();
+        setCompletedSession(endedSession ?? currentSession);
         
         // Record practice session in learning profile
         if (sessionStartTime) {

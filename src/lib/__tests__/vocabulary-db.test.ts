@@ -507,6 +507,78 @@ describe('VocabularyDatabase', () => {
       expect(result).toHaveLength(0);
     });
 
+    it('getDueCardsForDeck includes a card due later TODAY and excludes one due tomorrow', async () => {
+      const todayMid = new Date();
+      todayMid.setHours(0, 0, 0, 0);
+      const laterToday = new Date(todayMid);
+      laterToday.setHours(23, 0, 0, 0);
+      const startOfTomorrow = new Date(todayMid);
+      startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+
+      await dbInstance.createDeck({
+        id: 'deck-1',
+        language: 'en',
+        name: 'Deck',
+        createdAt: new Date(),
+        stats: { totalWords: 0, wordsLearned: 0, dueToday: 0 },
+      });
+      await dbInstance.addItem({
+        id: 'item-1',
+        deckId: 'deck-1',
+        word: 'w',
+        language: 'en',
+        translation: 't',
+        context: '',
+        source: 'manual',
+        createdAt: new Date(),
+        tags: [],
+      });
+      const card = (id: string, interval: number, dueDate: Date): Flashcard => ({
+        id,
+        vocabularyId: 'item-1',
+        type: 'basic',
+        front: 'f',
+        back: 'b',
+        ease: 2.5,
+        interval,
+        dueDate,
+        reviewCount: 0,
+        lapseCount: 0,
+      });
+      await dbInstance.addFlashcard(card('card-now', 0, laterToday));
+      await dbInstance.addFlashcard(card('card-next', 1, startOfTomorrow));
+
+      const result = await dbInstance.getDueCardsForDeck('deck-1');
+      expect(result.map((c) => c.id)).toEqual(['card-now']);
+    });
+
+    it('treats a card due later today as due (cutoff is start of tomorrow)', async () => {
+      const todayMid = new Date();
+      todayMid.setHours(0, 0, 0, 0);
+      const laterToday = new Date(todayMid);
+      laterToday.setHours(23, 0, 0, 0);
+      const startOfTomorrow = new Date(todayMid);
+      startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+
+      const card = (id: string, interval: number, dueDate: Date): Flashcard => ({
+        id,
+        vocabularyId: 'item-1',
+        type: 'basic',
+        front: 'f',
+        back: 'b',
+        ease: 2.5,
+        interval,
+        dueDate,
+        reviewCount: 0,
+        lapseCount: 0,
+      });
+      await dbInstance.addFlashcard(card('later-today', 0, laterToday));
+      await dbInstance.addFlashcard(card('tomorrow', 1, startOfTomorrow));
+
+      const result = await dbInstance.getDueCards();
+      expect(result.map((c) => c.id)).toEqual(['later-today']);
+    });
+
     it('should get due cards', async () => {
       const now = new Date();
       const pastDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000); // 5 days ago
@@ -640,13 +712,18 @@ describe('VocabularyDatabase', () => {
       await dbInstance.addFlashcard(cardFixture('card-1', 'item-1', 1, past));    // due, immature
       await dbInstance.addFlashcard(cardFixture('card-2', 'item-1', 30, future)); // not due, mature
       await dbInstance.addFlashcard(cardFixture('card-3', 'item-2', 5, past));    // due, immature
+      // Due LATER TODAY (time-of-day dueDate): must count as due today, the
+      // old midnight cutoff skipped it until tomorrow (2026-12-18 scan).
+      const laterToday = new Date();
+      laterToday.setHours(23, 0, 0, 0);
+      await dbInstance.addFlashcard(cardFixture('card-5', 'item-2', 1, laterToday));
       await dbInstance.addFlashcard(cardFixture('card-4', 'item-orphan', 30, future)); // orphan card
 
       const updated = await dbInstance.recalculateDeckStats('deck-1');
 
       expect(updated.stats.totalWords).toBe(2);
-      // Review-queue rule: cards of THIS deck due on/before local midnight.
-      expect(updated.stats.dueToday).toBe(2);
+      // Review-queue rule: cards of THIS deck due any time today or earlier.
+      expect(updated.stats.dueToday).toBe(3);
       // Distinct words with at least one mature (interval >= 21d) card: item-1.
       expect(updated.stats.wordsLearned).toBe(1);
     });

@@ -305,4 +305,51 @@ describe('VocabularyPanel', () => {
       expect(addButton).not.toBeDisabled();
     });
   });
+
+  describe('error feedback', () => {
+    it('a failed add shows an alert, keeps the form open and re-enables Add', async () => {
+      mockOnAddItem.mockRejectedValueOnce(new Error('quota exceeded'));
+      render(
+        <VocabularyPanel
+          deck={mockDeck}
+          items={mockItems}
+          onAddItem={mockOnAddItem}
+          onDeleteItem={mockOnDeleteItem}
+        />
+      );
+
+      fireEvent.click(screen.getByText('+ Add Word'));
+      fireEvent.change(screen.getByPlaceholderText('Enter the word'), { target: { value: 'test' } });
+      fireEvent.change(screen.getByPlaceholderText('Enter the translation'), {
+        target: { value: 'prueba' },
+      });
+      fireEvent.click(screen.getByText('Add Word').closest('button')!);
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to add word: quota exceeded');
+      });
+      // Form stays open for a retry; the button is usable again.
+      expect(screen.getByPlaceholderText('Enter the word')).toBeInTheDocument();
+      expect(screen.getByText('Add Word').closest('button')).not.toBeDisabled();
+    });
+
+    it('a failed delete shows an alert and clears the row spinner', async () => {
+      mockOnDeleteItem.mockRejectedValueOnce(new Error('idb blocked'));
+      render(
+        <VocabularyPanel
+          deck={mockDeck}
+          items={mockItems}
+          onAddItem={mockOnAddItem}
+          onDeleteItem={mockOnDeleteItem}
+        />
+      );
+
+      fireEvent.click(screen.getByLabelText(`Delete ${mockItems[0].word}`));
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to delete word: idb blocked');
+      });
+      expect(screen.getByLabelText(`Delete ${mockItems[0].word}`)).not.toBeDisabled();
+    });
+  });
 });

@@ -209,6 +209,36 @@ describe('useVocabulary', () => {
       expect(mockDBMethods.deleteItem).toHaveBeenCalledWith('item-1');
       expect(mockDBMethods.deleteDeck).toHaveBeenCalledWith('deck-1');
     });
+
+    it('switches the current deck to a remaining deck when the active one is deleted', async () => {
+      const deckA: LanguageDeck = {
+        id: 'deck-1',
+        language: 'ja',
+        name: 'A',
+        createdAt: new Date(),
+        stats: { totalWords: 0, wordsLearned: 0, dueToday: 0 },
+      };
+      const deckB: LanguageDeck = { ...deckA, id: 'deck-2', name: 'B' };
+      mockDBMethods.getDecks.mockResolvedValueOnce([deckA, deckB]);
+      mockDBMethods.getItems.mockResolvedValueOnce([]);
+      mockDBMethods.deleteItem.mockResolvedValue(undefined);
+      mockDBMethods.deleteDeck.mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useVocabulary());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+      expect(result.current.currentDeck?.id).toBe('deck-1');
+
+      mockDBMethods.getItems.mockResolvedValueOnce([]);
+      mockDBMethods.getDecks.mockResolvedValueOnce([deckB]);
+      await act(async () => {
+        await result.current.deleteDeck('deck-1');
+      });
+
+      expect(result.current.currentDeck?.id).toBe('deck-2');
+      expect(result.current.decks.map((d) => d.id)).toEqual(['deck-2']);
+    });
   });
 
   describe('addItem', () => {
@@ -450,6 +480,36 @@ describe('useVocabulary', () => {
       await waitFor(() => {
         expect(result.current.decks).toEqual(newDecks);
       }, { timeout: 5000 });
+    });
+
+    it('refreshes the CURRENT deck object too (stats label stops going stale)', async () => {
+      const first: LanguageDeck = {
+        id: 'deck-1',
+        language: 'ja',
+        name: 'Japanese',
+        createdAt: new Date(),
+        stats: { totalWords: 0, wordsLearned: 0, dueToday: 0 },
+      };
+      mockDBMethods.getDecks.mockResolvedValueOnce([first]);
+      mockDBMethods.getItems.mockResolvedValueOnce([]);
+      const { result } = renderHook(() => useVocabulary());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+      expect(result.current.currentDeck?.stats.totalWords).toBe(0);
+
+      const updated: LanguageDeck = {
+        ...first,
+        stats: { totalWords: 5, wordsLearned: 2, dueToday: 1 },
+      };
+      mockDBMethods.getDecks.mockResolvedValue([updated]);
+      await act(async () => {
+        await result.current.refreshDecks();
+      });
+
+      expect(result.current.currentDeck?.id).toBe('deck-1');
+      expect(result.current.currentDeck?.stats.totalWords).toBe(5);
+      expect(result.current.currentDeck?.stats.dueToday).toBe(1);
     });
   });
 

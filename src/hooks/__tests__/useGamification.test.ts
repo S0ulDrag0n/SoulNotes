@@ -331,6 +331,87 @@ describe('useGamification', () => {
       expect(result.current.currentSession).toBeNull();
       expect(mockDBMethods.updateSession).toHaveBeenCalled();
     });
+
+    it('returns the FINAL session (last rating included, endedAt set) and persists it last', async () => {
+      mockDBMethods.getUserProgress.mockResolvedValue(createDefaultUserProgress());
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+      mockDBMethods.createSession.mockResolvedValue(undefined);
+      mockDBMethods.updateSession.mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useGamification());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.startReviewSession('deck-1');
+      });
+      await act(async () => {
+        await result.current.recordReview(true, 'good', 'es');
+      });
+      await act(async () => {
+        await result.current.recordReview(false, 'again', 'es');
+      });
+
+      let ended: ReviewSession | null = null;
+      await act(async () => {
+        ended = await result.current.endReviewSession();
+      });
+
+      expect(ended).not.toBeNull();
+      expect(ended!.cardsReviewed).toBe(2);
+      expect(ended!.correctAnswers).toBe(1);
+      expect(ended!.endedAt).toBeInstanceOf(Date);
+
+      // The last DB write is the final session — never a pre-last-card copy.
+      const updates = mockDBMethods.updateSession.mock.calls.map(
+        (c) => c[0] as ReviewSession
+      );
+      expect(updates[updates.length - 1].cardsReviewed).toBe(2);
+      expect(updates[updates.length - 1].endedAt).toBeInstanceOf(Date);
+      expect(result.current.currentSession).toBeNull();
+    });
+
+    it('callbacks captured BEFORE a rating still see that rating (stale-closure regression)', async () => {
+      // Reproduces FlashcardReview's last-card path: the running click handler
+      // holds the function objects from the render before the final
+      // recordReview. Previously they read the pre-rating session, so
+      // endReviewSession overwrote the row with cardsReviewed = N - 1.
+      mockDBMethods.getUserProgress.mockResolvedValue(createDefaultUserProgress());
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+      mockDBMethods.createSession.mockResolvedValue(undefined);
+      mockDBMethods.updateSession.mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useGamification());
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.startReviewSession('deck-1');
+      });
+
+      const staleRecordReview = result.current.recordReview;
+      const staleEndReviewSession = result.current.endReviewSession;
+
+      await act(async () => {
+        await staleRecordReview(true, 'good', 'es');
+      });
+      await act(async () => {
+        await staleRecordReview(true, 'easy', 'es');
+      });
+
+      let ended: ReviewSession | null = null;
+      await act(async () => {
+        ended = await staleEndReviewSession();
+      });
+
+      expect(ended!.cardsReviewed).toBe(2);
+      expect(ended!.correctAnswers).toBe(2);
+      expect(ended!.endedAt).toBeInstanceOf(Date);
+    });
   });
 
   describe('addConversationXP', () => {
@@ -706,6 +787,48 @@ describe('useGamification', () => {
 
       expect(progress.currentStreak).toBe(1);
       expect(progress.longestStreak).toBe(8);
+    });
+  });
+
+  describe('callbacks stability (2026-12-18)', () => {
+    it('keeps action identities stable when a fresh callbacks object is passed each render', async () => {
+      // FlashcardReview builds its callbacks object inline every render.
+      // Before the ref fix, addXP/checkAchievements/addNewWordXP changed
+      // identity on every render and re-subscribed the new-word listener.
+      const { result, rerender } = renderHook(
+        ({ cb }: { cb: { onXPEarned?: (amount: number, reason: string) => void } }) =>
+          useGamification(cb),
+        { initialProps: { cb: { onXPEarned: vi.fn() } } }
+      );
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      const addNewWordXP = result.current.addNewWordXP;
+      const checkAchievements = result.current.checkAchievements;
+
+      rerender({ cb: { onXPEarned: vi.fn() } });
+
+      expect(result.current.addNewWordXP).toBe(addNewWordXP);
+      expect(result.current.checkAchievements).toBe(checkAchievements);
+    });
+
+    it('still invokes the latest callbacks (read through the ref)', async () => {
+      const onXPEarned = vi.fn();
+      mockDBMethods.getUserProgress.mockResolvedValue(createDefaultUserProgress());
+      mockDBMethods.getAllLanguageProgress.mockResolvedValue([]);
+      mockDBMethods.getAchievements.mockResolvedValue(createDefaultAchievements());
+
+      const { result } = renderHook(() => useGamification({ onXPEarned }));
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      }, { timeout: 5000 });
+
+      await act(async () => {
+        await result.current.addConversationXP(1);
+      });
+
+      expect(onXPEarned).toHaveBeenCalledWith(20, 'Experience gained');
     });
   });
 });

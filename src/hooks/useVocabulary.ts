@@ -47,14 +47,22 @@ export function useVocabulary(): UseVocabularyReturn {
       const allDecks = await db.getDecks();
       setDecks(allDecks);
       
-      // Set current deck to remembered (or first) deck if not set
-      if (!currentDeck && allDecks.length > 0) {
-        setCurrentDeck(allDecks.find((d) => d.id === rememberedDeckId) ?? allDecks[0]);
-      }
+      // Set current deck to remembered (or first) deck if not set; if a deck
+      // IS selected, swap in the fresh copy from this read so its stats
+      // (totalWords/dueToday) stay current after add/delete. The old code
+      // only assigned currentDeck when it was null, so the selector's
+      // "(N words)" label stayed stale until a deck switch (2026-12-18).
+      setCurrentDeck((prev) => {
+        if (prev) {
+          const fresh = allDecks.find((d) => d.id === prev.id);
+          if (fresh) return fresh;
+        }
+        return allDecks.find((d) => d.id === rememberedDeckId) ?? allDecks[0] ?? null;
+      });
     } catch (err) {
       setError(String(err));
     }
-  }, [currentDeck]);
+  }, []);
 
   const refreshItems = useCallback(async () => {
     if (!currentDeck) {
@@ -188,12 +196,11 @@ export function useVocabulary(): UseVocabularyReturn {
     }
     
     await db.deleteDeck(deckId);
+    // refreshDecks swaps the selection to another deck (or null) when the
+    // selected deck is gone; the old explicit lookup read the closure's
+    // pre-delete `decks` array (2026-12-18).
     await refreshDecks();
-    
-    if (currentDeck?.id === deckId) {
-      setCurrentDeck(decks.find(d => d.id !== deckId) || null);
-    }
-  }, [currentDeck, decks, refreshDecks]);
+  }, [refreshDecks]);
 
   const addItem = useCallback(async (
     word: string,

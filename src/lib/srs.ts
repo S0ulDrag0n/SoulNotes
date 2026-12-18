@@ -82,13 +82,26 @@ export function calculateNextReview(card: SRSCard, rating: Rating): SRSCard {
 }
 
 /**
+ * Review-queue cut-off: a card counts as due when its dueDate falls before the
+ * START OF TOMORROW (local time) — i.e. due any time today or earlier. The
+ * old rule compared against TODAY's midnight, so a card due today at 15:00
+ * (the time-of-day that initializeNewCard / calculateNextReview store) was
+ * NOT due today: newly added words never appeared in the queue until
+ * tomorrow, and every interval slipped one calendar day (2026-12-18 scan).
+ */
+export function isDueOnOrBeforeToday(dueDate: Date | string, now: Date = new Date()): boolean {
+  const startOfTomorrow = new Date(now);
+  startOfTomorrow.setHours(0, 0, 0, 0);
+  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+  return new Date(dueDate) < startOfTomorrow;
+}
+
+/**
  * Get cards due for review today
  */
 export function getDueCards(cards: SRSCard[]): SRSCard[] {
   const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  
-  return cards.filter(card => new Date(card.dueDate) <= now);
+  return cards.filter(card => isDueOnOrBeforeToday(card.dueDate, now));
 }
 
 /**

@@ -178,6 +178,29 @@ describe('SRS Algorithm', () => {
       vi.useRealTimers();
     });
 
+    it('treats a card due LATER TODAY as due, and one due tomorrow as not due', () => {
+      // Regression (2026-12-18 scan): the old cutoff was TODAY's midnight, so
+      // a card carrying a time-of-day dueDate (what initializeNewCard and
+      // calculateNextReview store) slipped a calendar day.
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date(2024, 0, 15, 10, 0, 0)); // local 10:00
+        const base = {
+          ease: 2.5,
+          interval: 0,
+          reviewCount: 0,
+          lapseCount: 0,
+        };
+        const laterToday = { ...base, dueDate: new Date(2024, 0, 15, 23, 0, 0) };
+        const tomorrow = { ...base, dueDate: new Date(2024, 0, 16, 0, 0, 0) };
+
+        const result = getDueCards([laterToday, tomorrow]);
+        expect(result).toEqual([laterToday]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should return empty array when no cards are due', () => {
       vi.useFakeTimers();
       const today = new Date('2024-01-15T12:00:00Z');

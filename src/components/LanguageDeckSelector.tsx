@@ -34,17 +34,23 @@ export function LanguageDeckSelector({
   const [newLanguage, setNewLanguage] = useState('es');
   const [newName, setNewName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleCreate = async () => {
     if (!newName.trim()) return;
     
     setIsCreating(true);
+    setError(null);
     try {
       const deck = await onCreate(newLanguage, newName.trim());
       onSelect(deck);
       setShowCreateForm(false);
       setNewName('');
       setIsOpen(false);
+    } catch (err) {
+      // A rejected onCreate used to escape as an unhandled rejection with no
+      // feedback and the Create button silently re-enabled (2026-12-18 scan).
+      setError(`Failed to create deck: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsCreating(false);
     }
@@ -105,7 +111,10 @@ export function LanguageDeckSelector({
               
               <div className="mt-2 border-t border-[#d7c7a7] pt-2 dark:border-[#3b2f1d]">
                 <button
-                  onClick={() => setShowCreateForm(true)}
+                  onClick={() => {
+                    setError(null);
+                    setShowCreateForm(true);
+                  }}
                   className="w-full rounded-md px-3 py-2 text-left text-sm font-medium text-[#1f1c16] transition hover:bg-[#efe0c3] dark:text-[#f6f1e6] dark:hover:bg-[#2a2218]"
                 >
                   + New Deck
@@ -143,6 +152,12 @@ export function LanguageDeckSelector({
                   className="mt-1 w-full rounded-md border border-[#d7c7a7] bg-white px-2 py-1.5 text-sm text-[#1f1c16] placeholder:text-[#a08a68] dark:border-[#3b2f1d] dark:bg-[#1b1711] dark:text-[#f6f1e6] dark:placeholder:text-[#6b5a3f]"
                 />
               </div>
+
+              {error && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {error}
+                </p>
+              )}
               
               <div className="flex gap-2">
                 <button

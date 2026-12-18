@@ -22,11 +22,13 @@ export function VocabularyPanel({
   const [newContext, setNewContext] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleAdd = async () => {
     if (!newWord.trim() || !newTranslation.trim()) return;
     
     setIsAdding(true);
+    setError(null);
     try {
       const item = await onAddItem(
         newWord.trim(),
@@ -40,6 +42,11 @@ export function VocabularyPanel({
         setNewContext('');
         setShowAddForm(false);
       }
+      // null = the hook already recorded its own reason; keep the form open.
+    } catch (err) {
+      // Previously a rejected onAddItem escaped as an unhandled promise
+      // rejection with no feedback at all (2026-12-18 scan).
+      setError(`Failed to add word: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsAdding(false);
     }
@@ -47,8 +54,12 @@ export function VocabularyPanel({
 
   const handleDelete = async (itemId: string) => {
     setDeletingId(itemId);
+    setError(null);
     try {
       await onDeleteItem(itemId);
+    } catch (err) {
+      // Same unhandled-rejection gap as handleAdd (2026-12-18 scan).
+      setError(`Failed to delete word: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setDeletingId(null);
     }
@@ -90,6 +101,15 @@ export function VocabularyPanel({
           + Add Word
         </button>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-200"
+        >
+          {error}
+        </div>
+      )}
 
       {/* Add Word Form */}
       {showAddForm && (
@@ -193,8 +213,9 @@ export function VocabularyPanel({
               <button
                 onClick={() => handleDelete(item.id)}
                 disabled={deletingId === item.id}
-                className="rounded p-1 text-[#a08a68] transition hover:bg-red-50 hover:text-red-600 dark:text-[#6b5a3f] dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                aria-label={`Delete ${item.word}`}
                 title="Delete word"
+                className="rounded p-1 text-[#a08a68] transition hover:bg-red-50 hover:text-red-600 dark:text-[#6b5a3f] dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
                 {deletingId === item.id ? (
                   <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
