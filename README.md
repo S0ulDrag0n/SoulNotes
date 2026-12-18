@@ -12,8 +12,7 @@ Real-time speech transcription, translation, and summarization application.
 - **AI Conversation Partner** - Practice conversations with an AI partner in your target language
 - **Vocabulary Flashcards** - Spaced repetition system for learning new vocabulary
 - **Multi-language Support** - Support for English, Spanish, French, German, Italian, Portuguese, Japanese, Korean, Chinese, and Arabic
-- **Modern Responsive UI** - "Aurora Glass" glassmorphism theme with smooth animations, a cohesive stroke-icon set, and a mobile-friendly layout down to 320px (web + Tauri desktop)
-- **Dark Mode** - Toggle between light and dark themes from the header on any page
+- **Dark Mode** - Toggle between light and dark themes from the header
 - **Desktop App** - Standalone Windows executable (Tauri)
 - **Multiple LLM Providers** - Use Ollama or any OpenAI-compatible server (llama.cpp, LM Studio, vLLM, text-generation-webui)
 
@@ -229,15 +228,6 @@ Tauri's HTTP plugin.
 3. Speak into your microphone - transcription appears in real-time
 4. Translation displays alongside the transcript
 5. Stop recording to generate a summary
-
-## UI & Themes
-
-SoulNotes ships the **Aurora Glass** design system: frosted-glass surfaces,
-animated aurora backdrop, gradient accents, and a single SVG icon family shared
-by the web app and the Tauri desktop shell. Layouts are responsive from 320px
-phones up to desktop, with touch-friendly targets, safe-area padding, and a
-16px input size to prevent mobile zoom. The light/dark theme toggle lives in
-the header and works from every mode; the preference is stored in a cookie.
 
 ## Customizing Prompts
 
