@@ -84,37 +84,65 @@ function takeSamples(buffer: SampleBuffer, count: number): Int16Array | null {
   return out;
 }
 
-/** Below this RMS (~0.011 full-scale) the mic chunk is treated as room noise. */
-const MIC_SPEECH_RMS_THRESHOLD = 350;
-/** Target RMS for quiet mic speech (≈0.18 full-scale). */
-const MIC_SPEECH_TARGET_RMS = 6000;
+export interface DualSelectState {
+  /** Slow-adapting microphone noise floor (int16 RMS). */
+  micNoiseFloor: number;
+  /** Timestamp until which mic priority stays engaged after speech. */
+  micActiveUntil: number;
+}
 
-/**
- * Sample-aligned mix of mic (a) + system (b) int16 chunks with mic-speech AGC:
- * quiet microphone speech is boosted up to 4x and loud speaker playback is
- * ducked to 50% while the mic is speaking, so the user's voice isn't masked by
- * speaker output in the single mono stream sent to ASR.
- */
-export function mixInt16(a: Int16Array, b: Int16Array): Int16Array {
-  const length = a.length;
+export function createDualSelectState(): DualSelectState {
+  return { micNoiseFloor: 80, micActiveUntil: 0 };
+}
+
+/** RMS of an int16 chunk (0..32768). */
+export function chunkRms(samples: Int16Array): number {
+  if (samples.length === 0) return 0;
   let sumSquares = 0;
-  for (let i = 0; i < length; i++) {
-    const sample = a[i] || 0;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i] || 0;
     sumSquares += sample * sample;
   }
-  const micRms = length > 0 ? Math.sqrt(sumSquares / length) : 0;
-  const micActive = micRms >= MIC_SPEECH_RMS_THRESHOLD;
-  const micGain = micActive
-    ? Math.min(4, Math.max(1, MIC_SPEECH_TARGET_RMS / micRms))
-    : 1;
-  const systemGain = micActive ? 0.5 : 1;
+  return Math.sqrt(sumSquares / samples.length);
+}
 
-  const out = new Int16Array(length);
-  for (let i = 0; i < length; i++) {
-    const mixed = Math.round((a[i] || 0) * micGain + (b[i] || 0) * systemGain);
-    out[i] = mixed > 32767 ? 32767 : mixed < -32768 ? -32768 : mixed;
+/** Speech priority hangover: keep mic active across short word/pause gaps. */
+export const MIC_HANGOVER_MS = 500;
+
+/**
+ * Clean source selector for dual capture. Mixing overlapping speech + speaker
+ * echo in one mono stream garbles ASR, so choose the clean source per chunk:
+ *   - mic has local speech (above adaptive noise floor) → send mic only
+ *   - otherwise → send system audio only
+ * Mic keeps priority for 500ms after speech ends so speaker audio doesn't leak
+ * into short gaps between words.
+ */
+export function selectDualChunk(
+  mic: Int16Array,
+  system: Int16Array,
+  state: DualSelectState,
+  now: number,
+): { chunk: Int16Array; source: 'mic' | 'system' } {
+  const micRms = chunkRms(mic);
+
+  // Slowly adapt the mic noise floor so constant room/speaker bleed doesn't
+  // latch mic priority forever; speech spikes still clear the threshold.
+  const adaptingFast = micRms < Math.max(600, state.micNoiseFloor * 3);
+  const alpha = adaptingFast ? 0.04 : 0.002;
+  state.micNoiseFloor = Math.max(
+    20,
+    Math.min(1200, state.micNoiseFloor * (1 - alpha) + micRms * alpha),
+  );
+
+  const speechThreshold = Math.max(220, state.micNoiseFloor * 2.2);
+  if (micRms >= speechThreshold) {
+    state.micActiveUntil = now + MIC_HANGOVER_MS;
   }
-  return out;
+  if (now < state.micActiveUntil) {
+    return { chunk: mic, source: 'mic' };
+  }
+  // No mic speech: omit mic room noise entirely and send the clean system feed.
+  return { chunk: system, source: 'system' };
 }
 
 /**
@@ -126,6 +154,7 @@ export function mixInt16(a: Int16Array, b: Int16Array): Int16Array {
 function flushDualMix(
   queues: Map<string, Int16Array[]>,
   lastSeen: Map<string, number>,
+  stateRef: { current: DualSelectState },
   onChunkRef: ChunkCallbackRef,
   targetSampleRate: number,
   force: boolean,
@@ -136,12 +165,18 @@ function flushDualMix(
   queues.set('mic', micQueue);
   queues.set('system', systemQueue);
 
-  const emit = (chunk: Int16Array) => {
-    onChunkRef.current?.(chunk, targetSampleRate, 'mixed');
+  const emit = (chunk: Int16Array, source: 'mic' | 'system') => {
+    onChunkRef.current?.(chunk, targetSampleRate, source);
   };
 
   while (micQueue.length > 0 && systemQueue.length > 0) {
-    emit(mixInt16(micQueue.shift()!, systemQueue.shift()!));
+    const selected = selectDualChunk(
+      micQueue.shift()!,
+      systemQueue.shift()!,
+      stateRef.current,
+      Date.now(),
+    );
+    emit(selected.chunk, selected.source);
   }
 
   const now = Date.now();
@@ -149,16 +184,16 @@ function flushDualMix(
   const systemRecent = now - (lastSeen.get('system') ?? 0) <= 300;
 
   if (force || !systemRecent) {
-    while (micQueue.length > 0) emit(micQueue.shift()!);
+    while (micQueue.length > 0) emit(micQueue.shift()!, 'mic');
   }
   if (force || !micRecent) {
-    while (systemQueue.length > 0) emit(systemQueue.shift()!);
+    while (systemQueue.length > 0) emit(systemQueue.shift()!, 'system');
   }
 
   if (!force && (micQueue.length > 0 || systemQueue.length > 0) && !timerRef.current) {
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      flushDualMix(queues, lastSeen, onChunkRef, targetSampleRate, true, timerRef);
+      flushDualMix(queues, lastSeen, stateRef, onChunkRef, targetSampleRate, true, timerRef);
     }, 120);
   }
 }
@@ -182,6 +217,7 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
   // Dual-mode mixer: fixed-size chunks ready per source + last-seen timestamps
   const readyQueuesRef = useRef<Map<string, Int16Array[]>>(new Map());
   const lastSourceAtRef = useRef<Map<string, number>>(new Map());
+  const dualSelectStateRef = useRef<DualSelectState>(createDualSelectState());
   const dualFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Desktop capture chunks arrive in ~50ms Rust batches. Keep the JS-side
@@ -193,6 +229,7 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
     audioBuffersRef.current.clear();
     readyQueuesRef.current.clear();
     lastSourceAtRef.current.clear();
+    dualSelectStateRef.current = createDualSelectState();
     if (dualFlushTimerRef.current) {
       clearTimeout(dualFlushTimerRef.current);
       dualFlushTimerRef.current = null;
@@ -326,6 +363,7 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
           flushDualMix(
             readyQueuesRef.current,
             lastSourceAtRef.current,
+            dualSelectStateRef,
             onAudioChunkRef,
             targetSampleRate,
             false,

@@ -1,6 +1,12 @@
 // Vitest globals are available - no explicit imports needed
 import { renderHook, act } from '@testing-library/react';
-import { useTauriAudioCapture, mixInt16, type AudioChunkEvent } from '../useTauriAudioCapture';
+import {
+  useTauriAudioCapture,
+  selectDualChunk,
+  createDualSelectState,
+  MIC_HANGOVER_MS,
+  type AudioChunkEvent,
+} from '../useTauriAudioCapture';
 
 // ---------------------------------------------------------------------------
 // useTauriAudioCapture is the desktop capture path: Tauri events carry raw
@@ -260,7 +266,7 @@ describe('useTauriAudioCapture', () => {
       expect(rate).toBe(24000);
     });
 
-    it('dual mode mixes mic and system chunks sample-aligned (never concatenates)', async () => {
+    it('dual mode selects the clean mic source when the mic has speech', async () => {
       const { result } = await rendered();
       const onChunk = vi.fn();
       result.current.setOnAudioChunk(onChunk);
@@ -274,27 +280,40 @@ describe('useTauriAudioCapture', () => {
 
       expect(onChunk).toHaveBeenCalledTimes(1);
       const [combined, rate, source] = onChunk.mock.calls[0] as [Int16Array, number, string];
-      expect(source).toBe('mixed');
+      expect(source).toBe('mic');
       expect(rate).toBe(24000);
       expect(combined).toHaveLength(1024);
-      // Mic chunk is loud (gain 1); while mic speech is active the system
-      // chunk is ducked to 50%: 16383 + round(8191 * 0.5) = 20479.
-      expect(combined[0]).toBe(20479);
+      // Clean mic chunk (no speaker overlap added): 0.5 -> 16383.
+      expect(combined[0]).toBe(16383);
     });
 
-    it('boosts quiet mic speech and ducks speaker output so the mic stays audible', () => {
-      const mic = new Int16Array(1024).fill(400); // quiet speech RMS
-      const system = new Int16Array(1024).fill(6000); // loud speakers
-      const mixed = mixInt16(mic, system);
-      // mic gain = min(4, 6000/400) = 4 -> 1600; system ducked 0.5 -> 3000.
-      expect(mixed[0]).toBe(4600);
+    it('dual selector picks quiet mic speech over loud speakers, and clean speakers when mic is room noise', () => {
+      const micSpeech = new Int16Array(1024).fill(400);
+      const speakers = new Int16Array(1024).fill(6000);
+      const state = createDualSelectState();
+      const chosenMic = selectDualChunk(micSpeech, speakers, state, 1000);
+      expect(chosenMic.source).toBe('mic');
+      expect(chosenMic.chunk).toBe(micSpeech);
+
+      const quietState = createDualSelectState();
+      const roomNoise = new Int16Array(1024).fill(50);
+      const cleanSpeakers = new Int16Array(1024).fill(1000);
+      const chosenSystem = selectDualChunk(roomNoise, cleanSpeakers, quietState, 1000);
+      expect(chosenSystem.source).toBe('system');
+      expect(chosenSystem.chunk).toBe(cleanSpeakers);
     });
 
-    it('passes speakers at full level when the mic is only room noise', () => {
-      const mic = new Int16Array(1024).fill(50); // below speech threshold
+    it('dual selector holds mic priority for the hangover window after speech ends', () => {
+      const state = createDualSelectState();
+      const micSpeech = new Int16Array(1024).fill(500);
+      const micQuiet = new Int16Array(1024).fill(40);
       const system = new Int16Array(1024).fill(1000);
-      const mixed = mixInt16(mic, system);
-      expect(mixed[0]).toBe(1050);
+
+      expect(selectDualChunk(micSpeech, system, state, 1000).source).toBe('mic');
+      // 200ms later mic is quiet, but hangover keeps priority.
+      expect(selectDualChunk(micQuiet, system, state, 1200).source).toBe('mic');
+      // After MIC_HANGOVER_MS the clean system audio resumes.
+      expect(selectDualChunk(micQuiet, system, state, 1000 + MIC_HANGOVER_MS + 1).source).toBe('system');
     });
 
     it('dual mode still emits a single active source after the grace window', async () => {
@@ -314,7 +333,7 @@ describe('useTauriAudioCapture', () => {
       const [combined, , source] = onChunk.mock.calls[0] as [Int16Array, number, string];
       expect(combined).toHaveLength(1024);
       expect(combined[0]).toBe(16383);
-      expect(source).toBe('mixed');
+      expect(source).toBe('mic');
     });
 
     it('drops chunks while no callback is registered (they are not buffered)', async () => {

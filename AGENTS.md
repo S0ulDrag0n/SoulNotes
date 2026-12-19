@@ -39,12 +39,13 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   flooded the webview and made transcription lag seconds); JS decodes base64
   and coalesces 1024 samples (~43ms) before VAD/live. Default desktop capture
   mode is `microphone` like web (dual only when saved/selected). Dual mode
-  mixes mic+system chunks sample-aligned in `useTauriAudioCapture` (never
-  concatenate both sources into one stream — that garbled/slowed transcription),
-  with mic-speech AGC (quiet mic boosted up to 4x) + speaker ducking (50% while
-  the mic is speaking so the user's voice isn't masked), and the VAD
-  `gateAndSend` chain is serialized (Silero ONNX session is not reentrant:
-  overlap throws "Session already started"/"Session mismatch").
+  pairs mic+system chunks sample-aligned in `useTauriAudioCapture` and uses a
+  clean-source selector (adaptive mic speech threshold + 500ms hangover →
+  mic-only while speaking, clean system-only otherwise) — never sum/concatenate
+  both streams (overlapping speech/echo garbles mono ASR; server also serializes
+  the single inference lock so a second concurrent `/live` stream lags ~10s).
+  The VAD `gateAndSend` chain is serialized (Silero ONNX session is not
+  reentrant: overlap throws "Session already started"/"Session mismatch").
   External-audio auto-reset reconnect must use `setupExternalTranscription`,
   never the web `setupRealtimeTranscription` (it calls getUserMedia → permission
   popup and duplicates capture).
