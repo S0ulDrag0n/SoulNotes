@@ -17,6 +17,14 @@ export interface AudioChunkEvent {
   source: string;
 }
 
+type ChunkCallback = (chunk: Int16Array, sampleRate: number, source: string) => void;
+type ChunkCallbackRef = { current: ChunkCallback | null };
+
+interface SampleBuffer {
+  chunks: Int16Array[];
+  sampleCount: number;
+}
+
 function decodeBase64(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -54,6 +62,84 @@ function downmixToMono(samples: Float32Array, channels: number): Float32Array {
   return mono;
 }
 
+/** Remove exactly `count` samples from the front of a per-source buffer. */
+function takeSamples(buffer: SampleBuffer, count: number): Int16Array | null {
+  if (count <= 0 || buffer.sampleCount < count) return null;
+  const out = new Int16Array(count);
+  let written = 0;
+  while (written < count && buffer.chunks.length > 0) {
+    const chunk = buffer.chunks[0];
+    const need = count - written;
+    if (chunk.length <= need) {
+      out.set(chunk, written);
+      written += chunk.length;
+      buffer.chunks.shift();
+    } else {
+      out.set(chunk.subarray(0, need), written);
+      buffer.chunks[0] = chunk.subarray(need);
+      written += need;
+    }
+  }
+  buffer.sampleCount -= count;
+  return out;
+}
+
+/** Sample-aligned sum of mic + system chunks (saturated to int16). */
+export function mixInt16(a: Int16Array, b: Int16Array): Int16Array {
+  const out = new Int16Array(a.length);
+  for (let i = 0; i < a.length; i++) {
+    const sum = (a[i] || 0) + (b[i] || 0);
+    out[i] = sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum;
+  }
+  return out;
+}
+
+/**
+ * Drain queued per-source chunks in dual mode: pair mic+system chunks and emit
+ * their mix; if the other source goes quiet (e.g. loopback yields no packets),
+ * flush the remaining source alone after a short grace period so speech from
+ * one source is never blocked waiting for the other.
+ */
+function flushDualMix(
+  queues: Map<string, Int16Array[]>,
+  lastSeen: Map<string, number>,
+  onChunkRef: ChunkCallbackRef,
+  targetSampleRate: number,
+  force: boolean,
+  timerRef: { current: ReturnType<typeof setTimeout> | null },
+): void {
+  const micQueue = queues.get('mic') ?? [];
+  const systemQueue = queues.get('system') ?? [];
+  queues.set('mic', micQueue);
+  queues.set('system', systemQueue);
+
+  const emit = (chunk: Int16Array) => {
+    onChunkRef.current?.(chunk, targetSampleRate, 'mixed');
+  };
+
+  while (micQueue.length > 0 && systemQueue.length > 0) {
+    emit(mixInt16(micQueue.shift()!, systemQueue.shift()!));
+  }
+
+  const now = Date.now();
+  const micRecent = now - (lastSeen.get('mic') ?? 0) <= 300;
+  const systemRecent = now - (lastSeen.get('system') ?? 0) <= 300;
+
+  if (force || !systemRecent) {
+    while (micQueue.length > 0) emit(micQueue.shift()!);
+  }
+  if (force || !micRecent) {
+    while (systemQueue.length > 0) emit(systemQueue.shift()!);
+  }
+
+  if (!force && (micQueue.length > 0 || systemQueue.length > 0) && !timerRef.current) {
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      flushDualMix(queues, lastSeen, onChunkRef, targetSampleRate, true, timerRef);
+    }, 120);
+  }
+}
+
 // ---------------------------------------------------------------------
 // Tauri Audio Capture Hook
 // ---------------------------------------------------------------------
@@ -61,24 +147,39 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
   const [isCapturing, setIsCapturing] = useState(false);
   // Use a ref to track isCapturing to avoid stale closure issues in callbacks
   const isCapturingRef = useRef(false);
-  const onAudioChunkRef = useRef<((chunk: Int16Array, sampleRate: number, source: string) => void) | null>(null);
+  const onAudioChunkRef = useRef<ChunkCallback | null>(null);
   const unlistenRef = useRef<UnlistenFn | null>(null);
   const unlistenErrorRef = useRef<UnlistenFn | null>(null);
   const isStartingRef = useRef(false);
   const isStoppingRef = useRef(false);
+  const isDualModeRef = useRef(false);
 
-  // Audio buffers per source to accumulate chunks before sending (match web audio buffer size)
-  // In dual mode, we need separate buffers for mic and system audio
-  const audioBuffersRef = useRef<Map<string, { chunks: Int16Array[]; sampleCount: number }>>(new Map());
+  // Audio buffers per source to accumulate chunks before sending
+  const audioBuffersRef = useRef<Map<string, SampleBuffer>>(new Map());
+  // Dual-mode mixer: fixed-size chunks ready per source + last-seen timestamps
+  const readyQueuesRef = useRef<Map<string, Int16Array[]>>(new Map());
+  const lastSourceAtRef = useRef<Map<string, number>>(new Map());
+  const dualFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Desktop capture chunks arrive in ~50ms Rust batches. Keep the JS-side
   // coalescing small (1024 samples ≈ 43ms at 24kHz) so VAD/live partials react
   // quickly instead of waiting for the web ScriptProcessor's 170ms buffer.
   const TARGET_BUFFER_SIZE = Math.min(REALTIME_AUDIO.processorBufferSize, 1024);
 
+  const resetAudioState = useCallback(() => {
+    audioBuffersRef.current.clear();
+    readyQueuesRef.current.clear();
+    lastSourceAtRef.current.clear();
+    if (dualFlushTimerRef.current) {
+      clearTimeout(dualFlushTimerRef.current);
+      dualFlushTimerRef.current = null;
+    }
+  }, []);
+
   // ---------------------------------------------------------------------
   // Set audio chunk callback
   // ---------------------------------------------------------------------
-  const setOnAudioChunk = useCallback((callback: ((chunk: Int16Array, sampleRate: number, source: string) => void) | null) => {
+  const setOnAudioChunk = useCallback((callback: ChunkCallback | null) => {
     onAudioChunkRef.current = callback;
   }, []);
 
@@ -101,7 +202,7 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
       } catch {
         // Continue even if stop fails
       }
-      audioBuffersRef.current.clear();
+      resetAudioState();
       if (unlistenRef.current) {
         unlistenRef.current();
         unlistenRef.current = null;
@@ -115,6 +216,13 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
     }
 
     isStartingRef.current = true;
+    isDualModeRef.current = captureMode === 'dual';
+    resetAudioState();
+    if (isDualModeRef.current) {
+      const startedAt = Date.now();
+      lastSourceAtRef.current.set('mic', startedAt);
+      lastSourceAtRef.current.set('system', startedAt);
+    }
 
     try {
       // Set up event listener for audio chunks before starting capture
@@ -160,7 +268,10 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
           i16Data[i] = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
         }
 
-        // Buffer per source to match web audio buffer size (4096 samples).
+        if (isDualModeRef.current) {
+          lastSourceAtRef.current.set(source, Date.now());
+        }
+
         let bufferState = audioBuffersRef.current.get(source);
         if (!bufferState) {
           bufferState = { chunks: [], sampleCount: 0 };
@@ -169,16 +280,34 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
         bufferState.chunks.push(i16Data);
         bufferState.sampleCount += i16Data.length;
 
-        if (bufferState.sampleCount >= TARGET_BUFFER_SIZE) {
-          const combined = new Int16Array(bufferState.sampleCount);
-          let offset = 0;
-          for (const chunk of bufferState.chunks) {
-            combined.set(chunk, offset);
-            offset += chunk.length;
+        if (!isDualModeRef.current) {
+          // Single source (mic or system): emit whatever accumulated once the
+          // threshold is crossed (same pacing as before).
+          if (bufferState.sampleCount >= TARGET_BUFFER_SIZE) {
+            const combined = takeSamples(bufferState, bufferState.sampleCount);
+            if (combined) onAudioChunkRef.current(combined, targetSampleRate, source);
           }
-          bufferState.chunks = [];
-          bufferState.sampleCount = 0;
-          onAudioChunkRef.current(combined, targetSampleRate, source);
+          return;
+        }
+
+        // Dual mode: feed fixed-size chunks into the mixer so mic and system
+        // audio are summed sample-aligned instead of concatenated.
+        while (bufferState.sampleCount >= TARGET_BUFFER_SIZE) {
+          const chunk = takeSamples(bufferState, TARGET_BUFFER_SIZE);
+          if (!chunk) break;
+          const queue = readyQueuesRef.current.get(source) ?? [];
+          queue.push(chunk);
+          readyQueuesRef.current.set(source, queue);
+        }
+        if ((readyQueuesRef.current.get(source)?.length ?? 0) > 0) {
+          flushDualMix(
+            readyQueuesRef.current,
+            lastSourceAtRef.current,
+            onAudioChunkRef,
+            targetSampleRate,
+            false,
+            dualFlushTimerRef,
+          );
         }
       });
 
@@ -219,12 +348,12 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
         unlistenErrorRef.current();
         unlistenErrorRef.current = null;
       }
-      audioBuffersRef.current.clear();
+      resetAudioState();
       throw error;
     } finally {
       isStartingRef.current = false;
     }
-  }, []);
+  }, [resetAudioState]);
 
   // ---------------------------------------------------------------------
   // Stop audio capture
@@ -244,7 +373,7 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
       // Continue with cleanup even if stop fails
     }
 
-    audioBuffersRef.current.clear();
+    resetAudioState();
 
     if (unlistenRef.current) {
       try {
@@ -266,13 +395,14 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
     setIsCapturing(false);
     isCapturingRef.current = false;
     isStoppingRef.current = false;
-  }, []);
+  }, [resetAudioState]);
 
   // ---------------------------------------------------------------------
   // Cleanup on unmount
   // ---------------------------------------------------------------------
   useEffect(() => {
     return () => {
+      resetAudioState();
       if (unlistenRef.current) {
         unlistenRef.current();
         unlistenRef.current = null;
@@ -282,7 +412,7 @@ export function useTauriAudioCapture(): UseTauriAudioCaptureReturn {
         unlistenErrorRef.current = null;
       }
     };
-  }, []);
+  }, [resetAudioState]);
 
   return {
     isCapturing,

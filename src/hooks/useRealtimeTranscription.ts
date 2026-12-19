@@ -132,6 +132,9 @@ export function useRealtimeTranscription(
    * session, see activateWireSession below.
    */
   const transcriptDeduperRef = useRef<TranscriptDeduper>(createTranscriptDeduper());
+  /** Serialized VAD gate chain (Silero ONNX session is not reentrant). */
+  const vadGateChainRef = useRef<Promise<void>>(Promise.resolve());
+  const vadGateGenerationRef = useRef(0);
   /**
    * Send-frame coalescer: the AudioWorklet quantum produces 5.3ms frames,
    * which the deployed realtime pipeline stalled on (live-verified
@@ -390,50 +393,63 @@ export function useRealtimeTranscription(
   // utterance (residual audio can't seed Whisper-style hallucinations).
   // VAD-not-ready (or disabled) keeps the interim passthrough fallback.
   // ---------------------------------------------------------------------
-  const gateAndSend = useCallback(async (pcm16: Int16Array) => {
-    if (!useVAD || !vadInitializedRef.current) {
-      // VAD not ready or disabled — send all audio directly (passthrough)
-      lastAudioSentTimeRef.current = Date.now();
-      sendAudioFrame(pcm16);
-      return;
-    }
-    try {
-      const vadService = getVadService();
-      // Downsample from the 24kHz pipeline rate to the VAD's 16kHz.
-      const vadResult = await vadService.processInt16(downsample24to16(pcm16));
+  const gateAndSend = useCallback((pcm16: Int16Array): Promise<void> => {
+    const generation = vadGateGenerationRef.current;
+    const run = async () => {
+      // Drop work queued for a session that has since been stopped/restarted.
+      if (generation !== vadGateGenerationRef.current) return;
 
-      // If speech just started, send pre-buffered audio first (stored at the
-      // VAD's 16kHz — upsample back to the 24kHz pipeline convention).
-      if (vadResult.speechStart) {
-        const preBuffer = vadService.getAndClearPreBuffer();
-        if (preBuffer.length > 0 && wireOpen()) {
-          sendAudioFrame(upsample16to24(preBuffer));
+      if (!useVAD || !vadInitializedRef.current) {
+        // VAD not ready or disabled — send all audio directly (passthrough)
+        lastAudioSentTimeRef.current = Date.now();
+        sendAudioFrame(pcm16);
+        return;
+      }
+      try {
+        const vadService = getVadService();
+        // Downsample from the 24kHz pipeline rate to the VAD's 16kHz.
+        const vadResult = await vadService.processInt16(downsample24to16(pcm16));
+
+        // If speech just started, send pre-buffered audio first (stored at the
+        // VAD's 16kHz — upsample back to the 24kHz pipeline convention).
+        if (vadResult.speechStart) {
+          const preBuffer = vadService.getAndClearPreBuffer();
+          if (preBuffer.length > 0 && wireOpen()) {
+            sendAudioFrame(upsample16to24(preBuffer));
+          }
         }
-      }
 
-      // Send audio if speech is detected OR this is the final chunk where
-      // speech ends. On speechEnd, isSpeech is false but this last chunk
-      // still belongs to the utterance.
-      if (!vadResult.isSpeech && !vadResult.speechStart && !vadResult.speechEnd) {
-        return; // silence never reaches the transcript buffer
-      }
+        // Send audio if speech is detected OR this is the final chunk where
+        // speech ends. On speechEnd, isSpeech is false but this last chunk
+        // still belongs to the utterance.
+        if (!vadResult.isSpeech && !vadResult.speechStart && !vadResult.speechEnd) {
+          return; // silence never reaches the transcript buffer
+        }
 
-      lastAudioSentTimeRef.current = Date.now();
-      sendAudioFrame(pcm16);
+        lastAudioSentTimeRef.current = Date.now();
+        sendAudioFrame(pcm16);
 
-      // On speech end: reset the VAD gate counters (NOT the model — Silero
-      // keeps its hidden state warm for the next segment) and commit + clear
-      // the utterance buffer so the backend finalizes it.
-      if (vadResult.speechEnd) {
-        vadService.reset();
-        sendCommitAndClear();
+        // On speech end: reset the VAD gate counters (NOT the model — Silero
+        // keeps its hidden state warm for the next segment) and commit + clear
+        // the utterance buffer so the backend finalizes it.
+        if (vadResult.speechEnd) {
+          vadService.reset();
+          sendCommitAndClear();
+        }
+      } catch (error) {
+        console.error('[RealtimeTranscription] VAD inference error, passing audio through:', error);
+        // On VAD error, pass audio through (fallback behavior)
+        lastAudioSentTimeRef.current = Date.now();
+        sendAudioFrame(pcm16);
       }
-    } catch (error) {
-      console.error('[RealtimeTranscription] VAD inference error, passing audio through:', error);
-      // On VAD error, pass audio through (fallback behavior)
-      lastAudioSentTimeRef.current = Date.now();
-      sendAudioFrame(pcm16);
-    }
+    };
+
+    // Serialize VAD calls: the Silero ONNX session is not reentrant (overlapping
+    // calls throw "Session already started"/"Session mismatch"). Bursty desktop
+    // mixes queue here and process in exact audio order.
+    const next = vadGateChainRef.current.then(run, run);
+    vadGateChainRef.current = next.catch(() => {});
+    return next;
   }, [useVAD, sendAudioFrame, sendCommitAndClear, wireOpen]);
 
   // ---------------------------------------------------------------------
@@ -702,6 +718,7 @@ export function useRealtimeTranscription(
   // Stop transcription (defined early for use in other callbacks)
   // ---------------------------------------------------------------------
   const stopTranscription = useCallback(() => {
+    vadGateGenerationRef.current += 1;
     setIsRealtime(false);
     setIsTranscribing(false);
     isReconnectingRef.current = false;
@@ -1353,6 +1370,7 @@ export function useRealtimeTranscription(
   // ---------------------------------------------------------------------
   const startTranscription = useCallback(async () => {
     try {
+      vadGateGenerationRef.current += 1;
       setTranscript('');
       setTranscriptMessages([]);
       setIsTranscribing(true);

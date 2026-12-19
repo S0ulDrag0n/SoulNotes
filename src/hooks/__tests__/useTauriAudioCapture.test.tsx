@@ -260,25 +260,44 @@ describe('useTauriAudioCapture', () => {
       expect(rate).toBe(24000);
     });
 
-    it('keeps separate buffers per source in dual mode (no mic/system mixing)', async () => {
+    it('dual mode mixes mic and system chunks sample-aligned (never concatenates)', async () => {
       const { result } = await rendered();
       const onChunk = vi.fn();
       result.current.setOnAudioChunk(onChunk);
       await startCapture(result, 'dual', 'mic-1', 'speakers');
 
-      emit(monoPayload(500, 0.5, 'mic'));
-      emit(monoPayload(500, -0.5, 'system'));
-      emit(monoPayload(600, 0.5, 'mic')); // mic crosses 1024 first
+      emit(monoPayload(1024, 0.5, 'mic'));
+      // Held briefly so it can pair with the system source.
+      expect(onChunk).not.toHaveBeenCalled();
+
+      emit(monoPayload(1024, 0.25, 'system'));
+
+      expect(onChunk).toHaveBeenCalledTimes(1);
+      const [combined, rate, source] = onChunk.mock.calls[0] as [Int16Array, number, string];
+      expect(source).toBe('mixed');
+      expect(rate).toBe(24000);
+      expect(combined).toHaveLength(1024);
+      expect(combined[0]).toBe(24574); // 0.5->16383 + 0.25->8191
+    });
+
+    it('dual mode still emits a single active source after the grace window', async () => {
+      const { result } = await rendered();
+      const onChunk = vi.fn();
+      result.current.setOnAudioChunk(onChunk);
+      await startCapture(result, 'dual', 'mic-1', 'speakers');
+
+      emit(monoPayload(1024, 0.5, 'mic'));
+      expect(onChunk).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 160));
+      });
 
       expect(onChunk).toHaveBeenCalledTimes(1);
       const [combined, , source] = onChunk.mock.calls[0] as [Int16Array, number, string];
-      expect(source).toBe('mic');
-      expect(combined).toHaveLength(1100);
-
-      emit(monoPayload(600, -0.5, 'system')); // system now crosses too
-      expect(onChunk).toHaveBeenCalledTimes(2);
-      const [, , source2] = onChunk.mock.calls[1] as [Int16Array, number, string];
-      expect(source2).toBe('system');
+      expect(combined).toHaveLength(1024);
+      expect(combined[0]).toBe(16383);
+      expect(source).toBe('mixed');
     });
 
     it('drops chunks while no callback is registered (they are not buffered)', async () => {

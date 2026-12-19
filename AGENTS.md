@@ -38,10 +38,14 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   (never go back to per-callback Vec<u8> JSON arrays — 200 events/s JSON
   flooded the webview and made transcription lag seconds); JS decodes base64
   and coalesces 1024 samples (~43ms) before VAD/live. Default desktop capture
-  mode is `microphone` like web (dual only when saved/selected). External-audio
-  auto-reset reconnect must use `setupExternalTranscription`, never the web
-  `setupRealtimeTranscription` (it calls getUserMedia → permission popup and
-  duplicates capture).
+  mode is `microphone` like web (dual only when saved/selected). Dual mode
+  mixes mic+system chunks sample-aligned in `useTauriAudioCapture` (never
+  concatenate both sources into one stream — that garbled/slowed transcription)
+  and the VAD `gateAndSend` chain is serialized (Silero ONNX session is not
+  reentrant: overlap throws "Session already started"/"Session mismatch").
+  External-audio auto-reset reconnect must use `setupExternalTranscription`,
+  never the web `setupRealtimeTranscription` (it calls getUserMedia → permission
+  popup and duplicates capture).
 - **Transcription + TTS (2026-12 cutover)**: a single **audio.cpp** server
   (0xShug0/audio.cpp, `audiocpp_server`) behind `stt_base_url` (default
   `http://10.61.46.95:10109`) serves batch STT (`/v1/audio/transcriptions`,
@@ -210,7 +214,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-18)
 
-- `npx vitest run`: 98 files, 1127 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 98 files, 1128 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

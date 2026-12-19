@@ -34,7 +34,7 @@ smoke). Everything here was verified by touching the code — items marked
 
 ## Notes for humans reviewing this repo
 
-- Tests: `npx vitest run` (98 files / 1127 tests). Build: `npm run build`. Rust gate: `cd src-tauri && cargo test -p app --lib` (55 tests). LLM features need
+- Tests: `npx vitest run` (98 files / 1128 tests). Build: `npm run build`. Rust gate: `cd src-tauri && cargo test -p app --lib` (56 tests). LLM features need
   `config.yml` pointed at a live ollama — see AGENTS.md for the Sarva specifics.
 - The mic-based flows are the only ones a headless reviewer can't execute —
   everything API-side is curl-able.
