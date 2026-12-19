@@ -4,7 +4,7 @@ import { useRef, useEffect, memo } from 'react';
 import type { TranscriptMessage } from '@/hooks/useRealtimeTranscription';
 import { UI_SCROLL } from '@/lib/constants';
 import { SelectableText } from '@/components/SelectableText';
-import { DownloadIcon, TrashIcon } from '@/components/icons';
+import { DownloadIcon, MicIcon, TrashIcon, VolumeIcon } from '@/components/icons';
 
 interface TranscriptPanelProps {
   readonly transcriptMessages: TranscriptMessage[];
@@ -94,22 +94,36 @@ export const TranscriptPanel = memo(function TranscriptPanel({
           >
             <div className="flex flex-col gap-3">
               {transcriptMessages.map((msg) => {
-                const isStreaming = msg.id.startsWith('streaming-');
+                const isStreaming = msg.isStreaming ?? msg.id.startsWith('streaming-');
                 const timeStr = msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const sourceClass =
+                  msg.source === 'mic'
+                    ? 'sn-msg-mic'
+                    : msg.source === 'system'
+                      ? 'sn-msg-system'
+                      : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)]';
                 return (
                   <div 
                     key={msg.id} 
                     data-streaming={isStreaming ? 'true' : undefined}
+                    data-source={msg.source}
                     className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm transition-colors ${
-                      isStreaming 
-                        ? 'sn-streaming' 
-                        : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)]'
+                      isStreaming ? 'sn-streaming' : sourceClass
                     }`}
                   >
                     <span className="shrink-0 pt-0.5 font-mono text-[11px] text-[var(--sn-faint)]">
                       {timeStr}
                     </span>
-                    <p className="flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">
+                    {msg.source && (
+                      <span
+                        className={`sn-source-badge shrink-0 ${msg.source === 'mic' ? 'sn-source-mic' : 'sn-source-system'}`}
+                        title={msg.source === 'mic' ? 'Microphone' : 'Speakers / system audio'}
+                      >
+                        {msg.source === 'mic' ? <MicIcon size={11} /> : <VolumeIcon size={11} />}
+                        {msg.source === 'mic' ? 'Mic' : 'Speaker'}
+                      </span>
+                    )}
+                    <p className="min-w-0 flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">
                       {msg.text}
                     </p>
                     {isStreaming && (

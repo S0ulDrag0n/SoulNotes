@@ -71,6 +71,7 @@ import {
   type SttLiveChannel,
   type SttLiveEvent,
 } from './live';
+import { acquireSttLease, tryAcquireSttLease } from './request-queue';
 
 /**
  * Origin fetch for the shim's OPEN gate and health probes. Web: global fetch.
@@ -205,6 +206,17 @@ class AudioCppSocket implements SttSocketLike {
   private readonly liveSpeech = new LiveUtteranceText();
   private readonly resampler = new StreamResampler24to16();
 
+  // --- global request queue lease (mic/system serialize on the server lock) -
+  /** Release for the current utterance's exclusive STT queue turn. */
+  private utteranceLease: (() => void) | null = null;
+  private waitingForLease = false;
+  /** Committed utterances waiting for their queue turn (in arrival order). */
+  private queuedUtterances: Int16Array[] = [];
+  /** True right after commit enqueued an utterance so its trailing clear is ignored. */
+  private queuedCommitJustHappened = false;
+  /** Bumped by clear/close so stale queued leases are dropped. */
+  private utteranceGen = 0;
+
   constructor(private readonly params: SttServerParams) {
     // Canonical ASR prompt code at the seam (constants.toSttLocale): UI
     // language codes are bare ('ja', 'fr', 'pt'), while the audio.cpp server
@@ -307,27 +319,141 @@ class AudioCppSocket implements SttSocketLike {
         if (typeof frame.audio === 'string' && frame.audio) {
           const pcm24 = base64ToInt16(frame.audio);
           this.buffer.append(pcm24);
+          this.queuedCommitJustHappened = false;
           // Live mode mirrors the same audio to `/live` (resampled on the way);
           // the buffer stays the utterance's fuel for the batch fault ladder.
-          if (this.liveUsable) this.pushLive(pcm24);
+          // The first chunk of an utterance acquires the global queue turn;
+          // while another source holds it, audio stays buffered here.
+          if (this.liveUsable) {
+            if (this.utteranceLease && !this.liveAwaitingFinal) this.pushLive(pcm24);
+            else this.ensureLiveLease();
+          }
         }
         // Max-buffer safety valve: never let a never-committed utterance grow
         // past 60s (bounds request size; matches the SILENCE_RESET posture).
         if (this.buffer.durationSec >= MAX_BUFFER_SECONDS) {
-          if (this.liveUsable && this.liveSamples > 0) this.commitLive();
-          else void this.transcribeNow();
+          if (this.liveUsable) {
+            if (this.utteranceLease && !this.liveAwaitingFinal && this.liveSamples > 0) {
+              this.commitLive();
+            } else {
+              this.enqueueCommittedBuffer();
+              this.ensureLiveLease();
+            }
+          } else {
+            void this.transcribeNow();
+          }
         }
         return;
       }
       case 'input_audio_buffer.commit':
-        if (this.liveUsable && this.liveSamples > 0) this.commitLive();
-        else void this.transcribeNow();
+        if (this.liveUsable) {
+          if (this.utteranceLease && !this.liveAwaitingFinal) {
+            if (this.liveSamples > 0) this.commitLive();
+            else this.releaseUtteranceLease();
+          } else {
+            this.enqueueCommittedBuffer();
+            this.ensureLiveLease();
+          }
+        } else {
+          void this.transcribeNow();
+        }
         return;
       case 'input_audio_buffer.clear':
         this.clearLive();
         return;
       default:
         return; // setup payloads / unknown frames are no-ops for batch
+    }
+  }
+
+  /** Release the current utterance's exclusive queue turn (idempotent). */
+  private releaseUtteranceLease(): void {
+    const release = this.utteranceLease;
+    this.utteranceLease = null;
+    if (release) release();
+  }
+
+  /** Detach the current buffer as a committed utterance queued for its turn. */
+  private enqueueCommittedBuffer(): void {
+    const pcm24 = this.buffer.drain();
+    if (!pcm24) return;
+    this.queuedUtterances.push(pcm24);
+    this.queuedCommitJustHappened = true;
+  }
+
+  /** Resume the next queued/buffered utterance once a turn is free. */
+  private pumpNextUtterance(): void {
+    if (!this.liveUsable || this.readyState >= 2) return;
+    if (this.queuedUtterances.length > 0 || this.buffer.durationSec > 0) {
+      this.ensureLiveLease();
+    }
+  }
+
+  /**
+   * Request the global STT queue turn for this utterance. While queued, audio
+   * accumulates in `this.buffer` (and committed utterances in
+   * `queuedUtterances`); on grant we replay the next utterance to the live
+   * bridge and commit it if it already ended.
+   */
+  private ensureLiveLease(): void {
+    if (this.utteranceLease || this.waitingForLease || !this.live || this.liveOff) return;
+    if (this.queuedUtterances.length === 0 && this.buffer.durationSec === 0) return;
+
+    const immediate = tryAcquireSttLease();
+    if (immediate) {
+      this.grantLiveLease(immediate);
+      return;
+    }
+
+    this.waitingForLease = true;
+    const gen = this.utteranceGen;
+    void acquireSttLease().then((release) => {
+      this.waitingForLease = false;
+      if (gen !== this.utteranceGen || this.readyState >= 2 || !this.live || this.liveOff) {
+        release();
+        // A clear/close raced our wait; if a NEW utterance already buffered
+        // audio, request a fresh turn for it.
+        if (
+          gen !== this.utteranceGen &&
+          this.readyState < 2 &&
+          this.liveUsable &&
+          (this.queuedUtterances.length > 0 || this.buffer.durationSec > 0)
+        ) {
+          this.ensureLiveLease();
+        }
+        return;
+      }
+      this.grantLiveLease(release);
+    });
+  }
+
+  private grantLiveLease(release: () => void): void {
+    this.utteranceLease = release;
+
+    const committed = this.queuedUtterances.shift();
+    if (committed) {
+      // Replay a committed utterance that waited for its turn, then commit it.
+      // Do NOT merge it into `this.buffer`: that buffer may already hold audio
+      // from a newer utterance of this same source. The committed audio is its
+      // own fallback fuel, so both stay isolated.
+      this.resampler.reset();
+      this.liveSpeech.reset();
+      this.liveSamples = 0;
+      this.fallbackFuel = committed;
+      this.pushLive(committed);
+      // A synchronous append fault already released the turn / transcribes the
+      // committed audio as fuel; do not commit on a dead or reassigned turn.
+      if (!this.live || this.utteranceLease !== release) return;
+      this.commitLiveFuel(committed);
+      return;
+    }
+
+    const head = this.buffer.snapshot();
+    if (head) {
+      this.pushLive(head);
+    } else {
+      this.releaseUtteranceLease();
+      this.pumpNextUtterance();
     }
   }
 
@@ -361,11 +487,10 @@ class AudioCppSocket implements SttSocketLike {
       return;
     }
     this.live = channel;
-    // A bridge that becomes ready mid-utterance must not miss its head: replay
-    // everything buffered so far, in order, before any newer chunk.
-    const head = this.buffer.snapshot();
-    if (head) this.pushLive(head);
     console.info('[stt.audiocpp] live streaming on — partial deltas enabled');
+    // A bridge that became ready after audio already arrived: queue a turn and
+    // replay the buffered head when granted (do not touch /live before then).
+    if (this.buffer.durationSec > 0) this.ensureLiveLease();
   }
 
   /** Resample pipeline 24kHz audio to 16kHz and push it to the bridge. */
@@ -392,7 +517,12 @@ class AudioCppSocket implements SttSocketLike {
    * until that final lands, so a bridge fault mid-finalize loses no text.
    */
   private commitLive(): void {
-    this.fallbackFuel = this.buffer.drain();
+    this.commitLiveFuel(this.buffer.drain());
+  }
+
+  /** Finish the live utterance using already-detached audio as fallback fuel. */
+  private commitLiveFuel(fuel: Int16Array | null): void {
+    this.fallbackFuel = fuel;
     this.liveSpeech.reset();
     this.resampler.reset();
     this.liveSamples = 0;
@@ -412,9 +542,16 @@ class AudioCppSocket implements SttSocketLike {
   private clearLive(): void {
     // `sendCommitAndClear` sends commit THEN clear. That trailing clear is
     // utterance bookkeeping — aborting the committing request would throw its
-    // final away. Only a clear with nothing committed is the real reset.
+    // final away. The same applies right after a commit was queued behind
+    // another source's turn. Only a clear with nothing committed is a reset.
+    if (this.queuedCommitJustHappened) {
+      this.queuedCommitJustHappened = false;
+      return;
+    }
     if (this.liveAwaitingFinal) return;
 
+    // Invalidate any queued lease wait for the discarded utterance.
+    this.utteranceGen += 1;
     const hadPartials = !this.liveSpeech.isEmpty;
     this.buffer.clear(); // SILENCE_RESET anti-hallucination semantics
     this.resampler.reset();
@@ -426,6 +563,7 @@ class AudioCppSocket implements SttSocketLike {
     } catch {
       // bridge already gone
     }
+    this.releaseUtteranceLease();
     if (hadPartials) {
       // Interim text from the discarded utterance must leave the panel too.
       this.emit({ type: 'input_audio_buffer.cleared' });
@@ -444,13 +582,18 @@ class AudioCppSocket implements SttSocketLike {
     this.resampler.reset();
     const fuel = this.fallbackFuel;
     this.fallbackFuel = null;
-    if (fuel && fuel.length > 0) void this.transcribePcm(fuel);
-    console.warn(`[stt.audiocpp] ${reason} — finals-only for this session`);
+    const queued = this.queuedUtterances.splice(0);
     try {
       live?.close();
     } catch {
       // bridge already gone
     }
+    this.releaseUtteranceLease();
+    // Every committed but unanswered utterance falls back to batch (FIFO).
+    // Any still-open buffer stays in place for its eventual commit.
+    if (fuel && fuel.length > 0) void this.transcribePcm(fuel);
+    for (const pcm of queued) void this.transcribePcm(pcm);
+    console.warn(`[stt.audiocpp] ${reason} — finals-only for this session`);
   }
 
   /** Bridge callbacks → capture-pipeline wire events (or the batch ladder). */
@@ -473,12 +616,16 @@ class AudioCppSocket implements SttSocketLike {
         this.liveSpeech.reset();
         this.liveFaults = 0; // a clean final pays back earlier flakiness
         const text = mapped.text.trim();
-        if (!text) return; // silence → no completed event (batch posture)
-        this.emit({
-          type: 'conversation.item.input_audio_transcription.completed',
-          item_id: `acpp-${++this.utteranceSeq}`,
-          transcript: text,
-        });
+        if (text) {
+          this.emit({
+            type: 'conversation.item.input_audio_transcription.completed',
+            item_id: `acpp-${++this.utteranceSeq}`,
+            transcript: text,
+          });
+        }
+        // Hand the server lock/queue turn to the other source / next utterance.
+        this.releaseUtteranceLease();
+        this.pumpNextUtterance();
       }
       return;
     }
@@ -491,6 +638,8 @@ class AudioCppSocket implements SttSocketLike {
     this.resampler.reset();
     const fuel = this.fallbackFuel;
     this.fallbackFuel = null;
+    // Release the live turn before the batch fallback re-queues.
+    this.releaseUtteranceLease();
     // A bridge problem must never cost the user text: batch-transcribe what we
     // had already pushed to `/live`.
     if (fuel && fuel.length > 0) void this.transcribePcm(fuel);
@@ -498,6 +647,8 @@ class AudioCppSocket implements SttSocketLike {
     // retrying every utterance for an hour adds nothing, so stop asking.
     if (!event.retryable || this.liveFaults >= LIVE_FAULT_LIMIT) {
       this.latchLiveOff(`live streaming disabled (${event.message})`);
+    } else {
+      this.pumpNextUtterance();
     }
   };
 
@@ -506,6 +657,7 @@ class AudioCppSocket implements SttSocketLike {
    * and the live path's fault ladder).
    */
   private async transcribeNow(): Promise<void> {
+    this.releaseUtteranceLease();
     const pcm24 = this.buffer.drain();
     if (!pcm24) return;
     await this.transcribePcm(pcm24);
@@ -514,26 +666,34 @@ class AudioCppSocket implements SttSocketLike {
   /**
    * One batch transcription of specific 24kHz audio: resample once → WAV → POST
    * → fabricate the `completed` wire event. Silence (empty text) NO event.
+   * Queued through the global STT lease so two sources never contend.
    */
   private async transcribePcm(pcm24: Int16Array): Promise<void> {
     const wav = new Blob(
       [buildPcmWavBytes(downsample24to16(pcm24), 16_000)],
       { type: 'audio/wav' },
     );
-
-    const ac = new AbortController();
-    const timeout = setTimeout(() => ac.abort(), BATCH_TIMEOUT_MS);
-    this.inflight = ac;
-    const language = normalizeAsrLanguage(this.params.language);
-
+    const release = await acquireSttLease();
+    let ac: AbortController | null = null;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
     try {
+      // A trailing clear after commit is bookkeeping, not cancellation — only
+      // a closed session drops a queued batch request.
+      if (this.readyState >= 2) return;
+      const controller = new AbortController();
+      ac = controller;
+      this.inflight = controller;
+      timeout = setTimeout(() => controller.abort(), BATCH_TIMEOUT_MS);
+      const signal = controller.signal;
+      const language = normalizeAsrLanguage(this.params.language);
+
       let res = await getTranscriptTransport()({
         baseUrl: this.params.baseUrl,
         model: this.params.model,
         ...(language ? { language } : {}),
         ...(this.params.apiToken ? { apiToken: this.params.apiToken } : {}),
         wav,
-        signal: ac.signal,
+        signal,
       });
 
       // Phase-0 correction: a language-rejection 500 retries ONCE without
@@ -546,7 +706,7 @@ class AudioCppSocket implements SttSocketLike {
             model: this.params.model,
             ...(this.params.apiToken ? { apiToken: this.params.apiToken } : {}),
             wav,
-            signal: ac.signal,
+            signal,
           });
         }
       }
@@ -590,19 +750,23 @@ class AudioCppSocket implements SttSocketLike {
     } catch (err) {
       // Aborts are deliberate (close/timeout teardown): the 30s budget abort
       // surfaces as an error frame so the streak/degraded path sees it.
-      if (ac.signal.aborted && this.readyState >= 2) return; // closed by teardown
+      if (ac?.signal.aborted && this.readyState >= 2) return; // closed by teardown
       this.emit({
         type: 'error',
         error: { message: err instanceof Error ? err.message : String(err) },
       });
     } finally {
-      clearTimeout(timeout);
-      if (this.inflight === ac) this.inflight = null;
+      if (timeout) clearTimeout(timeout);
+      if (ac && this.inflight === ac) this.inflight = null;
+      release();
     }
   }
 
   close(): void {
     if (this.readyState >= 2) return;
+    this.utteranceGen += 1;
+    this.queuedUtterances = [];
+    this.queuedCommitJustHappened = false;
     this.inflight?.abort();
     this.inflight = null;
     this.buffer.clear();
@@ -618,6 +782,7 @@ class AudioCppSocket implements SttSocketLike {
     } catch {
       // bridge already gone
     }
+    this.releaseUtteranceLease();
     this.readyState = 3;
     queueMicrotask(() => this.onclose?.({ code: 1000, reason: '' }));
   }

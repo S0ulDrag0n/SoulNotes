@@ -39,11 +39,15 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   flooded the webview and made transcription lag seconds); JS decodes base64
   and coalesces 1024 samples (~43ms) before VAD/live. Default desktop capture
   mode is `microphone` like web (dual only when saved/selected). Dual mode
-  pairs mic+system chunks sample-aligned in `useTauriAudioCapture` and uses a
-  clean-source selector (adaptive mic speech threshold + 500ms hangover →
-  mic-only while speaking, clean system-only otherwise) — never sum/concatenate
-  both streams (overlapping speech/echo garbles mono ASR; server also serializes
-  the single inference lock so a second concurrent `/live` stream lags ~10s).
+  keeps mic and system separate: `useTauriAudioCapture` emits per-source chunks
+  (never mixed/concatenated), and `useMultiSourceTranscription` runs two
+  independent pipelines (own `VadService`, own transport) with source-tagged
+  transcript messages merged chronologically (Mic/Speaker badges + highlight in
+  `TranscriptPanel`). Because audio.cpp holds ONE inference lock per model, a
+  global FIFO lease (`src/lib/stt/request-queue.ts`) serializes live utterances
+  and batch requests so only one source request runs at a time; the other
+  buffers and replays when its turn arrives. Single-source modes acquire
+  immediately / start only the active pipeline (unchanged latency).
   The VAD `gateAndSend` chain is serialized (Silero ONNX session is not
   reentrant: overlap throws "Session already started"/"Session mismatch").
   External-audio auto-reset reconnect must use `setupExternalTranscription`,
@@ -217,7 +221,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-18)
 
-- `npx vitest run`: 98 files, 1130 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 100 files, 1137 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

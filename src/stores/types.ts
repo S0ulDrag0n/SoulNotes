@@ -51,6 +51,10 @@ export interface TranscriptMessage {
   id: string;
   text: string;
   timestamp: Date;
+  /** Desktop source provenance (mic vs speakers/system audio). */
+  source?: 'mic' | 'system';
+  /** True while this entry is still a live streaming partial. */
+  isStreaming?: boolean;
 }
 
 export type ActivePanel = 'translation' | 'summary';

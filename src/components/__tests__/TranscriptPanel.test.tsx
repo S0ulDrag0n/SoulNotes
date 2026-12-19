@@ -60,6 +60,30 @@ describe('TranscriptPanel', () => {
     expect(final.getAttribute('data-streaming')).toBeNull();
   });
 
+  it('tags and highlights mic vs speaker transcript entries', () => {
+    renderPanel({
+      transcriptMessages: [
+        { ...msg('m1', 'from the mic'), source: 'mic' },
+        { ...msg('m2', 'from the speakers'), source: 'system' },
+        msg('m3', 'untagged (web)'),
+      ],
+    });
+
+    const micRow = screen.getByText('from the mic').parentElement!;
+    expect(micRow.getAttribute('data-source')).toBe('mic');
+    expect(micRow.className).toContain('sn-msg-mic');
+    expect(screen.getByText('Mic')).toBeInTheDocument();
+
+    const sysRow = screen.getByText('from the speakers').parentElement!;
+    expect(sysRow.getAttribute('data-source')).toBe('system');
+    expect(sysRow.className).toContain('sn-msg-system');
+    expect(screen.getByText('Speaker')).toBeInTheDocument();
+
+    const webRow = screen.getByText('untagged (web)').parentElement!;
+    expect(webRow.getAttribute('data-source')).toBeNull();
+    expect(webRow.className).not.toContain('sn-msg-');
+  });
+
   it('Clear and Save are enabled with content and call back', () => {
     const { props } = renderPanel({ transcriptMessages: [msg('m1', 'hi')] });
 

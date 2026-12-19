@@ -32,6 +32,7 @@ import { AUDIO_CPP_BACKEND } from '../audiocpp';
 import { setTranscriptTransport, type SttBatchRequest } from '../transport';
 import { parseOpenAIRealtimeMessage } from '../wire';
 import { downsample24to16 } from '@/lib/vad-service';
+import { __resetSttRequestQueueForTests } from '../request-queue';
 import { int16ToBase64 } from '@/utils/audio';
 import type { SttServerParams, SttSocketLike } from '../types';
 
@@ -493,9 +494,79 @@ function openLiveShim(options: {
 
 describe('audio-cpp adapter live path', () => {
   afterEach(() => {
+    __resetSttRequestQueueForTests();
     setSttLiveChannelFactory(null);
     setTranscriptTransport(null);
     vi.unstubAllGlobals();
+  });
+
+  it('queues a second source behind the first source live utterance (no concurrent /live pushes)', async () => {
+    const mic = openLiveShim();
+    const system = openLiveShim();
+    // Attach both open handlers before any microtask fires (the health probe
+    // completes in a microtask, so sequential awaits would miss the second).
+    await Promise.all([mic.open(), system.open()]);
+    const micBridge = mic.bridge()!;
+    const sysBridge = system.bridge()!;
+
+    // Mic speaks first and holds the server turn.
+    mic.appendPcm(tone24k(2400));
+    // System audio arrives while mic is still streaming: it must buffer only.
+    system.appendPcm(tone24k(2400));
+    system.commit();
+    await system.settled();
+    expect(micBridge.appends).toHaveLength(1);
+    expect(sysBridge.appends).toHaveLength(0);
+    expect(sysBridge.commits).toBe(0);
+
+    // Mic commits and finishes → system's buffered utterance replays + commits.
+    mic.commit();
+    micBridge.done('mic utterance');
+    await system.settled();
+    expect(sysBridge.appends).toHaveLength(1);
+    expect(sysBridge.commits).toBe(1);
+
+    sysBridge.done('system utterance');
+    await system.settled();
+    expect(system.eventOfType('conversation.item.input_audio_transcription.completed')).toMatchObject({
+      transcript: 'system utterance',
+    });
+  });
+
+  it('keeps a queued committed utterance isolated from the next open utterance buffer', async () => {
+    const mic = openLiveShim();
+    const system = openLiveShim();
+    await Promise.all([mic.open(), system.open()]);
+    const micBridge = mic.bridge()!;
+    const sysBridge = system.bridge()!;
+
+    // System holds the turn first.
+    system.appendPcm(new Int16Array(2400).fill(3000));
+    // Mic completes utterance A while system is still streaming -> queued.
+    mic.appendPcm(new Int16Array(2400).fill(1000));
+    mic.commit();
+    // Mic starts speaking again (utterance B) before A gets its turn.
+    mic.appendPcm(new Int16Array(2400).fill(2000));
+    expect(micBridge.appends).toHaveLength(0);
+
+    // System finishes → mic's committed utterance A replays alone (not B).
+    system.commit();
+    sysBridge.done('system done');
+    await system.settled();
+    expect(micBridge.appends).toHaveLength(1);
+    expect(Array.from(micBridge.appendedPcm16()).every((v) => v === 1000)).toBe(true);
+    expect(micBridge.commits).toBe(1);
+
+    // A finishes → utterance B's buffered audio gets its own turn + commit.
+    micBridge.done('utterance A');
+    await system.settled();
+    expect(micBridge.appends).toHaveLength(2);
+    const all = Array.from(micBridge.appendedPcm16());
+    expect(all).toHaveLength(3200); // 2 × 1600 (24k→16k)
+    expect(all.slice(0, 1600).every((v) => v === 1000)).toBe(true);
+    expect(all.slice(1600).every((v) => v === 2000)).toBe(true);
+    mic.commit();
+    expect(micBridge.commits).toBe(2);
   });
 
   it('streams cumulative partials plus one final, and never calls the batch endpoint', async () => {

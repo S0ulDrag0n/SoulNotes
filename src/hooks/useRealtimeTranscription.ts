@@ -24,7 +24,7 @@ import { reportSttEvent } from '@/lib/stt/health-client';
 import { nextRetryDelayMs, STT_ERROR_REPORT_THROTTLE_MS } from '@/lib/stt/retry';
 import { useNotifications } from '@/contexts/NotificationContext';
 import type { DebugCategory } from '@/types/notifications';
-import { getVadService, downsample24to16, upsample16to24 } from '@/lib/vad-service';
+import { getVadService, downsample24to16, upsample16to24, type VadService } from '@/lib/vad-service';
 import { isHallucination } from '@/lib/hallucination-filter';
 
 // ---------------------------------------------------------------------
@@ -32,10 +32,16 @@ import { isHallucination } from '@/lib/hallucination-filter';
 // ---------------------------------------------------------------------
 const AUDIO_WORKLET_URL = '/worklets/audio-processor.worklet.js';
 
+export type TranscriptSource = 'mic' | 'system';
+
 export interface TranscriptMessage {
   id: string;
   text: string;
   timestamp: Date;
+  /** Originating capture source (desktop dual/mic/system capture). */
+  source?: TranscriptSource;
+  /** True while this entry is still a live streaming partial. */
+  isStreaming?: boolean;
 }
 
 /** ReadyState values mirrored from the WebSocket interface (shim-compatible). */
@@ -63,6 +69,10 @@ export interface UseRealtimeTranscriptionOptions {
    * keys (server-side). Null/undefined = no fallback endpoint configured.
    */
   sttFallback?: SttFallbackConfig | null;
+  /** Tag finalized/streaming messages with their capture source. */
+  source?: TranscriptSource;
+  /** Per-pipeline VAD instance (desktop dual capture runs mic + system). */
+  vadService?: VadService;
 }
 
 export interface UseRealtimeTranscriptionReturn {
@@ -104,7 +114,14 @@ export function useRealtimeTranscription(
     backendId,
     apiToken,
     sttFallback,
+    source,
+    vadService: injectedVadService,
   } = options;
+
+  const resolveVadService = useCallback(
+    () => injectedVadService ?? getVadService(),
+    [injectedVadService],
+  );
 
   // ---------------------------------------------------------------------
   // STT backend seam selection (config-driven; unknown ids warn + default)
@@ -406,7 +423,7 @@ export function useRealtimeTranscription(
         return;
       }
       try {
-        const vadService = getVadService();
+        const vadService = resolveVadService();
         // Downsample from the 24kHz pipeline rate to the VAD's 16kHz.
         const vadResult = await vadService.processInt16(downsample24to16(pcm16));
 
@@ -450,7 +467,7 @@ export function useRealtimeTranscription(
     const next = vadGateChainRef.current.then(run, run);
     vadGateChainRef.current = next.catch(() => {});
     return next;
-  }, [useVAD, sendAudioFrame, sendCommitAndClear, wireOpen]);
+  }, [useVAD, sendAudioFrame, sendCommitAndClear, wireOpen, resolveVadService]);
 
   // ---------------------------------------------------------------------
   // Flush pending streaming update (used by Change B — rAF batching)
@@ -522,7 +539,9 @@ export function useRealtimeTranscription(
       if (streaming) {
         setTranscriptMessages((prev) =>
           prev.map((msg) =>
-            msg.id === streaming.id ? { ...msg, text: trimmed } : msg,
+            msg.id === streaming.id
+              ? { ...msg, text: trimmed, isStreaming: false, ...(source ? { source } : {}) }
+              : msg,
           ),
         );
       } else {
@@ -530,6 +549,8 @@ export function useRealtimeTranscription(
           id: generateMessageId(),
           text: trimmed,
           timestamp: new Date(),
+          isStreaming: false,
+          ...(source ? { source } : {}),
         };
         setTranscriptMessages((prev) => [...prev, newMessage]);
       }
@@ -551,6 +572,8 @@ export function useRealtimeTranscription(
           id: `streaming-${generateMessageId()}`,
           text: trimmed,
           timestamp: new Date(),
+          isStreaming: true,
+          ...(source ? { source } : {}),
         };
         // Add placeholder immediately so the list renders the new entry.
         // Bind the message into the closure: the updater runs at commit
@@ -567,7 +590,7 @@ export function useRealtimeTranscription(
         });
       }
     }
-  }, [flushStreamingUpdate]);
+  }, [flushStreamingUpdate, source]);
 
   // ---------------------------------------------------------------------
   // Parse realtime WebSocket messages (via the backend seam)
@@ -747,7 +770,7 @@ export function useRealtimeTranscription(
     // Reset VAD state (full reset when stopping capture)
     if (vadInitializedRef.current) {
       try {
-        const vadService = getVadService();
+        const vadService = resolveVadService();
         vadService.resetFull();
       } catch {
         // Ignore VAD cleanup errors
@@ -766,7 +789,7 @@ export function useRealtimeTranscription(
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
-  }, [appendTranscript, clearTimers, closeTransportAndAudioGraph, discardStreamingPartial, sendCommit]);
+  }, [appendTranscript, clearTimers, closeTransportAndAudioGraph, discardStreamingPartial, sendCommit, resolveVadService]);
 
   // ---------------------------------------------------------------------
   // Start keepalive ping interval
@@ -941,7 +964,7 @@ export function useRealtimeTranscription(
   // ---------------------------------------------------------------------
   const initializeVadInBackground = useCallback(() => {
     if (!useVAD || vadInitializedRef.current) return;
-    const vadService = getVadService();
+    const vadService = resolveVadService();
     vadService
       .initialize()
       .then(() => {
@@ -952,7 +975,7 @@ export function useRealtimeTranscription(
         console.error('[RealtimeTranscription] VAD initialization failed, audio will pass through without VAD:', err);
         vadInitializedRef.current = false;
       });
-  }, [useVAD]);
+  }, [useVAD, resolveVadService]);
 
   // ---------------------------------------------------------------------
   // Setup realtime transcription (with optional existing MediaStream)

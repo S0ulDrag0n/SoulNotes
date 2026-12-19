@@ -6,7 +6,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { isDesktopMode } from '@/utils/platform';
 import { saveToFile, formatTranscriptForSave } from '@/utils/text';
-import { useRealtimeTranscription } from '@/hooks/useRealtimeTranscription';
+import { useMultiSourceTranscription } from '@/hooks/useMultiSourceTranscription';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSummarization } from '@/hooks/useSummarization';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
@@ -94,7 +94,8 @@ export default function Home() {
     setOnAudioChunk,
   } = useTauriAudioCapture();
   
-  // Realtime transcription - use external audio in desktop mode
+  // Realtime transcription — desktop runs separate mic/system pipelines
+  // (queued client-side) so sources stay separate and source-tagged.
   const {
     isRealtime,
     isTranscribing,
@@ -108,15 +109,15 @@ export default function Home() {
     sttDegraded,
     sttLastError,
     sttOnFallback,
-  } = useRealtimeTranscription({
+  } = useMultiSourceTranscription({
     baseUrl: realtimeConfig.baseUrl,
     model: realtimeConfig.transcribeModel,
     language: selectedLanguage,
-    useExternalAudio: isDesktop,
     backendId: realtimeConfig.backendId,
     relayPath: realtimeConfig.relayPath,
     ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
     sttFallback: realtimeConfig.sttFallback,
+    isDesktop,
   });
 
   const {
@@ -144,8 +145,8 @@ export default function Home() {
     // No per-chunk logging here: this callback fires ~6×/s on desktop, and
     // the old console.error lines flooded the console / dev overlay
     // (2026-12-18 scan).
-    setOnAudioChunk((pcm16: Int16Array) => {
-      sendAudioData(pcm16);
+    setOnAudioChunk((pcm16: Int16Array, _rate: number, source: string) => {
+      sendAudioData(pcm16, source === 'system' ? 'system' : 'mic');
     });
   }, [isDesktop, setOnAudioChunk, sendAudioData]);
 
@@ -300,9 +301,9 @@ export default function Home() {
     const currentSystemDevice = selectedSystemDeviceRef.current;
     
     try {
-      // Start transcription WebSocket connection
-      await startTranscription();
-      
+      // Start the active source pipeline(s) (desktop dual starts mic + system).
+      await startTranscription(currentCaptureMode);
+
       // In desktop mode, also start Tauri audio capture
       if (isDesktop) {
         await startCapture(currentCaptureMode, currentMicDevice || undefined, currentSystemDevice || undefined);

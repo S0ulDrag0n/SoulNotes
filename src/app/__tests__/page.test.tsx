@@ -172,7 +172,8 @@ describe('Home (Live Transcribe page)', () => {
     act(() => store.result.current.setRecording(true));
     unmount();
 
-    expect(h.stopTranscription).toHaveBeenCalledTimes(1);
+    // Desktop runs two source pipelines (mic + system), each stops its transport.
+    expect(h.stopTranscription).toHaveBeenCalledTimes(2);
     expect(h.stopCapture).toHaveBeenCalledTimes(1);
   });
 

@@ -50,6 +50,7 @@ export function generateMessageId(): string {
 export interface TranscriptMessage {
   text: string;
   timestamp: Date;
+  source?: 'mic' | 'system';
 }
 
 /**
@@ -73,7 +74,8 @@ export function formatTranscriptForSave(
       minute: '2-digit',
       hour12: true,
     });
-    return `${dateStr} ${timeStr} ${m.text}`;
+    const sourceTag = m.source === 'mic' ? '[Mic] ' : m.source === 'system' ? '[Speaker] ' : '';
+    return `${dateStr} ${timeStr} ${sourceTag}${m.text}`;
   });
   
   return lines.join('\n');
