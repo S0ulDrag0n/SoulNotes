@@ -111,18 +111,20 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                       isStreaming ? 'sn-streaming' : sourceClass
                     }`}
                   >
-                    <span className="shrink-0 pt-0.5 font-mono text-[11px] text-[var(--sn-faint)]">
-                      {timeStr}
-                    </span>
-                    {msg.source && (
-                      <span
-                        className={`sn-source-badge shrink-0 ${msg.source === 'mic' ? 'sn-source-mic' : 'sn-source-system'}`}
-                        title={msg.source === 'mic' ? 'Microphone' : 'Speakers / system audio'}
-                      >
-                        {msg.source === 'mic' ? <MicIcon size={11} /> : <VolumeIcon size={11} />}
-                        {msg.source === 'mic' ? 'Mic' : 'Speaker'}
+                    <div className="flex shrink-0 flex-col items-start gap-1 pt-0.5">
+                      <span className="font-mono text-[11px] text-[var(--sn-faint)]">
+                        {timeStr}
                       </span>
-                    )}
+                      {msg.source && (
+                        <span
+                          className={`sn-source-badge shrink-0 ${msg.source === 'mic' ? 'sn-source-mic' : 'sn-source-system'}`}
+                          title={msg.source === 'mic' ? 'Microphone' : 'Speakers / system audio'}
+                        >
+                          {msg.source === 'mic' ? <MicIcon size={11} /> : <VolumeIcon size={11} />}
+                          {msg.source === 'mic' ? 'Mic' : 'Speaker'}
+                        </span>
+                      )}
+                    </div>
                     <p className="min-w-0 flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">
                       {msg.text}
                     </p>

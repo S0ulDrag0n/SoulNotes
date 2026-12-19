@@ -72,7 +72,11 @@ describe('TranscriptPanel', () => {
     const micRow = screen.getByText('from the mic').parentElement!;
     expect(micRow.getAttribute('data-source')).toBe('mic');
     expect(micRow.className).toContain('sn-msg-mic');
-    expect(screen.getByText('Mic')).toBeInTheDocument();
+    const micBadge = screen.getByText('Mic');
+    expect(micBadge).toBeInTheDocument();
+    // Badge sits under the timestamp in the left meta column.
+    expect(micBadge.parentElement).not.toBe(micRow);
+    expect(micBadge.parentElement?.textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
 
     const sysRow = screen.getByText('from the speakers').parentElement!;
     expect(sysRow.getAttribute('data-source')).toBe('system');
