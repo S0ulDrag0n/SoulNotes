@@ -4,7 +4,8 @@ import { useRef, useEffect, memo } from 'react';
 import type { TranscriptMessage } from '@/hooks/useRealtimeTranscription';
 import { UI_SCROLL } from '@/lib/constants';
 import { SelectableText } from '@/components/SelectableText';
-import { DownloadIcon, MicIcon, TrashIcon, VolumeIcon } from '@/components/icons';
+import { DownloadIcon, TrashIcon } from '@/components/icons';
+import { SourceBadge } from '@/components/SourceBadge';
 
 interface TranscriptPanelProps {
   readonly transcriptMessages: TranscriptMessage[];
@@ -101,7 +102,9 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                     ? 'sn-msg-mic'
                     : msg.source === 'system'
                       ? 'sn-msg-system'
-                      : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)]';
+                      : msg.source === 'file'
+                        ? 'sn-msg-file'
+                        : 'border-[var(--sn-border)] bg-[var(--sn-surface-2)]';
                 return (
                   <div 
                     key={msg.id} 
@@ -115,15 +118,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                       <span className="font-mono text-[11px] text-[var(--sn-faint)]">
                         {timeStr}
                       </span>
-                      {msg.source && (
-                        <span
-                          className={`sn-source-badge shrink-0 ${msg.source === 'mic' ? 'sn-source-mic' : 'sn-source-system'}`}
-                          title={msg.source === 'mic' ? 'Microphone' : 'Speakers / system audio'}
-                        >
-                          {msg.source === 'mic' ? <MicIcon size={11} /> : <VolumeIcon size={11} />}
-                          {msg.source === 'mic' ? 'Mic' : 'Speaker'}
-                        </span>
-                      )}
+                      {msg.source && <SourceBadge source={msg.source} />}
                     </div>
                     <p className="min-w-0 flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">
                       {msg.text}

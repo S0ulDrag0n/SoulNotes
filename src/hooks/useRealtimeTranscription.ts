@@ -32,7 +32,8 @@ import { isHallucination } from '@/lib/hallucination-filter';
 // ---------------------------------------------------------------------
 const AUDIO_WORKLET_URL = '/worklets/audio-processor.worklet.js';
 
-export type TranscriptSource = 'mic' | 'system';
+import type { TranscriptSource } from '@/types/session';
+export type { TranscriptSource };
 
 export interface TranscriptMessage {
   id: string;

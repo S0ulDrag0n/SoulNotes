@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { API_ROUTES } from '@/lib/constants';
-import { isDesktopMode } from '@/utils/platform';
+import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import { useAppState } from '@/stores/appStore';
 import { probeDesktopSttHealth, type DesktopSttHealth } from '@/lib/stt/health-client';
 
@@ -105,7 +105,7 @@ export function SttHealthBadge({
   onFallback?: boolean;
 }) {
   const [health, setHealth] = useState<SttHealthResponse | null>(null);
-  const isDesktop = isDesktopMode();
+  const isDesktop = useIsDesktopMode();
   // Desktop probes the origin itself (the static export has no /api routes),
   // so it needs the resolved endpoint the Phase-2 bootstrap put in the store.
   const { realtimeConfig } = useAppState();

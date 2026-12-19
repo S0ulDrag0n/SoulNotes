@@ -26,8 +26,19 @@ interface ConversationRequest {
 
 export async function POST(request: NextRequest) {
   try {
-    const body: ConversationRequest = await request.json();
+    let body: ConversationRequest;
+    try {
+      body = (await request.json()) as ConversationRequest;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
     const { messages, language, scenario, difficulty, learningProfile } = body;
+    if (!Array.isArray(messages)) {
+      return NextResponse.json({ error: 'Missing messages' }, { status: 400 });
+    }
 
     // Load config and build LLM client
     const rawConfig = loadConfig();

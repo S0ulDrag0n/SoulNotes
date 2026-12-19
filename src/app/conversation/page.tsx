@@ -8,11 +8,11 @@ import { AudioDeviceSelector } from '@/components/AudioDeviceSelector';
 import { useConversation } from '@/hooks/useConversation';
 import { useAudioDevices } from '@/hooks/useAudioDevices';
 import { useConversationState } from '@/stores/conversationStore';
-import { isDesktopMode } from '@/utils/platform';
+import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import type { ConversationScenario, DifficultyLevel, ConversationSession as ConversationSessionType } from '@/types/conversation';
 
 export default function ConversationPage() {
-  const isDesktop = isDesktopMode();
+  const isDesktop = useIsDesktopMode();
   
   // Get audio devices for desktop mode
   const { micDevices } = useAudioDevices();

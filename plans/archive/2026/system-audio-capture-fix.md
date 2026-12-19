@@ -1,3 +1,5 @@
+> **Status: archived 2026-12-19** — completed / superseded; kept for historical reference.
+
 # System Audio Capture Fix Plan
 
 ## Status: âœ… COMPLETED

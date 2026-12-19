@@ -4,11 +4,15 @@
 "use client";
 
 import { useEffect, useCallback, useRef } from 'react';
-import { isDesktopMode } from '@/utils/platform';
+import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import { saveToFile, formatTranscriptForSave } from '@/utils/text';
 import { useMultiSourceTranscription } from '@/hooks/useMultiSourceTranscription';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSummarization } from '@/hooks/useSummarization';
+import { useFileTranscription } from '@/hooks/useFileTranscription';
+import { useSessionHistory } from '@/hooks/useSessionHistory';
+import { newSessionId, sessionMessagesToLive } from '@/lib/session-db';
+import type { SessionKind, TranscriptSessionRecord } from '@/types/session';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
 import { useTauriAudioCapture } from '@/hooks/useTauriAudioCapture';
 import {
@@ -28,10 +32,11 @@ import { CapturePanel } from '@/components/CapturePanel';
 import { TranscriptPanel } from '@/components/TranscriptPanel';
 import { TranslationPanel } from '@/components/TranslationPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
+import { SessionHistoryPanel } from '@/components/SessionHistoryPanel';
 
 export default function Home() {
   // Platform detection
-  const isDesktop = isDesktopMode();
+  const isDesktop = useIsDesktopMode();
 
   // Get state from stores
   const {
@@ -105,6 +110,7 @@ export default function Home() {
     stopTranscription,
     sendAudioData,
     clearTranscript,
+    importTranscript,
     warmConnection,
     sttDegraded,
     sttLastError,
@@ -137,7 +143,73 @@ export default function Home() {
     triggerSummarize,
     clearSummary,
   } = useSummarization();
-  
+
+  const {
+    isTranscribing: isFileTranscribing,
+    progress: fileProgress,
+    error: fileError,
+    clearError: clearFileError,
+    transcribe: transcribeFile,
+  } = useFileTranscription();
+
+  const {
+    sessions,
+    isLoading: historyLoading,
+    persist: persistSession,
+    remove: removeSession,
+  } = useSessionHistory();
+
+  // Active persisted session identity. Created lazily when content exists;
+  // cleared on a fresh recording / clear / file import / loaded session.
+  const activeSessionIdRef = useRef<string | null>(null);
+  const activeSessionKindRef = useRef<SessionKind>('live');
+
+  const persistCurrentSession = useCallback(async () => {
+    const hasFinal = transcriptMessages.some(
+      (m) => m.text.trim() && !(m.isStreaming ?? m.id.startsWith('streaming-')),
+    );
+    if (!hasFinal && !transcript.trim()) return;
+    const id = activeSessionIdRef.current ?? newSessionId();
+    activeSessionIdRef.current = id;
+    try {
+      await persistSession({
+        id,
+        kind: activeSessionKindRef.current,
+        sourceLanguage: selectedLanguage,
+        targetLanguage,
+        transcript,
+        transcriptMessages,
+        translation,
+        translationMessages,
+        summary,
+      });
+    } catch (err) {
+      console.error('[Page] Failed to save session history:', err);
+    }
+  }, [
+    persistSession,
+    selectedLanguage,
+    targetLanguage,
+    transcript,
+    transcriptMessages,
+    translation,
+    translationMessages,
+    summary,
+  ]);
+
+  // Debounced autosave: transcripts from live capture + uploaded files and
+  // their translation/summary updates all persist into the same session row.
+  useEffect(() => {
+    const hasFinal = transcriptMessages.some(
+      (m) => m.text.trim() && !(m.isStreaming ?? m.id.startsWith('streaming-')),
+    );
+    if (!hasFinal && !transcript.trim()) return;
+    const timer = setTimeout(() => {
+      void persistCurrentSession();
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [persistCurrentSession, transcriptMessages, transcript, translation, translationMessages, summary]);
+
   // Connect Tauri audio capture to transcription (desktop only)
   useEffect(() => {
     if (!isDesktop) return;
@@ -287,6 +359,9 @@ export default function Home() {
       setActivePanel('translation');
     }
     setRecording(true);
+    activeSessionIdRef.current = null;
+    activeSessionKindRef.current = 'live';
+    clearFileError();
 
     // A new recording is a fresh session: the transcription hook wipes the
     // transcript/messages on start, so drop the stale translation + summary
@@ -312,7 +387,7 @@ export default function Home() {
       console.error('[Page] Failed to start recording:', err);
       setRecording(false);
     }
-  }, [activePanel, startTranscription, isDesktop, startCapture, setActivePanel, setRecording, clearTranslation, clearSummary]);
+  }, [activePanel, startTranscription, isDesktop, startCapture, setActivePanel, setRecording, clearTranslation, clearSummary, clearFileError]);
 
   const handleStopRecording = useCallback(async () => {
     setRecording(false);
@@ -323,8 +398,9 @@ export default function Home() {
       await stopCapture();
     }
     
+    void persistCurrentSession();
     setActivePanel('summary');
-  }, [stopTranscription, isDesktop, stopCapture, setActivePanel, setRecording]);
+  }, [stopTranscription, isDesktop, stopCapture, setActivePanel, setRecording, persistCurrentSession]);
 
   const handleSave = useCallback(async (content: string, filename: string) => {
     await saveToFile(content, filename);
@@ -341,12 +417,79 @@ export default function Home() {
   }, [translationMessages]);
 
   const handleTranscriptClear = useCallback(() => {
+    // Keep whatever was already spoken in history before clearing the board.
+    if (transcript.trim() || transcriptMessages.length > 0) {
+      void persistCurrentSession();
+    }
+    activeSessionIdRef.current = null;
+    activeSessionKindRef.current = 'live';
+    clearFileError();
     // Translation and summary are derived from the transcript — clearing the
     // source must clear them too instead of leaving stale text on screen.
     clearTranscript();
     clearTranslation();
     clearSummary();
-  }, [clearTranscript, clearTranslation, clearSummary]);
+  }, [persistCurrentSession, transcript, transcriptMessages, clearFileError, clearTranscript, clearTranslation, clearSummary]);
+
+  const handleFileTranscribe = useCallback(async (file: File) => {
+    if (isRecording || isFileTranscribing) return;
+    if (activePanel === 'summary') {
+      setActivePanel('translation');
+    }
+    const messages = await transcribeFile(file, {
+      baseUrl: realtimeConfig.baseUrl,
+      model: realtimeConfig.transcribeModel,
+      language: selectedLanguage,
+      ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
+    });
+    if (!messages) return;
+    activeSessionIdRef.current = null;
+    activeSessionKindRef.current = 'file';
+    clearTranslation();
+    clearSummary();
+    importTranscript(messages);
+  }, [
+    isRecording,
+    isFileTranscribing,
+    activePanel,
+    setActivePanel,
+    transcribeFile,
+    realtimeConfig.baseUrl,
+    realtimeConfig.transcribeModel,
+    realtimeConfig.apiToken,
+    selectedLanguage,
+    clearTranslation,
+    clearSummary,
+    importTranscript,
+  ]);
+
+  const handleLoadSession = useCallback((session: TranscriptSessionRecord) => {
+    if (isRecording) return;
+    activeSessionIdRef.current = session.id;
+    activeSessionKindRef.current = session.kind;
+    const seed = fromSourceLocale(session.sourceLanguage);
+    setSourceLanguage(seed.language, seed.chineseVariant);
+    setTargetLanguage(session.targetLanguage);
+    clearFileError();
+    clearTranslation();
+    clearSummary();
+    importTranscript(sessionMessagesToLive(session));
+  }, [isRecording, setSourceLanguage, setTargetLanguage, clearFileError, clearTranslation, clearSummary, importTranscript]);
+
+  const handleDeleteSession = useCallback(async (id: string) => {
+    try {
+      await removeSession(id);
+      if (activeSessionIdRef.current === id) {
+        activeSessionIdRef.current = null;
+        activeSessionKindRef.current = 'live';
+        clearTranscript();
+        clearTranslation();
+        clearSummary();
+      }
+    } catch (err) {
+      console.error('[Page] Failed to delete session:', err);
+    }
+  }, [removeSession, clearTranscript, clearTranslation, clearSummary]);
 
   const handleTranslationClear = useCallback(() => {
     clearTranslation();
@@ -392,6 +535,21 @@ export default function Home() {
             sttOnFallback={sttOnFallback}
             sttFallback={realtimeConfig.sttFallback}
             sttShowDegradedBanner={realtimeConfig.sttDegradedUiBanner}
+            onFileTranscribe={isRecording ? undefined : handleFileTranscribe}
+            isFileTranscribing={isFileTranscribing}
+            fileProgress={fileProgress}
+            fileError={fileError}
+          />
+        </section>
+
+        {/* Session History - collapsible list of old conversations */}
+        <section className="sn-rise mt-6">
+          <SessionHistoryPanel
+            sessions={sessions}
+            isLoading={historyLoading}
+            isRecording={isRecording}
+            onLoad={handleLoadSession}
+            onDelete={handleDeleteSession}
           />
         </section>
 

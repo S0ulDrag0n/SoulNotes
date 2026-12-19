@@ -7,6 +7,8 @@ Real-time speech transcription, translation, and summarization application.
 ## Features
 
 - **Live Speech Recognition** - Capture audio from your microphone in real-time
+- **File Transcription** - Drop in an audio or video file (WAV, MP3, M4A, MP4, WebM…) to transcribe it
+- **Session History** - Past transcripts, translations, and summaries persist locally and reopen from a history panel
 - **Real-time Translation** - Translate speech on-the-fly as you speak
 - **Automatic Summarization** - Get structured meeting notes automatically
 - **AI Conversation Partner** - Practice conversations with an AI partner in your target language
@@ -65,6 +67,13 @@ The build process:
 4. Bundles everything into a standalone Windows executable
 
 > **Note:** First build may take 5-10 minutes as Rust compiles all dependencies. Subsequent builds are much faster.
+
+### Releases (CI)
+
+Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml` on a Windows
+runner: it builds the Tauri bundles, uploads `SoulNotes.exe` + the MSI/NSIS
+installers as workflow artifacts, and attaches them (plus `SHA256SUMS.txt`) to
+the GitHub Release. The workflow can also be run manually (`workflow_dispatch`).
 
 ## LLM Providers
 

@@ -1,6 +1,6 @@
 // Vitest globals are available - no explicit imports needed
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, renderHook } from '@testing-library/react';
+import { render, act, renderHook, waitFor } from '@testing-library/react';
 
 // ---------------------------------------------------------------------------
 // src/app/page.tsx (the Live Transcribe page) — first unit coverage for the
@@ -30,8 +30,27 @@ const h = vi.hoisted(() => ({
   setOnAudioChunk: vi.fn(),
   realtimeOpts: null as Record<string, unknown> | null,
   translationOpts: null as Record<string, unknown> | null,
-  captureProps: null as { onStartRecording: () => Promise<void> | void; onStopRecording: () => void } | null,
-  transcriptProps: null as { onClear: () => void } | null,
+  captureProps: null as {
+    onStartRecording: () => Promise<void> | void;
+    onStopRecording: () => void;
+    onFileTranscribe?: (file: File) => Promise<void> | void;
+  } | null,
+  transcriptProps: null as {
+    onClear: () => void;
+    transcriptMessages?: Array<{ id: string; text: string; timestamp: Date; source?: string }>;
+  } | null,
+  historyProps: null as {
+    sessions: unknown[];
+    onLoad?: (session: unknown) => void;
+    onDelete?: (id: string) => void;
+  } | null,
+  transcriptMessages: [] as Array<{ id: string; text: string; timestamp: Date; source?: string }>,
+  fileTranscribe: vi.fn(async (..._args: unknown[]) => null as unknown),
+  fileState: { isTranscribing: false, progress: null as string | null, error: null as string | null },
+  clearFileError: vi.fn(),
+  persistSession: vi.fn(async (_input: unknown) => ({})),
+  removeSession: vi.fn(async (_id: string) => {}),
+  historySessions: [] as unknown[],
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => h.isDesktop }));
@@ -54,8 +73,8 @@ vi.mock('@/hooks/useRealtimeTranscription', () => ({
     return {
       isRealtime: false,
       isTranscribing: h.isTranscribing,
-      transcript: '',
-      transcriptMessages: [],
+      transcript: h.transcriptMessages.map((m) => m.text).join(' '),
+      transcriptMessages: h.transcriptMessages,
       startTranscription: h.startTranscription,
       stopTranscription: h.stopTranscription,
       sendAudioData: vi.fn(),
@@ -87,16 +106,42 @@ vi.mock('@/hooks/useSummarization', () => ({
     clearSummary: h.clearSummary,
   }),
 }));
+vi.mock('@/hooks/useFileTranscription', () => ({
+  useFileTranscription: () => ({
+    isTranscribing: h.fileState.isTranscribing,
+    progress: h.fileState.progress,
+    error: h.fileState.error,
+    clearError: h.clearFileError,
+    transcribe: h.fileTranscribe,
+  }),
+}));
+vi.mock('@/hooks/useSessionHistory', () => ({
+  useSessionHistory: () => ({
+    sessions: h.historySessions,
+    isLoading: false,
+    error: null,
+    refresh: vi.fn(),
+    persist: h.persistSession,
+    remove: h.removeSession,
+    clear: vi.fn(),
+  }),
+}));
 vi.mock('@/components/StatusBar', () => ({ StatusBar: () => null }));
 vi.mock('@/components/CapturePanel', () => ({
-  CapturePanel: (props: { onStartRecording: () => Promise<void> | void; onStopRecording: () => void }) => {
+  CapturePanel: (props: typeof h.captureProps) => {
     h.captureProps = props;
     return null;
   },
 }));
 vi.mock('@/components/TranscriptPanel', () => ({
-  TranscriptPanel: (props: { onClear: () => void }) => {
+  TranscriptPanel: (props: typeof h.transcriptProps) => {
     h.transcriptProps = props;
+    return null;
+  },
+}));
+vi.mock('@/components/SessionHistoryPanel', () => ({
+  SessionHistoryPanel: (props: typeof h.historyProps) => {
+    h.historyProps = props;
     return null;
   },
 }));
@@ -121,6 +166,16 @@ beforeEach(() => {
   h.isDesktop = false;
   h.isTranscribing = false;
   h.isTranslating = false;
+  h.transcriptMessages = [];
+  h.fileState = { isTranscribing: false, progress: null, error: null };
+  h.fileTranscribe.mockReset();
+  h.fileTranscribe.mockResolvedValue(null);
+  h.clearFileError.mockReset();
+  h.persistSession.mockReset();
+  h.persistSession.mockResolvedValue({});
+  h.removeSession.mockReset();
+  h.removeSession.mockResolvedValue(undefined);
+  h.historySessions = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
   useAppStoreInternal.getState().resetToDefaults();
@@ -257,5 +312,94 @@ describe('Home (Live Transcribe page)', () => {
     onChunk(new Int16Array(4), 24000, 'mic');
 
     expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('transcribing a file imports the result and autosaves it to history', async () => {
+    h.fileTranscribe.mockResolvedValue([
+      { id: 'file-1', text: 'from the uploaded file', timestamp: new Date(1000), source: 'file' },
+    ]);
+    render(<Home />);
+
+    const file = new File(['x'], 'meeting.mp3', { type: 'audio/mpeg' });
+    await act(async () => {
+      await h.captureProps!.onFileTranscribe!(file);
+    });
+
+    expect(h.fileTranscribe).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({ language: 'en', model: expect.any(String), baseUrl: expect.any(String) }),
+    );
+    expect(h.transcriptProps?.transcriptMessages).toHaveLength(1);
+    expect(h.transcriptProps?.transcriptMessages?.[0].text).toBe('from the uploaded file');
+
+    await waitFor(() => expect(h.persistSession).toHaveBeenCalled());
+    expect(h.persistSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'file',
+        transcriptMessages: expect.arrayContaining([
+          expect.objectContaining({ text: 'from the uploaded file', source: 'file' }),
+        ]),
+      }),
+    );
+  });
+
+  it('loads a history session back into the workspace and restores its languages', async () => {
+    render(<Home />);
+    const session = {
+      id: 's-old',
+      title: 'Old meeting',
+      kind: 'live',
+      createdAt: '2026-12-19T10:00:00.000Z',
+      updatedAt: '2026-12-19T10:01:00.000Z',
+      sourceLanguage: 'zh-CN',
+      targetLanguage: 'ja',
+      transcript: '旧会议',
+      transcriptMessages: [
+        { id: 'm1', text: '旧会议', timestamp: '2026-12-19T10:00:01.000Z', source: 'mic' },
+      ],
+      translation: '',
+      translationMessages: [],
+      summary: '',
+    };
+
+    act(() => h.historyProps!.onLoad?.(session));
+
+    expect(useAppStoreInternal.getState()).toMatchObject({
+      sourceLanguage: 'zh',
+      chineseVariant: 'simplified',
+      targetLanguage: 'ja',
+    });
+    expect(h.transcriptProps?.transcriptMessages).toEqual([
+      expect.objectContaining({ id: 'm1', text: '旧会议', source: 'mic' }),
+    ]);
+  });
+
+  it('deleting the active history session removes it and clears the workspace', async () => {
+    render(<Home />);
+    const session = {
+      id: 's-active',
+      title: 'Active',
+      kind: 'live',
+      createdAt: '2026-12-19T10:00:00.000Z',
+      updatedAt: '2026-12-19T10:01:00.000Z',
+      sourceLanguage: 'en',
+      targetLanguage: 'ja',
+      transcript: 'live text',
+      transcriptMessages: [
+        { id: 'm1', text: 'live text', timestamp: '2026-12-19T10:00:01.000Z' },
+      ],
+      translation: '',
+      translationMessages: [],
+      summary: '',
+    };
+    act(() => h.historyProps!.onLoad?.(session));
+    expect(h.transcriptProps?.transcriptMessages).toHaveLength(1);
+
+    await act(async () => {
+      h.historyProps!.onDelete?.('s-active');
+      await Promise.resolve();
+    });
+    expect(h.removeSession).toHaveBeenCalledWith('s-active');
+    expect(h.clearTranscript).toHaveBeenCalled();
   });
 });

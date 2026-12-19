@@ -142,6 +142,48 @@ describe('useMultiSourceTranscription', () => {
     expect(rerendered.current.transcriptMessages.map((m) => m.source)).toEqual(['system', 'mic', 'mic']);
   });
 
+  it('imports an external transcript (file/history) and clears it again', () => {
+    const { result } = renderHook(() =>
+      useMultiSourceTranscription({ ...baseOpts, isDesktop: false }),
+    );
+
+    act(() => {
+      result.current.importTranscript([
+        {
+          id: 'f1',
+          text: 'uploaded line',
+          timestamp: new Date(5000),
+          source: 'file',
+        },
+      ]);
+    });
+    expect(result.current.transcriptMessages).toHaveLength(1);
+    expect(result.current.transcriptMessages[0].source).toBe('file');
+    expect(result.current.transcriptMessages[0].isStreaming).toBe(false);
+    expect(result.current.transcript).toBe('uploaded line');
+    expect(mocks.mic.clearTranscript).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.clearTranscript());
+    expect(result.current.transcriptMessages).toEqual([]);
+    expect(result.current.transcript).toBe('');
+  });
+
+  it('a fresh live start drops an imported transcript', async () => {
+    const { result } = renderHook(() =>
+      useMultiSourceTranscription({ ...baseOpts, isDesktop: false }),
+    );
+    act(() => {
+      result.current.importTranscript([
+        { id: 'f1', text: 'old file', timestamp: new Date(1), source: 'file' },
+      ]);
+    });
+    expect(result.current.transcriptMessages).toHaveLength(1);
+    await act(async () => {
+      await result.current.startTranscription('microphone');
+    });
+    expect(result.current.transcriptMessages).toEqual([]);
+  });
+
   it('desktop: clear and stop cover both source pipelines', () => {
     const { result } = renderHook(() =>
       useMultiSourceTranscription({ ...baseOpts, isDesktop: true }),

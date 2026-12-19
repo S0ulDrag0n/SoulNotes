@@ -1,3 +1,5 @@
+> **Status: archived 2026-12-19** — completed / superseded; kept for historical reference.
+
 # Phase 1 Implementation Specifications
 
 ## Overview

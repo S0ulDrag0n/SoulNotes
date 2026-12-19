@@ -9,6 +9,7 @@ import { useGamification } from './useGamification';
 import { useVocabulary } from './useVocabulary';
 import { useAppState } from '@/stores';
 import { isDesktopMode } from '@/utils/platform';
+import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import { toSttLocale } from '@/lib/constants';
 import { tauriConversation } from '@/lib/tauri';
 import type {
@@ -56,6 +57,7 @@ export function useConversation(): UseConversationReturn {
   // build-time vars fixes the old bypass where this hook ignored the
   // server-resolved endpoint/model/language entirely.
   const { realtimeConfig } = useAppState();
+  const isDesktop = useIsDesktopMode();
   
   // Tauri audio capture for desktop mode
   const {
@@ -83,7 +85,7 @@ export function useConversation(): UseConversationReturn {
     relayPath: realtimeConfig.relayPath,
     ...(realtimeConfig.apiToken ? { apiToken: realtimeConfig.apiToken } : {}),
     sttFallback: realtimeConfig.sttFallback,
-    useExternalAudio: isDesktopMode(), // Use Tauri audio in desktop mode
+    useExternalAudio: isDesktop, // Use Tauri audio in desktop mode
   });
   
   // Connect Tauri audio capture to transcription (desktop only)

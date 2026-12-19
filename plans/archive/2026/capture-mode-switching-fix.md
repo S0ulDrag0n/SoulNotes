@@ -1,3 +1,5 @@
+> **Status: archived 2026-12-19** — completed / superseded; kept for historical reference.
+
 # Capture Mode Switching Fix - Root Cause Analysis
 
 ## Problem Summary

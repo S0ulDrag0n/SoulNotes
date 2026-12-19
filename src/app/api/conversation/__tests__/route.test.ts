@@ -2,22 +2,29 @@
 import { POST } from '../route';
 import { DEFAULT_OPENAI_COMPATIBLE_CONFIG } from '@/lib/constants';
 
+const { mockConverse, mockAssertModelAvailable, ModelNotFoundError } = vi.hoisted(() => {
+  class ModelNotFoundError extends Error {
+    statusCode = 503;
+    name = 'ModelNotFoundError';
+  }
+  return {
+    mockConverse: vi.fn(),
+    mockAssertModelAvailable: vi.fn(),
+    ModelNotFoundError,
+  };
+});
+
 // Mock LLMClient to avoid real API calls
-const mockConverse = vi.fn();
 vi.mock('@/lib/llm-client', () => ({
   LLMClient: vi.fn().mockImplementation(function(this: any, _config: any) {
     this.converse = mockConverse;
-    this.assertModelAvailable = vi.fn().mockResolvedValue(undefined);
+    this.assertModelAvailable = mockAssertModelAvailable;
   }),
   buildLLMConfig: vi.fn(() => ({
     baseUrl: 'http://localhost:8080',
     conversationModel: DEFAULT_OPENAI_COMPATIBLE_CONFIG.conversationModel,
   })),
-  // stub so the route's instanceof check works; tests throw plain Errors
-  ModelNotFoundError: class ModelNotFoundError extends Error {
-    statusCode = 503;
-    name = 'ModelNotFoundError';
-  },
+  ModelNotFoundError,
 }));
 
 // Mock fs module for config loading
@@ -33,6 +40,7 @@ vi.mock('fs', async (importOriginal) => {
 describe('Conversation API Route', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAssertModelAvailable.mockResolvedValue(undefined);
     // Reset environment variables
     delete process.env.OPENAI_COMPATIBLE_BASE_URL;
     delete process.env.OPENAI_COMPATIBLE_API_TOKEN;
@@ -50,6 +58,39 @@ describe('Conversation API Route', () => {
   };
 
   describe('POST', () => {
+    it('rejects malformed JSON with 400 without calling the model', async () => {
+      const request = {
+        json: () => Promise.reject(new SyntaxError('Unexpected end of JSON input')),
+      } as unknown as Parameters<typeof POST>[0];
+
+      const response = await POST(request);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Invalid JSON body' });
+      expect(mockConverse).not.toHaveBeenCalled();
+    });
+
+    it('rejects a body without a messages array with 400', async () => {
+      const response = await POST(createMockRequest({ language: 'en' }));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Missing messages' });
+      expect(mockConverse).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 when the configured conversation model is unavailable', async () => {
+      mockAssertModelAvailable.mockRejectedValue(
+        new ModelNotFoundError('Model not available: pinned-chat-model'),
+      );
+      const response = await POST(createMockRequest({
+        messages: [{ role: 'user', content: 'Hi' }],
+        language: 'en',
+        scenario: 'casual_chat',
+        difficulty: 'beginner',
+      }));
+      expect(response.status).toBe(503);
+      expect(await response.text()).toContain('pinned-chat-model');
+      expect(mockConverse).not.toHaveBeenCalled();
+    });
+
     it('should return a response even when messages are empty', async () => {
       const request = createMockRequest({
         messages: [],

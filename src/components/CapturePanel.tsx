@@ -1,6 +1,7 @@
 // Capture panel component - source language and recording controls
 // Refactored to use Zustand stores
 
+import { useRef, useState } from 'react';
 import { AudioDeviceSelector } from './AudioDeviceSelector';
 import { SttHealthBadge } from './SttHealthBadge';
 import { useAppState } from '@/stores/appStore';
@@ -8,7 +9,7 @@ import { useTranscribeState } from '@/stores/transcribeStore';
 import { toSourceLocale } from '@/lib/constants';
 import type { SttFallbackConfig } from '@/lib/stt/failover';
 import type { AudioDevice } from '@/lib/types';
-import { MicIcon, SlidersIcon, SquareIcon } from './icons';
+import { AudioLinesIcon, MicIcon, SlidersIcon, SquareIcon } from './icons';
 
 export type ChineseVariant = 'simplified' | 'traditional';
 
@@ -32,6 +33,11 @@ interface CapturePanelProps {
   sttFallback?: SttFallbackConfig | null;
   /** Banner gate (stt_degraded_ui_banner). */
   sttShowDegradedBanner?: boolean;
+  /** Transcribe an uploaded/dropped audio or video file instead of the mic. */
+  onFileTranscribe?: (file: File) => void;
+  isFileTranscribing?: boolean;
+  fileProgress?: string | null;
+  fileError?: string | null;
 }
 
 export function CapturePanel({
@@ -46,7 +52,13 @@ export function CapturePanel({
   sttOnFallback = false,
   sttFallback = null,
   sttShowDegradedBanner = true,
+  onFileTranscribe,
+  isFileTranscribing = false,
+  fileProgress = null,
+  fileError = null,
 }: CapturePanelProps) {
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   // Get state from stores
   const { sourceLanguage, chineseVariant, setSourceLanguage } = useAppState();
   const {
@@ -64,9 +76,47 @@ export function CapturePanel({
 
   const showDegradedBanner =
     sttShowDegradedBanner && (sttOnFallback || sttDegraded);
+  const canUploadFile = Boolean(onFileTranscribe) && !isRecording && !isProcessing && !isFileTranscribing;
+
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!onFileTranscribe) return;
+    event.preventDefault();
+    if (!canUploadFile) return;
+    event.dataTransfer.dropEffect = 'copy';
+    setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (next && event.currentTarget.contains(next)) return;
+    setIsDraggingFile(false);
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!onFileTranscribe) return;
+    event.preventDefault();
+    setIsDraggingFile(false);
+    if (!canUploadFile) return;
+    const file = event.dataTransfer.files?.[0];
+    if (file) onFileTranscribe(file);
+  };
+
+  const handleFileInput = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) onFileTranscribe?.(file);
+  };
 
   return (
-    <div className="sn-card sn-card-pad">
+    <div
+      data-testid="capture-panel"
+      className={`sn-card sn-card-pad transition-shadow ${
+        isDraggingFile ? 'ring-2 ring-[var(--sn-accent)] shadow-[0_0_0_4px_var(--sn-accent-bg)]' : ''
+      }`}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -158,7 +208,7 @@ export function CapturePanel({
             onClick={onStartRecording}
             onPointerEnter={onWarmConnection}
             onFocus={onWarmConnection}
-            disabled={isRecording || isProcessing}
+            disabled={isRecording || isProcessing || isFileTranscribing}
             className="sn-btn sn-btn-primary sn-btn-lg flex-1"
           >
             {isRecording ? (
@@ -178,6 +228,55 @@ export function CapturePanel({
             Stop Recording
           </button>
         </div>
+
+        {onFileTranscribe && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--sn-border)] px-3 py-3 text-sm">
+              <AudioLinesIcon size={16} className="shrink-0 text-[var(--sn-muted)]" />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-[var(--sn-ink)]">
+                  Transcribe an audio or video file
+                </p>
+                <p className="sn-muted text-xs">
+                  Drop a file here, or choose one — WAV, MP3, M4A, OGG, FLAC, MP4, WebM (up to 100 MB / 30 min).
+                </p>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4,.m4v,.mov,.mkv"
+                className="sr-only"
+                aria-label="Audio or video file"
+                onChange={handleFileInput}
+                disabled={!canUploadFile}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={!canUploadFile}
+                className="sn-btn sn-btn-ghost sn-btn-sm"
+                title={isRecording ? 'Stop recording to upload a file' : 'Choose an audio or video file'}
+              >
+                {isFileTranscribing ? (
+                  <span className="sn-spinner sn-spinner-sm" />
+                ) : (
+                  <AudioLinesIcon size={14} />
+                )}
+                {isFileTranscribing ? 'Transcribing…' : 'Choose file'}
+              </button>
+            </div>
+            {isFileTranscribing && fileProgress && (
+              <p role="status" className="sn-muted text-xs">
+                {fileProgress}
+              </p>
+            )}
+            {fileError && (
+              <div role="alert" className="sn-alert sn-alert-error">
+                {fileError}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -27,6 +27,10 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
   const [vads] = useState(() =>
     isDesktop ? { mic: new VadService(), system: new VadService() } : null,
   );
+  // Imported transcript (uploaded file / loaded history session). Live hooks
+  // own the live transcript; this override lets non-live content reuse the
+  // exact same panels, translation, and summarization pipeline.
+  const [importedMessages, setImportedMessages] = useState<TranscriptMessage[] | null>(null);
 
   const mic = useRealtimeTranscription({
     ...common,
@@ -43,6 +47,7 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
 
   const startTranscription = useCallback(
     async (mode: CaptureMode = 'microphone') => {
+      setImportedMessages(null);
       const wantMic = !isDesktop || mode === 'microphone' || mode === 'dual';
       const wantSystem = isDesktop && (mode === 'system' || mode === 'dual');
       const tasks: Promise<void>[] = [];
@@ -59,9 +64,24 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
   }, [isDesktop, mic.stopTranscription, system.stopTranscription]);
 
   const clearTranscript = useCallback(() => {
+    setImportedMessages(null);
     mic.clearTranscript();
     if (isDesktop) system.clearTranscript();
   }, [isDesktop, mic.clearTranscript, system.clearTranscript]);
+
+  const importTranscript = useCallback(
+    (messages: TranscriptMessage[]) => {
+      const normalized = messages.map((m) => ({
+        ...m,
+        timestamp: m.timestamp instanceof Date ? m.timestamp : new Date(m.timestamp),
+        isStreaming: false,
+      }));
+      mic.clearTranscript();
+      if (isDesktop) system.clearTranscript();
+      setImportedMessages(normalized);
+    },
+    [isDesktop, mic.clearTranscript, system.clearTranscript],
+  );
 
   const warmConnection = useCallback(() => {
     mic.warmConnection();
@@ -80,10 +100,11 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
   );
 
   const transcriptMessages = useMemo<TranscriptMessage[]>(() => {
+    if (importedMessages) return importedMessages;
     if (!isDesktop) return mic.transcriptMessages;
     const merged = [...mic.transcriptMessages, ...system.transcriptMessages];
     return merged.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-  }, [isDesktop, mic.transcriptMessages, system.transcriptMessages]);
+  }, [importedMessages, isDesktop, mic.transcriptMessages, system.transcriptMessages]);
 
   // Finalized transcript text only (streaming partials excluded, like the
   // single-source hook's transcript string) for translation/summarization.
@@ -111,6 +132,7 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
     stopTranscription,
     sendAudioData,
     clearTranscript,
+    importTranscript,
     warmConnection,
     sttDegraded,
     sttLastError,

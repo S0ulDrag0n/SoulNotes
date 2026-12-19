@@ -130,6 +130,51 @@ describe('CapturePanel', () => {
     });
   });
 
+  describe('file transcription drop zone', () => {
+    it('choosing a file calls onFileTranscribe and shows progress/error states', () => {
+      const onFileTranscribe = vi.fn();
+      const { rerender, props } = renderPanel({ onFileTranscribe });
+      const file = new File(['audio'], 'meeting.mp3', { type: 'audio/mpeg' });
+
+      fireEvent.change(screen.getByLabelText('Audio or video file'), {
+        target: { files: [file] },
+      });
+      expect(onFileTranscribe).toHaveBeenCalledWith(file);
+
+      rerender(
+        <CapturePanel
+          {...props}
+          onFileTranscribe={onFileTranscribe}
+          isFileTranscribing={true}
+          fileProgress="Transcribing part 1 of 2…"
+          fileError="Something failed"
+        />,
+      );
+      expect(screen.getByText('Transcribing part 1 of 2…')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Something failed');
+      expect(screen.getByRole('button', { name: /Transcribing…/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Start Recording' })).toBeDisabled();
+    });
+
+    it('dropping a file calls onFileTranscribe, and uploads are disabled while recording', () => {
+      const onFileTranscribe = vi.fn();
+      renderPanel({ onFileTranscribe });
+      const file = new File(['wav'], 'call.wav', { type: 'audio/wav' });
+      fireEvent.drop(screen.getByTestId('capture-panel'), {
+        dataTransfer: { files: [file], dropEffect: '' },
+      });
+      expect(onFileTranscribe).toHaveBeenCalledWith(file);
+
+      onFileTranscribe.mockClear();
+      const store = renderHook(() => useTranscribeState());
+      act(() => store.result.current.setRecording(true));
+      fireEvent.drop(screen.getByTestId('capture-panel'), {
+        dataTransfer: { files: [file], dropEffect: '' },
+      });
+      expect(onFileTranscribe).not.toHaveBeenCalled();
+    });
+  });
+
   describe('degraded banner', () => {
     it('shows the fallback copy with the fallback model when running on the fallback server', () => {
       renderPanel({

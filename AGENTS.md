@@ -129,6 +129,32 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - UI: **Aurora Glass** design system (`src/app/globals.css`) + stroke SVG icon
   set (`src/components/icons.tsx`) — see the UI section below.
 
+## Persistence, file transcription, hydration, releases (2026-12-19)
+
+- **Desktop hydration:** never call `isDesktopMode()` directly during render.
+  Use `useIsDesktopMode()` (`useSyncExternalStore` with server snapshot `false`,
+  then client value after hydration). Direct calls in `AppHeader`, home,
+  conversation, `SttHealthBadge` made desktop controls appear only on the
+  client and aborted hydration with React #418.
+- **Session history:** IndexedDB DB `soulnotes-sessions`
+  (`src/lib/session-db.ts`), `useSessionHistory`, and a debounced (600ms)
+  autosave in `src/app/page.tsx` covering live recordings + uploaded files.
+  `SessionHistoryPanel` (collapsed by default) expands each saved session's
+  source-tagged transcript, translation, and summary; Load restores languages
+  and imports the transcript into the workspace, Delete is two-click confirm.
+- **File transcription:** `CapturePanel` drop zone + file picker →
+  `useFileTranscription` → `src/lib/stt/file-transcription.ts` decodes via
+  `AudioContext.decodeAudioData`, mixes mono/16kHz PCM, segments ≤25s at quiet
+  boundaries, and transcribes through the batch transport under the global STT
+  queue lease. Results are imported through
+  `useMultiSourceTranscription.importTranscript()` with `source: 'file'`.
+  Limits: 100 MB / 30 min. `src-tauri/tauri.conf.json` sets
+  `dragDropEnabled: false` so HTML5 drop works in the Tauri WebView.
+- **Desktop releases:** `.github/workflows/release.yml` (Windows runner) builds
+  on `v*` tags or manual dispatch, uploads artifacts, and attaches
+  `SoulNotes.exe`, MSI/NSIS installers, and `SHA256SUMS.txt` to the GitHub
+  Release.
+
 ## Config model (important)
 
 - `config.example.yml` is the committed template; the loader reads
@@ -219,9 +245,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   toolbars/modals, and responsive kicker tracking (0.2em base, 0.13em ≤640px).
   Layout/style bugs need a browser check; API tests cannot see CSS.
 
-## Verified working (2026-12-18)
+## Verified working (2026-12-19)
 
-- `npx vitest run`: 100 files, 1137 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 105 files, 1166 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

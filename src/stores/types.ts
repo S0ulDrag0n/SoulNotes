@@ -52,7 +52,7 @@ export interface TranscriptMessage {
   text: string;
   timestamp: Date;
   /** Desktop source provenance (mic vs speakers/system audio). */
-  source?: 'mic' | 'system';
+  source?: 'mic' | 'system' | 'file';
   /** True while this entry is still a live streaming partial. */
   isStreaming?: boolean;
 }

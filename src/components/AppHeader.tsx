@@ -4,7 +4,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { ModeTab } from './ModeTab';
 import { SettingsModal } from './SettingsModal';
 import { useState } from 'react';
-import { isDesktopMode } from '@/utils/platform';
+import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import { useTheme } from '@/hooks/useTheme';
 import { MicIcon, MessageIcon, LayersIcon, BarChartIcon, SettingsIcon, SunIcon, MoonIcon } from './icons';
 
@@ -39,7 +39,7 @@ export function AppHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const isDesktop = isDesktopMode();
+  const isDesktop = useIsDesktopMode();
   const { isDarkMode, toggleDarkMode } = useTheme();
 
   const handleModeClick = (path: string) => {

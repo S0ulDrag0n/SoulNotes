@@ -1,3 +1,5 @@
+> **Status: archived 2026-12-19** — completed / superseded; kept for historical reference.
+
 # Phase 5 Implementation Specifications: Export & Advanced Features
 
 ## Overview

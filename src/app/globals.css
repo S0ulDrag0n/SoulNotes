@@ -457,6 +457,10 @@ body::-webkit-scrollbar-track,
     border-color: color-mix(in srgb, var(--sn-accent-2) 48%, var(--sn-border));
     background: color-mix(in srgb, var(--sn-accent-2) 10%, var(--sn-surface-2));
   }
+  .sn-msg-file {
+    border-color: var(--sn-border);
+    background: var(--sn-surface-2);
+  }
   .sn-source-badge {
     display: inline-flex;
     align-items: center;
@@ -480,6 +484,11 @@ body::-webkit-scrollbar-track,
     color: var(--sn-accent-2);
     background: color-mix(in srgb, var(--sn-accent-2) 13%, transparent);
     border-color: color-mix(in srgb, var(--sn-accent-2) 35%, transparent);
+  }
+  .sn-source-file {
+    color: var(--sn-muted);
+    background: color-mix(in srgb, var(--sn-muted) 10%, transparent);
+    border-color: color-mix(in srgb, var(--sn-muted) 30%, transparent);
   }
 
   /* Alerts */

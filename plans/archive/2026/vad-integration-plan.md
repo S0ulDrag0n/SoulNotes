@@ -1,3 +1,5 @@
+> **Status: archived 2026-12-19** — completed / superseded; kept for historical reference.
+
 # VAD Integration Plan - Preventing Transcription Hallucinations
 
 ## Problem Statement
