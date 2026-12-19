@@ -7,6 +7,8 @@ import { getVocabularyDB } from './vocabulary-db';
 import type { LearningProfile } from '@/types/learning-profile';
 import type { VocabularyItem, LanguageDeck, Flashcard } from '@/types/vocabulary';
 import type { UserProgress, Achievement } from '@/types/gamification';
+import type { SavedConversationSessionRecord, TranscriptSessionRecord } from '@/types/session';
+import { getSessionDB } from './session-db';
 
 export interface BackupData {
   version: string;
@@ -17,6 +19,8 @@ export interface BackupData {
   flashcards: Flashcard[];
   userProgress: UserProgress | null;
   achievements: Achievement[];
+  sessions: TranscriptSessionRecord[];
+  conversationSessions: SavedConversationSessionRecord[];
   settings: UserSettings;
 }
 
@@ -46,6 +50,8 @@ class BackupService {
       flashcards: await this.getFlashcards(),
       userProgress: await this.getUserProgress(),
       achievements: await this.getAchievements(),
+      sessions: await this.getSessions(),
+      conversationSessions: await this.getConversationSessions(),
       settings: this.getSettings(),
     };
 
@@ -63,6 +69,8 @@ class BackupService {
     zip.file('flashcards.json', JSON.stringify(backupData.flashcards));
     zip.file('userProgress.json', JSON.stringify(backupData.userProgress));
     zip.file('achievements.json', JSON.stringify(backupData.achievements));
+    zip.file('sessions.json', JSON.stringify(backupData.sessions));
+    zip.file('conversationSessions.json', JSON.stringify(backupData.conversationSessions));
     zip.file('settings.json', JSON.stringify(backupData.settings));
 
     // Create the zip file
@@ -79,6 +87,8 @@ class BackupService {
       flashcardsRestored: 0,
       userProgressRestored: false,
       achievementsRestored: 0,
+      sessionsRestored: 0,
+      conversationSessionsRestored: 0,
       settingsRestored: false,
       errors: [],
     };
@@ -173,6 +183,30 @@ class BackupService {
           result.achievementsRestored = await this.restoreAchievements(achievements);
         } catch (err) {
           result.errors.push(`Failed to restore achievements: ${err}`);
+        }
+      }
+
+      // Restore transcription session history
+      const sessionsFile = zip.file('sessions.json');
+      if (sessionsFile) {
+        try {
+          const sessionsStr = await sessionsFile.async('string');
+          const sessions = JSON.parse(sessionsStr) as TranscriptSessionRecord[];
+          result.sessionsRestored = await this.restoreSessions(sessions);
+        } catch (err) {
+          result.errors.push(`Failed to restore sessions: ${err}`);
+        }
+      }
+
+      // Restore conversation partner session history
+      const conversationSessionsFile = zip.file('conversationSessions.json');
+      if (conversationSessionsFile) {
+        try {
+          const sessionsStr = await conversationSessionsFile.async('string');
+          const sessions = JSON.parse(sessionsStr) as SavedConversationSessionRecord[];
+          result.conversationSessionsRestored = await this.restoreConversationSessions(sessions);
+        } catch (err) {
+          result.errors.push(`Failed to restore conversation sessions: ${err}`);
         }
       }
 
@@ -332,6 +366,26 @@ class BackupService {
     }
   }
 
+  private async getSessions(): Promise<TranscriptSessionRecord[]> {
+    try {
+      const sessionDb = await getSessionDB();
+      return await sessionDb.getAll();
+    } catch (err) {
+      console.error('Failed to get sessions for backup:', err);
+      return [];
+    }
+  }
+
+  private async getConversationSessions(): Promise<SavedConversationSessionRecord[]> {
+    try {
+      const sessionDb = await getSessionDB();
+      return await sessionDb.getAllConversations();
+    } catch (err) {
+      console.error('Failed to get conversation sessions for backup:', err);
+      return [];
+    }
+  }
+
   private getSettings(): UserSettings {
     if (typeof window === 'undefined') {
       return this.getDefaultSettings();
@@ -471,6 +525,46 @@ class BackupService {
     }
   }
 
+  private async restoreSessions(sessions: TranscriptSessionRecord[]): Promise<number> {
+    try {
+      const sessionDb = await getSessionDB();
+      let restored = 0;
+      for (const session of sessions) {
+        try {
+          await sessionDb.put(session);
+          restored++;
+        } catch (err) {
+          console.error('Failed to restore session:', err);
+        }
+      }
+      return restored;
+    } catch (err) {
+      console.error('Failed to restore sessions:', err);
+      return 0;
+    }
+  }
+
+  private async restoreConversationSessions(
+    sessions: SavedConversationSessionRecord[],
+  ): Promise<number> {
+    try {
+      const sessionDb = await getSessionDB();
+      let restored = 0;
+      for (const session of sessions) {
+        try {
+          await sessionDb.putConversation(session);
+          restored++;
+        } catch (err) {
+          console.error('Failed to restore conversation session:', err);
+        }
+      }
+      return restored;
+    } catch (err) {
+      console.error('Failed to restore conversation sessions:', err);
+      return 0;
+    }
+  }
+
   private restoreSettings(settings: UserSettings): void {
     if (typeof window === 'undefined') return;
     
@@ -530,6 +624,8 @@ export interface RestoreResult {
   flashcardsRestored: number;
   userProgressRestored: boolean;
   achievementsRestored: number;
+  sessionsRestored: number;
+  conversationSessionsRestored: number;
   settingsRestored: boolean;
   errors: string[];
 }

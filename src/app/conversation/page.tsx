@@ -9,6 +9,8 @@ import { useConversation } from '@/hooks/useConversation';
 import { useAudioDevices } from '@/hooks/useAudioDevices';
 import { useConversationState } from '@/stores/conversationStore';
 import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
+import { useConversationHistory } from '@/hooks/useConversationHistory';
+import { ConversationHistoryPanel } from '@/components/ConversationHistoryPanel';
 import type { ConversationScenario, DifficultyLevel, ConversationSession as ConversationSessionType } from '@/types/conversation';
 
 export default function ConversationPage() {
@@ -39,6 +41,13 @@ export default function ConversationPage() {
   
   const [showSummary, setShowSummary] = useState(false);
   const [sessionResult, setSessionResult] = useState<ConversationSessionType | null>(null);
+  const {
+    sessions: historySessions,
+    isLoading: historyLoading,
+    refresh: refreshHistory,
+    remove: removeHistorySession,
+    clear: clearHistory,
+  } = useConversationHistory();
 
   // Reset recording state on unmount to prevent stale state
   // Note: useConversation hook handles stopping transcription and Tauri audio capture
@@ -58,8 +67,25 @@ export default function ConversationPage() {
       const result = await endSession();
       setSessionResult(result);
       setShowSummary(true);
+      void refreshHistory();
     } catch (err) {
       console.error('Failed to end session:', err);
+    }
+  };
+
+  const handleHistoryDelete = async (id: string) => {
+    try {
+      await removeHistorySession(id);
+    } catch (err) {
+      console.error('Failed to delete conversation history:', err);
+    }
+  };
+
+  const handleHistoryClearAll = async () => {
+    try {
+      await clearHistory();
+    } catch (err) {
+      console.error('Failed to clear conversation history:', err);
     }
   };
 
@@ -93,7 +119,18 @@ export default function ConversationPage() {
         )}
 
         {!currentSession ? (
-          <ScenarioSelector onStart={handleStartSession} />
+          <>
+            <ScenarioSelector onStart={handleStartSession} />
+            <section className="sn-rise mt-6">
+              <ConversationHistoryPanel
+                sessions={historySessions}
+                isLoading={historyLoading}
+                isDisabled={isRecording}
+                onDelete={handleHistoryDelete}
+                onClearAll={handleHistoryClearAll}
+              />
+            </section>
+          </>
         ) : (
           <>
             {/* Audio Device Selector - Only in desktop mode */}

@@ -49,8 +49,12 @@ const h = vi.hoisted(() => ({
   fileState: { isTranscribing: false, progress: null as string | null, error: null as string | null },
   clearFileError: vi.fn(),
   persistSession: vi.fn(async (_input: unknown) => ({})),
+  renameSession: vi.fn(async (_id: string, _title: string) => {}),
   removeSession: vi.fn(async (_id: string) => {}),
+  clearHistory: vi.fn(async () => {}),
   historySessions: [] as unknown[],
+  restoreTranslation: vi.fn(),
+  restoreSummary: vi.fn(),
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => h.isDesktop }));
@@ -95,6 +99,7 @@ vi.mock('@/hooks/useTranslation', () => ({
       isTranslating: h.isTranslating,
       triggerTranslate: h.triggerTranslate,
       clearTranslation: h.clearTranslation,
+      restoreTranslation: h.restoreTranslation,
     };
   },
 }));
@@ -104,6 +109,7 @@ vi.mock('@/hooks/useSummarization', () => ({
     isSummarizing: false,
     triggerSummarize: h.triggerSummarize,
     clearSummary: h.clearSummary,
+    restoreSummary: h.restoreSummary,
   }),
 }));
 vi.mock('@/hooks/useFileTranscription', () => ({
@@ -122,8 +128,9 @@ vi.mock('@/hooks/useSessionHistory', () => ({
     error: null,
     refresh: vi.fn(),
     persist: h.persistSession,
+    rename: h.renameSession,
     remove: h.removeSession,
-    clear: vi.fn(),
+    clear: h.clearHistory,
   }),
 }));
 vi.mock('@/components/StatusBar', () => ({ StatusBar: () => null }));
@@ -173,8 +180,14 @@ beforeEach(() => {
   h.clearFileError.mockReset();
   h.persistSession.mockReset();
   h.persistSession.mockResolvedValue({});
+  h.renameSession.mockReset();
+  h.renameSession.mockResolvedValue(undefined);
   h.removeSession.mockReset();
   h.removeSession.mockResolvedValue(undefined);
+  h.clearHistory.mockReset();
+  h.clearHistory.mockResolvedValue(undefined);
+  h.restoreTranslation.mockReset();
+  h.restoreSummary.mockReset();
   h.historySessions = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
@@ -372,6 +385,44 @@ describe('Home (Live Transcribe page)', () => {
     expect(h.transcriptProps?.transcriptMessages).toEqual([
       expect.objectContaining({ id: 'm1', text: '旧会议', source: 'mic' }),
     ]);
+    expect(h.restoreTranslation).toHaveBeenCalled();
+    expect(h.restoreSummary).toHaveBeenCalled();
+  });
+
+  it('auto-reopens the most recent saved session after history loads', async () => {
+    h.historySessions = [
+      {
+        id: 's-latest',
+        title: 'Latest',
+        kind: 'file',
+        createdAt: '2026-12-19T11:00:00.000Z',
+        updatedAt: '2026-12-19T11:00:00.000Z',
+        sourceLanguage: 'en',
+        targetLanguage: 'ja',
+        transcript: 'latest text',
+        transcriptMessages: [
+          { id: 'm-latest', text: 'latest text', timestamp: '2026-12-19T11:00:01.000Z', source: 'file' },
+        ],
+        translation: 'latest translation',
+        translationMessages: [
+          { id: 't1', text: 'latest translation', timestamp: '2026-12-19T11:00:02.000Z' },
+        ],
+        summary: 'latest summary',
+      },
+    ];
+    render(<Home />);
+    await waitFor(() =>
+      expect(h.transcriptProps?.transcriptMessages).toEqual([
+        expect.objectContaining({ id: 'm-latest', text: 'latest text', source: 'file' }),
+      ]),
+    );
+    expect(h.restoreTranslation).toHaveBeenCalledWith(
+      'latest translation',
+      [expect.objectContaining({ text: 'latest translation' })],
+      'latest text',
+      'en|ja',
+    );
+    expect(h.restoreSummary).toHaveBeenCalledWith('latest summary', 'latest translation');
   });
 
   it('deleting the active history session removes it and clears the workspace', async () => {

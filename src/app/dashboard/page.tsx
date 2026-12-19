@@ -6,6 +6,7 @@ import { XPDisplay } from '@/components/XPDisplay';
 import { AchievementsDisplay } from '@/components/AchievementsDisplay';
 import { WeeklyProgressChart } from '@/components/WeeklyProgressChart';
 import { LearningProfileCard } from '@/components/LearningProfileCard';
+import { PronunciationCard } from '@/components/PronunciationCard';
 import { PracticeRecommendations } from '@/components/PracticeRecommendations';
 import { getLearningProfileService } from '@/lib/learning-profile-service';
 import type { LearningProfile, WeeklyProgress } from '@/types/learning-profile';
@@ -151,6 +152,8 @@ export default function DashboardPage() {
               {currentProfile && (
                 <LearningProfileCard profile={currentProfile} />
               )}
+
+              <PronunciationCard profile={currentProfile} />
 
               {!currentProfile && (
                 <div className="sn-card sn-card-pad">

@@ -23,6 +23,13 @@ export interface UseTranslationReturn {
   triggerTranslate: (text: string) => void;
   /** Clear all translation messages */
   clearTranslation: () => void;
+  /** Hydrate a saved translation (history load) without re-translating it. */
+  restoreTranslation: (
+    text: string,
+    messages: TranslationMessage[],
+    transcript?: string,
+    languageKey?: string,
+  ) => void;
 }
 
 // ---------------------------------------------------------------------
@@ -227,6 +234,38 @@ export function useTranslation(options: UseTranslationOptions): UseTranslationRe
     currentTranslationRef.current = null;
   }, []);
 
+  // Hydrate a saved translation from session history. When real text was
+  // restored, mark the transcript as already-seen so the page's translation
+  // effect does not immediately re-run the LLM for the same text.
+  const restoreTranslation = useCallback(
+    (
+      text: string,
+      messages: TranslationMessage[],
+      transcript?: string,
+      languageKey?: string,
+    ) => {
+      translateRequestIdRef.current += 1; // invalidate any in-flight stream
+      const trimmed = text.trim();
+      setTranslation(trimmed);
+      setTranslationMessages(
+        messages
+          .filter((m) => m.text.trim())
+          .map((m) => ({
+            ...m,
+            timestamp: m.timestamp instanceof Date ? m.timestamp : new Date(m.timestamp),
+          })),
+      );
+      currentTranslationRef.current = null;
+      pendingTranslateBufferRef.current = '';
+      inflightTranslatedTextRef.current = '';
+      lastTranslateAtRef.current = Date.now();
+      lastTranslationLanguageRef.current = languageKey ?? `${sourceLanguage}|${targetLanguage}`;
+      lastSeenTranscriptRef.current =
+        trimmed && transcript !== undefined ? transcript : '';
+    },
+    [sourceLanguage, targetLanguage],
+  );
+
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
@@ -243,5 +282,6 @@ export function useTranslation(options: UseTranslationOptions): UseTranslationRe
     isTranslating,
     triggerTranslate,
     clearTranslation,
+    restoreTranslation,
   };
 }

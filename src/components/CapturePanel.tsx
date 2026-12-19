@@ -230,7 +230,7 @@ export function CapturePanel({
         </div>
 
         {onFileTranscribe && (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2" role="group" aria-label="File transcription">
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--sn-border)] px-3 py-3 text-sm">
               <AudioLinesIcon size={16} className="shrink-0 text-[var(--sn-muted)]" />
               <div className="min-w-0 flex-1">
@@ -245,7 +245,7 @@ export function CapturePanel({
                 ref={fileInputRef}
                 type="file"
                 accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4,.m4v,.mov,.mkv"
-                className="sr-only"
+                className="hidden"
                 aria-label="Audio or video file"
                 onChange={handleFileInput}
                 disabled={!canUploadFile}
@@ -266,7 +266,7 @@ export function CapturePanel({
               </button>
             </div>
             {isFileTranscribing && fileProgress && (
-              <p role="status" className="sn-muted text-xs">
+              <p role="status" aria-live="polite" className="sn-muted text-xs">
                 {fileProgress}
               </p>
             )}

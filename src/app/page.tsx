@@ -132,6 +132,7 @@ export default function Home() {
     isTranslating,
     triggerTranslate,
     clearTranslation,
+    restoreTranslation,
   } = useTranslation({
     sourceLanguage: selectedLanguage,
     targetLanguage: targetLanguage,
@@ -142,6 +143,7 @@ export default function Home() {
     isSummarizing,
     triggerSummarize,
     clearSummary,
+    restoreSummary,
   } = useSummarization();
 
   const {
@@ -156,13 +158,16 @@ export default function Home() {
     sessions,
     isLoading: historyLoading,
     persist: persistSession,
+    rename: renameSession,
     remove: removeSession,
+    clear: clearHistory,
   } = useSessionHistory();
 
   // Active persisted session identity. Created lazily when content exists;
   // cleared on a fresh recording / clear / file import / loaded session.
   const activeSessionIdRef = useRef<string | null>(null);
   const activeSessionKindRef = useRef<SessionKind>('live');
+  const historyAutoLoadedRef = useRef(false);
 
   const persistCurrentSession = useCallback(async () => {
     const hasFinal = transcriptMessages.some(
@@ -463,7 +468,7 @@ export default function Home() {
     importTranscript,
   ]);
 
-  const handleLoadSession = useCallback((session: TranscriptSessionRecord) => {
+  const restoreSessionToWorkspace = useCallback((session: TranscriptSessionRecord) => {
     if (isRecording) return;
     activeSessionIdRef.current = session.id;
     activeSessionKindRef.current = session.kind;
@@ -474,7 +479,53 @@ export default function Home() {
     clearTranslation();
     clearSummary();
     importTranscript(sessionMessagesToLive(session));
-  }, [isRecording, setSourceLanguage, setTargetLanguage, clearFileError, clearTranslation, clearSummary, importTranscript]);
+    const languageKey = `${session.sourceLanguage}|${session.targetLanguage}`;
+    restoreTranslation(
+      session.translation,
+      session.translationMessages.map((m) => ({
+        id: m.id,
+        text: m.text,
+        timestamp: new Date(m.timestamp),
+      })),
+      session.transcript,
+      languageKey,
+    );
+    const summaryInput =
+      toTargetForm(session.sourceLanguage) !== session.targetLanguage
+        ? session.translation
+        : session.transcript;
+    restoreSummary(session.summary, summaryInput);
+  }, [
+    isRecording,
+    setSourceLanguage,
+    setTargetLanguage,
+    clearFileError,
+    clearTranslation,
+    clearSummary,
+    importTranscript,
+    restoreTranslation,
+    restoreSummary,
+  ]);
+
+  const handleLoadSession = restoreSessionToWorkspace;
+
+  // On first visit/refresh, reopen the most recent saved session (hydrating
+  // its saved translation/summary so no LLM calls are made just to view it).
+  useEffect(() => {
+    if (historyLoading || historyAutoLoadedRef.current) return;
+    historyAutoLoadedRef.current = true;
+    if (isRecording || sessions.length === 0) return;
+    if (transcript.trim() || transcriptMessages.length > 0) return;
+    restoreSessionToWorkspace(sessions[0]);
+  }, [historyLoading, sessions, isRecording, transcript, transcriptMessages, restoreSessionToWorkspace]);
+
+  const handleRenameSession = useCallback(async (id: string, title: string) => {
+    try {
+      await renameSession(id, title);
+    } catch (err) {
+      console.error('[Page] Failed to rename session:', err);
+    }
+  }, [renameSession]);
 
   const handleDeleteSession = useCallback(async (id: string) => {
     try {
@@ -490,6 +541,20 @@ export default function Home() {
       console.error('[Page] Failed to delete session:', err);
     }
   }, [removeSession, clearTranscript, clearTranslation, clearSummary]);
+
+  const handleClearAllHistory = useCallback(async () => {
+    try {
+      await clearHistory();
+      activeSessionIdRef.current = null;
+      activeSessionKindRef.current = 'live';
+      clearFileError();
+      clearTranscript();
+      clearTranslation();
+      clearSummary();
+    } catch (err) {
+      console.error('[Page] Failed to clear session history:', err);
+    }
+  }, [clearHistory, clearFileError, clearTranscript, clearTranslation, clearSummary]);
 
   const handleTranslationClear = useCallback(() => {
     clearTranslation();
@@ -550,6 +615,8 @@ export default function Home() {
             isRecording={isRecording}
             onLoad={handleLoadSession}
             onDelete={handleDeleteSession}
+            onRename={handleRenameSession}
+            onClearAll={handleClearAllHistory}
           />
         </section>
 

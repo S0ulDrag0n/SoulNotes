@@ -87,6 +87,10 @@ export function useGamification(callbacks?: GamificationCallbacks): UseGamificat
     totalReviews: 0,
     totalConversations: 0,
     totalMinutesPracticed: 0,
+    totalPronunciationAttempts: 0,
+    totalPronunciationMastered: 0,
+    totalPronunciationSessions: 0,
+    pronunciationAverageScore: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
   }), []);

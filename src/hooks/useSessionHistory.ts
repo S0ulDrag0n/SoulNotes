@@ -58,6 +58,21 @@ export function useSessionHistory() {
     return record;
   }, []);
 
+  const rename = useCallback(async (id: string, title: string): Promise<void> => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const db = await getSessionDB();
+    const existing = await db.get(id);
+    if (!existing) return;
+    const updated: TranscriptSessionRecord = {
+      ...existing,
+      title: trimmed,
+      updatedAt: new Date().toISOString(),
+    };
+    await db.put(updated);
+    setSessions((prev) => prev.map((s) => (s.id === id ? updated : s)));
+  }, []);
+
   const remove = useCallback(async (id: string): Promise<void> => {
     const db = await getSessionDB();
     await db.delete(id);
@@ -70,5 +85,5 @@ export function useSessionHistory() {
     setSessions([]);
   }, []);
 
-  return { sessions, isLoading, error, refresh, persist, remove, clear };
+  return { sessions, isLoading, error, refresh, persist, rename, remove, clear };
 }

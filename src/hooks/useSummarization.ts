@@ -10,6 +10,8 @@ export interface UseSummarizationReturn {
   triggerSummarize: (text: string) => void;
   /** Clear the summary, cancel any pending debounce, and forget the last text. */
   clearSummary: () => void;
+  /** Hydrate a saved summary (history load) without re-summarizing it. */
+  restoreSummary: (summary: string, inputText?: string) => void;
 }
 
 // ---------------------------------------------------------------------
@@ -83,6 +85,20 @@ export function useSummarization(): UseSummarizationReturn {
     setIsSummarizing(false);
   }, []);
 
+  const restoreSummary = useCallback((nextSummary: string, inputText?: string) => {
+    if (summarizeDebounceRef.current) {
+      clearTimeout(summarizeDebounceRef.current);
+      summarizeDebounceRef.current = null;
+    }
+    summarizeSeqRef.current += 1;
+    const trimmed = nextSummary.trim();
+    setSummary(trimmed);
+    setIsSummarizing(false);
+    // Only suppress the next summarize call when a saved summary exists;
+    // otherwise let the page effect generate one for the loaded transcript.
+    lastSummarizedTextRef.current = trimmed && inputText !== undefined ? inputText : '';
+  }, []);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -97,5 +113,6 @@ export function useSummarization(): UseSummarizationReturn {
     isSummarizing,
     triggerSummarize,
     clearSummary,
+    restoreSummary,
   };
 }

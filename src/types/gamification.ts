@@ -17,6 +17,11 @@ export interface UserProgress {
   totalReviews: number;
   totalConversations: number;
   totalMinutesPracticed: number;
+  // Pronunciation practice (optional for legacy rows)
+  totalPronunciationAttempts?: number;
+  totalPronunciationMastered?: number;
+  totalPronunciationSessions?: number;
+  pronunciationAverageScore?: number;
   
   // Timestamps
   createdAt: Date;
@@ -97,6 +102,8 @@ export const XP_VALUES = {
   STREAK_BONUS: 2,  // per streak day
   CONVERSATION_MINUTE: 20,
   NEW_WORD: 15,
+  PRONUNCIATION_ATTEMPT: 10,
+  PRONUNCIATION_MASTERED: 10,
   ACHIEVEMENT_BONUS: 50,
 } as const;
 

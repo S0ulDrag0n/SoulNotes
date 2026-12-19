@@ -258,4 +258,35 @@ describe('useTranslation', () => {
       nowSpy.mockRestore();
     }
   });
+
+  it('restoreTranslation hydrates saved text and skips re-translating the same transcript', async () => {
+    const { result } = renderTranslation();
+    act(() =>
+      result.current.restoreTranslation(
+        'Saved translation',
+        [{ id: 't1', text: 'Saved translation', timestamp: new Date(1000) }],
+        'hello world',
+        'zh-CN|en',
+      ),
+    );
+
+    expect(result.current.translation).toBe('Saved translation');
+    expect(result.current.translationMessages).toHaveLength(1);
+
+    act(() => result.current.triggerTranslate('hello world'));
+    await flush();
+    expect(h.translateMock).not.toHaveBeenCalled();
+
+    act(() => result.current.triggerTranslate('hello world again'));
+    await flush();
+    expect(h.translateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('restoreTranslation with empty text allows the transcript to be translated', async () => {
+    const { result } = renderTranslation();
+    act(() => result.current.restoreTranslation('', [], 'hello'));
+    act(() => result.current.triggerTranslate('hello'));
+    await flush();
+    expect(h.translateMock).toHaveBeenCalledTimes(1);
+  });
 });

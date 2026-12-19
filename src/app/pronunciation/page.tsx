@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { usePronunciationPractice } from '@/hooks/usePronunciationPractice';
 import type { PronunciationWord, PronunciationAttempt } from '@/types/pronunciation';
 import { HourglassIcon, MicIcon, SquareIcon, TargetIcon, VolumeIcon } from '@/components/icons';
@@ -28,6 +28,7 @@ export default function PronunciationPage() {
     currentWord,
     session,
     error,
+    xpEarned,
     startSession,
     endSession,
     playWord,
@@ -62,14 +63,22 @@ export default function PronunciationPage() {
     }
   }, [isRecording, startRecording, stopRecording]);
 
-  // Cleanup on unmount
+  // Cleanup on UNMOUNT only. Depending on `session` made the cleanup run on
+  // every attempt update, silently ending the active drill after the first
+  // recorded word. Keep latest values in refs behind an empty-dep effect.
+  const sessionRef = useRef(session);
+  const endSessionRef = useRef(endSession);
+  useEffect(() => {
+    sessionRef.current = session;
+    endSessionRef.current = endSession;
+  });
   useEffect(() => {
     return () => {
-      if (session) {
-        endSession();
+      if (sessionRef.current) {
+        endSessionRef.current();
       }
     };
-  }, [session, endSession]);
+  }, []);
 
   return (
     <div className="sn-page">
@@ -141,8 +150,13 @@ export default function PronunciationPage() {
                 <span className="text-sm font-medium text-[var(--sn-ink)]">
                   Word {session ? session.words.findIndex(w => w.word === currentWord?.word) + 1 : 0} of {session?.words.length || 0}
                 </span>
-                <span className="sn-chip sn-chip-accent">
-                  Score: {session?.overallScore || 0}%
+                <span className="flex items-center gap-2">
+                  {xpEarned > 0 && (
+                    <span className="sn-chip sn-chip-ok">+{xpEarned} XP</span>
+                  )}
+                  <span className="sn-chip sn-chip-accent">
+                    Score: {session?.overallScore || 0}%
+                  </span>
                 </span>
               </div>
               <div className="sn-progress">

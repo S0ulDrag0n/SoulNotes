@@ -3,6 +3,10 @@
 import { useState, useCallback, useRef } from 'react';
 import { useTTS } from './useTTS';
 import { getLearningProfileService } from '@/lib/learning-profile-service';
+import {
+  recordPronunciationAttempt,
+  recordPronunciationSession,
+} from '@/lib/gamification-actions';
 import type { 
   PronunciationSession, 
   PronunciationWord, 
@@ -17,6 +21,8 @@ interface UsePronunciationPracticeReturn {
   currentWord: PronunciationWord | null;
   session: PronunciationSession | null;
   error: string | null;
+  /** XP accumulated during the current pronunciation session. */
+  xpEarned: number;
   
   startSession: (language: string, words: string[]) => Promise<void>;
   endSession: () => PronunciationSession;
@@ -35,6 +41,7 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
   const [currentWord, setCurrentWord] = useState<PronunciationWord | null>(null);
   const [session, setSession] = useState<PronunciationSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [xpEarned, setXpEarned] = useState(0);
   
   const { generateAudio, playAudio } = useTTS();
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -64,6 +71,7 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
     setCurrentWord(pronunciationWords[0]);
     wordIndexRef.current = 0;
     setError(null);
+    setXpEarned(0);
   }, []);
 
   const endSession = useCallback((): PronunciationSession => {
@@ -87,6 +95,10 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
     const updateProfile = async () => {
       try {
         const service = await getLearningProfileService();
+        const practice =
+          typeof service.createPracticeSession === 'function'
+            ? await service.createPracticeSession(session.language, 'pronunciation_focus', [])
+            : null;
         for (const word of session.words) {
           const issues = word.attempts.flatMap(a => a.feedback.issues);
           for (const issue of issues) {
@@ -97,14 +109,40 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
             );
           }
         }
+        if (practice && typeof service.endPracticeSession === 'function') {
+          const results = session.words.flatMap((word) =>
+            word.attempts.map((attempt) => ({
+              item: word.word,
+              type: 'pronunciation' as const,
+              correct: attempt.score >= 80,
+              responseTime: 0,
+              difficulty:
+                attempt.score >= 80
+                  ? ('easy' as const)
+                  : attempt.score >= 60
+                    ? ('medium' as const)
+                    : ('hard' as const),
+            })),
+          );
+          await service.endPracticeSession(practice.id, results);
+        }
       } catch (err) {
         console.error('Failed to update learning profile:', err);
       }
     };
     updateProfile();
 
+    const minutes = Math.max(
+      1,
+      Math.round((Date.now() - new Date(session.startedAt).getTime()) / 60000),
+    );
+    void recordPronunciationSession({ minutes, language: session.language }).catch((err) => {
+      console.error('Failed to record pronunciation session:', err);
+    });
+
     setSession(null);
     setCurrentWord(null);
+    setXpEarned(0);
     return endedSession;
   }, [session]);
 
@@ -198,6 +236,16 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
             setSession({ ...session, words: updatedWords });
           }
 
+          // XP / streak / pronunciation stats (mirrors FlashcardReview).
+          void recordPronunciationAttempt({
+            score: feedback.overallScore,
+            language: currentWord.language,
+          })
+            .then((award) => setXpEarned((prev) => prev + award.xp))
+            .catch((err) => {
+              console.error('Failed to record pronunciation XP:', err);
+            });
+
           resolve(attempt);
         } finally {
           setIsAnalyzing(false);
@@ -236,6 +284,7 @@ export function usePronunciationPractice(): UsePronunciationPracticeReturn {
     currentWord,
     session,
     error,
+    xpEarned,
     startSession,
     endSession,
     playWord,

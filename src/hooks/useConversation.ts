@@ -12,6 +12,7 @@ import { isDesktopMode } from '@/utils/platform';
 import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import { toSttLocale } from '@/lib/constants';
 import { tauriConversation } from '@/lib/tauri';
+import { saveConversationSession } from '@/lib/session-db';
 import type {
   ConversationSession,
   ConversationMessage,
@@ -250,6 +251,13 @@ export function useConversation(): UseConversationReturn {
       await addConversationXP(Math.max(1, durationMinutes), endedSession.language);
     } catch (err) {
       console.error('Conversation XP update failed:', err);
+    }
+
+    // Persist the ended conversation for the history panel — best-effort.
+    try {
+      await saveConversationSession(endedSession);
+    } catch (err) {
+      console.warn('Conversation history save failed:', err);
     }
     
     setCurrentSession(null);

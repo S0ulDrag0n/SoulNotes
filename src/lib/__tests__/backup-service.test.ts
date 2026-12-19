@@ -28,16 +28,19 @@ type BackupService = Awaited<ReturnType<typeof import('@/lib/backup-service').ge
 let vocab: Awaited<ReturnType<typeof import('@/lib/vocabulary-db').getVocabularyDB>>;
 let gami: Awaited<ReturnType<typeof import('@/lib/gamification-db').getGamificationDB>>;
 let profileSvc: Awaited<ReturnType<typeof import('@/lib/learning-profile-service').getLearningProfileService>>;
+let sessionDb: Awaited<ReturnType<typeof import('@/lib/session-db').getSessionDB>>;
 let backup: BackupService;
 
 async function bindFreshServices() {
   const v = await import('@/lib/vocabulary-db');
   const g = await import('@/lib/gamification-db');
   const l = await import('@/lib/learning-profile-service');
+  const s = await import('@/lib/session-db');
   const b = await import('@/lib/backup-service');
   vocab = await v.getVocabularyDB();
   gami = await g.getGamificationDB();
   profileSvc = await l.getLearningProfileService();
+  sessionDb = await s.getSessionDB();
   backup = await b.getBackupService();
 }
 
@@ -122,6 +125,49 @@ async function seed() {
   await gami.saveUserProgress(progressFixture);
   await gami.saveAchievements([achievementFixture]);
   await profileSvc.createProfile('es');
+  await sessionDb.put({
+    id: 'session-1',
+    title: 'Saved meeting',
+    kind: 'live',
+    createdAt: '2026-01-01T10:00:00.000Z',
+    updatedAt: '2026-01-01T10:05:00.000Z',
+    sourceLanguage: 'en',
+    targetLanguage: 'es',
+    transcript: 'Hello team',
+    transcriptMessages: [
+      { id: 'm1', text: 'Hello team', timestamp: '2026-01-01T10:00:01.000Z', source: 'mic' },
+    ],
+    translation: 'Hola equipo',
+    translationMessages: [],
+    summary: 'A greeting.',
+  });
+  await sessionDb.putConversation({
+    id: 'convo-1',
+    title: 'Ordering coffee',
+    language: 'es',
+    scenario: 'travel_restaurant',
+    difficulty: 'beginner',
+    startedAt: '2026-01-02T09:00:00.000Z',
+    endedAt: '2026-01-02T09:05:00.000Z',
+    messages: [
+      {
+        id: 'cm1',
+        role: 'user',
+        content: 'Un café por favor',
+        timestamp: '2026-01-02T09:00:10.000Z',
+      },
+    ],
+    analytics: {
+      totalMessages: 1,
+      userMessages: 1,
+      averageResponseLength: 16,
+      correctionsCount: 0,
+      vocabularyIntroduced: 0,
+      fluencyScore: 90,
+      grammarAccuracy: 92,
+      vocabularyDiversity: 88,
+    },
+  });
 }
 
 function toFile(blob: Blob): File {
@@ -145,11 +191,13 @@ describe('backup-service', () => {
       expect(names).toEqual(
         [
           'achievements.json',
+          'conversationSessions.json',
           'decks.json',
           'flashcards.json',
           'items.json',
           'metadata.json',
           'profiles.json',
+          'sessions.json',
           'settings.json',
           'userProgress.json',
         ].sort()
@@ -198,6 +246,8 @@ describe('backup-service', () => {
         flashcardsRestored: 1,
         userProgressRestored: true,
         achievementsRestored: 1,
+        sessionsRestored: 1,
+        conversationSessionsRestored: 1,
       });
 
       // The part that used to be silently skipped (store.add threw
@@ -222,9 +272,13 @@ describe('backup-service', () => {
       const result = await backup.restoreBackup(toFile(blob));
 
       expect(result.success).toBe(true);
+      expect(result.sessionsRestored).toBe(1);
+      expect(result.conversationSessionsRestored).toBe(1);
       expect((await vocab.getDecks()).map(d => d.id)).toEqual(['deck-1']);
       expect((await vocab.getItems('deck-1')).map(i => i.word).sort()).toEqual(['gato', 'manzana']);
       expect((await vocab.getAllFlashcards()).map(c => c.id)).toEqual(['card-1']);
+      expect((await sessionDb.getAll()).map(s => s.id)).toEqual(['session-1']);
+      expect((await sessionDb.getAllConversations()).map(s => s.id)).toEqual(['convo-1']);
     });
 
     it('restores settings into localStorage', async () => {

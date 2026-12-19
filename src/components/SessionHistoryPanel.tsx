@@ -6,6 +6,7 @@ import {
   AudioLinesIcon,
   ChevronDownIcon,
   ClockIcon,
+  PencilIcon,
   TrashIcon,
 } from '@/components/icons';
 import { SourceBadge } from '@/components/SourceBadge';
@@ -18,6 +19,8 @@ export interface SessionHistoryPanelProps {
   isRecording?: boolean;
   onLoad?: (session: TranscriptSessionRecord) => void;
   onDelete?: (id: string) => void;
+  onRename?: (id: string, title: string) => void;
+  onClearAll?: () => void;
 }
 
 function formatSessionDate(iso: string): string {
@@ -43,10 +46,40 @@ export function SessionHistoryPanel({
   isRecording = false,
   onLoad,
   onDelete,
+  onRename,
+  onClearAll,
 }: SessionHistoryPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredSessions = normalizedQuery
+    ? sessions.filter((session) =>
+        [
+          session.title,
+          session.kind,
+          session.transcript,
+          session.translation,
+          session.summary,
+          ...session.transcriptMessages.map((m) => m.text),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedQuery),
+      )
+    : sessions;
+
+  const submitRename = (id: string) => {
+    const trimmed = editTitle.trim();
+    if (trimmed) onRename?.(id, trimmed);
+    setEditingId(null);
+    setEditTitle('');
+  };
 
   return (
     <div className="sn-card sn-card-pad" data-testid="session-history-panel">
@@ -89,9 +122,55 @@ export function SessionHistoryPanel({
               appear here automatically.
             </p>
           ) : (
-            sessions.map((session) => {
+            <>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label="Search sessions"
+                placeholder="Search old conversations…"
+                className="sn-input w-full sm:max-w-xs"
+              />
+              {onClearAll && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmClearAll) {
+                      onClearAll();
+                      setConfirmClearAll(false);
+                      setExpandedId(null);
+                      setEditingId(null);
+                    } else {
+                      setConfirmClearAll(true);
+                    }
+                  }}
+                  disabled={isRecording}
+                  className="sn-btn sn-btn-danger sn-btn-sm"
+                  title={isRecording ? 'Stop recording to clear history' : 'Delete all saved sessions'}
+                >
+                  <TrashIcon size={14} />
+                  {confirmClearAll ? 'Confirm clear all' : 'Clear all'}
+                </button>
+              )}
+              {confirmClearAll && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="sn-btn sn-btn-ghost sn-btn-sm"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            {filteredSessions.length === 0 ? (
+              <p className="sn-muted text-sm">No matching sessions.</p>
+            ) : (
+            filteredSessions.map((session) => {
               const isExpanded = expandedId === session.id;
               const isConfirming = confirmDeleteId === session.id;
+              const isEditing = editingId === session.id;
               return (
                 <div
                   key={session.id}
@@ -103,6 +182,10 @@ export function SessionHistoryPanel({
                     onClick={() => {
                       setExpandedId((prev) => (prev === session.id ? null : session.id));
                       setConfirmDeleteId(null);
+                      if (editingId === session.id) {
+                        setEditingId(null);
+                        setEditTitle('');
+                      }
                     }}
                     aria-expanded={isExpanded}
                     className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
@@ -136,6 +219,44 @@ export function SessionHistoryPanel({
 
                   {isExpanded && (
                     <div className="flex flex-col gap-4 border-t border-[var(--sn-border)] px-4 py-4">
+                      {isEditing && (
+                        <form
+                          className="flex flex-wrap items-center gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            submitRename(session.id);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            value={editTitle}
+                            onChange={(event) => setEditTitle(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape') {
+                                setEditingId(null);
+                                setEditTitle('');
+                              }
+                            }}
+                            aria-label="Session title"
+                            autoFocus
+                            maxLength={120}
+                            className="sn-input min-w-0 flex-1 sm:max-w-xs"
+                          />
+                          <button type="submit" className="sn-btn sn-btn-primary sn-btn-sm">
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(null);
+                              setEditTitle('');
+                            }}
+                            className="sn-btn sn-btn-ghost sn-btn-sm"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      )}
                       <section>
                         <h3 className="sn-label">Transcript</h3>
                         <div className="mt-2 flex flex-col gap-2">
@@ -191,6 +312,21 @@ export function SessionHistoryPanel({
                         >
                           Load
                         </button>
+                        {onRename && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(session.id);
+                              setEditTitle(session.title);
+                            }}
+                            disabled={isRecording}
+                            className="sn-btn sn-btn-ghost sn-btn-sm"
+                            title={isRecording ? 'Stop recording to rename a session' : 'Rename this session'}
+                          >
+                            <PencilIcon size={14} />
+                            Rename
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -224,6 +360,8 @@ export function SessionHistoryPanel({
                 </div>
               );
             })
+            )}
+            </>
           )}
         </div>
       )}

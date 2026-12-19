@@ -124,6 +124,57 @@ describe('session-db', () => {
     expect(await db.getAll()).toEqual([]);
   });
 
+  it('builds and stores AI conversation partner sessions', async () => {
+    const { getSessionDB, buildConversationSessionRecord } = await freshModule();
+    const record = buildConversationSessionRecord({
+      id: 'convo-1',
+      language: 'es',
+      scenario: 'travel_restaurant',
+      difficulty: 'beginner',
+      startedAt: new Date('2026-01-02T09:00:00Z'),
+      endedAt: new Date('2026-01-02T09:05:00Z'),
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          content: '  Un café por favor  ',
+          timestamp: new Date('2026-01-02T09:00:10Z'),
+        },
+        {
+          id: 'm2',
+          role: 'assistant',
+          content: 'Claro',
+          timestamp: new Date('2026-01-02T09:00:20Z'),
+          corrections: [
+            { type: 'grammar', original: 'a', corrected: 'b', explanation: 'x', severity: 'minor' },
+          ],
+        },
+      ],
+      analytics: {
+        totalMessages: 2,
+        userMessages: 1,
+        averageResponseLength: 5,
+        correctionsCount: 1,
+        vocabularyIntroduced: 1,
+        fluencyScore: 80,
+        grammarAccuracy: 81,
+        vocabularyDiversity: 82,
+      },
+    });
+    expect(record.title).toBe('Un café por favor');
+    expect(record.messages[0].timestamp).toBe('2026-01-02T09:00:10.000Z');
+    expect(record.messages[1].corrections).toHaveLength(1);
+
+    const db = await getSessionDB();
+    await db.putConversation({ ...record, startedAt: '2026-01-01T00:00:00.000Z' });
+    await db.putConversation({ ...record, id: 'convo-2', startedAt: '2026-01-03T00:00:00.000Z' });
+    expect((await db.getAllConversations()).map((s) => s.id)).toEqual(['convo-2', 'convo-1']);
+    await db.deleteConversation('convo-2');
+    expect((await db.getAllConversations()).map((s) => s.id)).toEqual(['convo-1']);
+    await db.clearConversations();
+    expect(await db.getAllConversations()).toEqual([]);
+  });
+
   it('converts saved messages back to live Date-backed messages', async () => {
     const { sessionMessagesToLive } = await freshModule();
     const live = sessionMessagesToLive({

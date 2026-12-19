@@ -157,4 +157,31 @@ describe('useSummarization', () => {
     expect(result.current.summary).toBe('');
     expect(result.current.isSummarizing).toBe(false);
   });
+
+  it('restoreSummary hydrates saved text and skips re-summarizing the same input', async () => {
+    const { result } = renderHook(() => useSummarization());
+
+    act(() => result.current.restoreSummary('Saved summary.', 'saved transcript'));
+    expect(result.current.summary).toBe('Saved summary.');
+    expect(result.current.isSummarizing).toBe(false);
+
+    act(() => result.current.triggerSummarize('saved transcript'));
+    await advance(600);
+    expect(h.summarizeMock).not.toHaveBeenCalled();
+
+    // A later change still summarizes normally.
+    act(() => result.current.triggerSummarize('saved transcript plus more'));
+    await advance(500);
+    await act(async () => {});
+    expect(h.summarizeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('restoreSummary with empty text lets the same input be summarized', async () => {
+    const { result } = renderHook(() => useSummarization());
+    act(() => result.current.restoreSummary('', 'saved transcript'));
+    act(() => result.current.triggerSummarize('saved transcript'));
+    await advance(500);
+    await act(async () => {});
+    expect(h.summarizeMock).toHaveBeenCalledTimes(1);
+  });
 });

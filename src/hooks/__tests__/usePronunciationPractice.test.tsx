@@ -23,6 +23,10 @@ const h = vi.hoisted(() => ({
   generateAudio: vi.fn(),
   playAudio: vi.fn(),
   recordPronunciationIssue: vi.fn(),
+  createPracticeSession: vi.fn(),
+  endPracticeSession: vi.fn(),
+  recordPronunciationAttempt: vi.fn(),
+  recordPronunciationSession: vi.fn(),
 }));
 
 vi.mock('../useTTS', () => ({
@@ -32,7 +36,14 @@ vi.mock('../useTTS', () => ({
 vi.mock('@/lib/learning-profile-service', () => ({
   getLearningProfileService: async () => ({
     recordPronunciationIssue: (...args: unknown[]) => h.recordPronunciationIssue(...args),
+    createPracticeSession: (...args: unknown[]) => h.createPracticeSession(...args),
+    endPracticeSession: (...args: unknown[]) => h.endPracticeSession(...args),
   }),
+}));
+
+vi.mock('@/lib/gamification-actions', () => ({
+  recordPronunciationAttempt: (...args: unknown[]) => h.recordPronunciationAttempt(...args),
+  recordPronunciationSession: (...args: unknown[]) => h.recordPronunciationSession(...args),
 }));
 
 class FakeMediaRecorder {
@@ -93,6 +104,10 @@ beforeEach(() => {
   h.generateAudio.mockResolvedValue('audio-bytes');
   h.playAudio.mockResolvedValue(undefined);
   h.recordPronunciationIssue.mockResolvedValue(undefined);
+  h.createPracticeSession.mockResolvedValue({ id: 'practice-1' });
+  h.endPracticeSession.mockResolvedValue(undefined);
+  h.recordPronunciationAttempt.mockResolvedValue({ xp: 28, level: 2, leveledUp: false, streak: 1 });
+  h.recordPronunciationSession.mockResolvedValue(undefined);
 
   createURLSpy = vi.fn(() => 'blob:recording');
   (URL as unknown as Record<string, unknown>).createObjectURL = createURLSpy;
@@ -208,6 +223,11 @@ describe('usePronunciationPractice', () => {
     expect(result.current.isRecording).toBe(false);
     expect(result.current.isAnalyzing).toBe(false);
     expect(createURLSpy).toHaveBeenCalled(); // replay URL made from the blob
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(h.recordPronunciationAttempt).toHaveBeenCalledWith({ score: 85, language: 'es' });
+    expect(result.current.xpEarned).toBe(28);
   });
 
   it('a weak take (< 80) is not mastered and its issues flow into the learning profile at endSession', async () => {
@@ -231,6 +251,15 @@ describe('usePronunciationPractice', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(h.recordPronunciationIssue).toHaveBeenCalledWith('es', 'expected sound', 'perro');
+    expect(h.createPracticeSession).toHaveBeenCalledWith('es', 'pronunciation_focus', []);
+    expect(h.endPracticeSession).toHaveBeenCalledWith(
+      'practice-1',
+      [expect.objectContaining({ item: 'perro', type: 'pronunciation', correct: false })],
+    );
+    expect(h.recordPronunciationSession).toHaveBeenCalledWith({
+      minutes: expect.any(Number),
+      language: 'es',
+    });
     expect(result.current.session).toBeNull();
   });
 

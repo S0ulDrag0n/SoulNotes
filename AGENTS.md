@@ -136,12 +136,24 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   then client value after hydration). Direct calls in `AppHeader`, home,
   conversation, `SttHealthBadge` made desktop controls appear only on the
   client and aborted hydration with React #418.
-- **Session history:** IndexedDB DB `soulnotes-sessions`
-  (`src/lib/session-db.ts`), `useSessionHistory`, and a debounced (600ms)
-  autosave in `src/app/page.tsx` covering live recordings + uploaded files.
-  `SessionHistoryPanel` (collapsed by default) expands each saved session's
-  source-tagged transcript, translation, and summary; Load restores languages
-  and imports the transcript into the workspace, Delete is two-click confirm.
+- **Session history:** IndexedDB DB `soulnotes-sessions` (v2: `sessions` +
+  `conversationSessions` stores, `src/lib/session-db.ts`), `useSessionHistory`,
+  and a debounced (600ms) autosave in `src/app/page.tsx` covering live
+  recordings + uploaded files. `SessionHistoryPanel` (collapsed by default)
+  supports search, inline rename, clear-all, expandable source-tagged details,
+  Load (hydrates saved translation/summary without re-calling the LLM; restores
+  languages) and two-click Delete; the latest session auto-reopens on refresh.
+  AI Conversation Partner sessions save on `endSession` and appear in
+  `ConversationHistoryPanel` on `/conversation`. Backup ZIPs include/restore
+  `sessions.json` + `conversationSessions.json`.
+- **Pronunciation + gamification:** `src/lib/gamification-actions.ts` awards
+  pronunciation attempt XP (`XP_VALUES.PRONUNCIATION_ATTEMPT` + quality +
+  mastery bonus), updates daily streak/language progress/pronunciation averages
+  + session minutes; `usePronunciationPractice` records learning-profile
+  practice sessions too; `/dashboard` has `PronunciationCard` (score, attempts,
+  mastered, practice link). Keep the pronunciation page's unmount cleanup on an
+  empty-dep effect — depending on `session` used to end the drill after each
+  attempt.
 - **File transcription:** `CapturePanel` drop zone + file picker →
   `useFileTranscription` → `src/lib/stt/file-transcription.ts` decodes via
   `AudioContext.decodeAudioData`, mixes mono/16kHz PCM, segments ≤25s at quiet
@@ -150,10 +162,11 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `useMultiSourceTranscription.importTranscript()` with `source: 'file'`.
   Limits: 100 MB / 30 min. `src-tauri/tauri.conf.json` sets
   `dragDropEnabled: false` so HTML5 drop works in the Tauri WebView.
-- **Desktop releases:** `.github/workflows/release.yml` (Windows runner) builds
-  on `v*` tags or manual dispatch, uploads artifacts, and attaches
-  `SoulNotes.exe`, MSI/NSIS installers, and `SHA256SUMS.txt` to the GitHub
-  Release.
+- **Desktop releases:** `.github/workflows/release.yml` (Windows runner) runs
+  on `v*` tags or manual dispatch, verifies tag ⇄ `package.json` ⇄
+  `src-tauri/tauri.conf.json`, runs Vitest, builds, uploads artifacts, and
+  attaches `SoulNotes.exe`, MSI/NSIS installers, and `SHA256SUMS.txt` to the
+  GitHub Release.
 
 ## Config model (important)
 
@@ -247,7 +260,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-19)
 
-- `npx vitest run`: 105 files, 1166 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 108 files, 1183 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

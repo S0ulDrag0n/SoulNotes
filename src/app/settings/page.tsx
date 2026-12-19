@@ -168,6 +168,8 @@ export default function SettingsPage() {
               <li>Flashcards restored: {restoreResult.flashcardsRestored}</li>
               <li>User progress restored: {restoreResult.userProgressRestored ? 'Yes' : 'No'}</li>
               <li>Achievements restored: {restoreResult.achievementsRestored}</li>
+              <li>Session history restored: {restoreResult.sessionsRestored}</li>
+              <li>Conversation history restored: {restoreResult.conversationSessionsRestored}</li>
               <li>Settings restored: {restoreResult.settingsRestored ? 'Yes' : 'No'}</li>
             </ul>
             {restoreResult.errors.length > 0 && (
@@ -230,7 +232,7 @@ export default function SettingsPage() {
             <div>
               <h3 className="sn-h3 mb-1">Backup</h3>
               <p className="mb-3 text-sm sn-muted">
-                Download a complete backup of your data including profiles, vocabulary, flashcards, and progress.
+                Download a complete backup of your data including profiles, vocabulary, flashcards, progress, and session history.
               </p>
               <button
                 type="button"

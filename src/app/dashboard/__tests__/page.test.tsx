@@ -36,6 +36,9 @@ vi.mock('@/components/LearningProfileCard', () => ({
 vi.mock('@/components/PracticeRecommendations', () => ({
   PracticeRecommendations: () => <div data-testid="recommendations" />,
 }));
+vi.mock('@/components/PronunciationCard', () => ({
+  PronunciationCard: () => <div data-testid="pronunciation" />,
+}));
 vi.mock('@/components/WeeklyProgressChart', () => ({
   WeeklyProgressChart: ({ data }: { data: unknown[] }) => (
     <div data-testid="chart">{data.length}</div>

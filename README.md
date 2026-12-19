@@ -8,7 +8,7 @@ Real-time speech transcription, translation, and summarization application.
 
 - **Live Speech Recognition** - Capture audio from your microphone in real-time
 - **File Transcription** - Drop in an audio or video file (WAV, MP3, M4A, MP4, WebM…) to transcribe it
-- **Session History** - Past transcripts, translations, and summaries persist locally and reopen from a history panel
+- **Session History** - Past transcripts, translations, summaries, and AI conversation sessions persist locally; search, rename, reopen, delete, and back them up
 - **Real-time Translation** - Translate speech on-the-fly as you speak
 - **Automatic Summarization** - Get structured meeting notes automatically
 - **AI Conversation Partner** - Practice conversations with an AI partner in your target language
@@ -71,9 +71,11 @@ The build process:
 ### Releases (CI)
 
 Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml` on a Windows
-runner: it builds the Tauri bundles, uploads `SoulNotes.exe` + the MSI/NSIS
-installers as workflow artifacts, and attaches them (plus `SHA256SUMS.txt`) to
-the GitHub Release. The workflow can also be run manually (`workflow_dispatch`).
+runner: it verifies the tag matches `package.json` / `src-tauri/tauri.conf.json`,
+runs the test suite, builds the Tauri bundles, uploads `SoulNotes.exe` + the
+MSI/NSIS installers as workflow artifacts, and attaches them (plus
+`SHA256SUMS.txt`) to the GitHub Release. The workflow can also be run manually
+(`workflow_dispatch`, artifacts only).
 
 ## LLM Providers
 

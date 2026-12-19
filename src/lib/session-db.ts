@@ -3,7 +3,9 @@
 
 import { openDatabase } from './idb';
 import type { TranscriptMessage } from '@/hooks/useRealtimeTranscription';
+import type { ConversationSession } from '@/types/conversation';
 import type {
+  SavedConversationSessionRecord,
   SavedTranslationMessage,
   SavedTranscriptMessage,
   SessionKind,
@@ -12,8 +14,9 @@ import type {
 } from '@/types/session';
 
 const DB_NAME = 'soulnotes-sessions';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'sessions';
+const CONVERSATION_STORE = 'conversationSessions';
 
 export class SessionDatabase {
   private db: IDBDatabase | null = null;
@@ -23,6 +26,10 @@ export class SessionDatabase {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
         store.createIndex('createdAt', 'createdAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(CONVERSATION_STORE)) {
+        const store = db.createObjectStore(CONVERSATION_STORE, { keyPath: 'id' });
+        store.createIndex('startedAt', 'startedAt', { unique: false });
       }
     });
   }
@@ -79,6 +86,60 @@ export class SessionDatabase {
     const db = this.ensureDb();
     return new Promise((resolve, reject) => {
       const request = db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME).clear();
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  // --- AI Conversation Partner sessions ------------------------------------
+
+  async getAllConversations(): Promise<SavedConversationSessionRecord[]> {
+    const db = this.ensureDb();
+    return new Promise((resolve, reject) => {
+      const request = db
+        .transaction(CONVERSATION_STORE, 'readonly')
+        .objectStore(CONVERSATION_STORE)
+        .getAll();
+      request.onsuccess = () => {
+        const rows = (request.result as SavedConversationSessionRecord[]).slice();
+        rows.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+        resolve(rows);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async putConversation(record: SavedConversationSessionRecord): Promise<void> {
+    const db = this.ensureDb();
+    return new Promise((resolve, reject) => {
+      const request = db
+        .transaction(CONVERSATION_STORE, 'readwrite')
+        .objectStore(CONVERSATION_STORE)
+        .put(record);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async deleteConversation(id: string): Promise<void> {
+    const db = this.ensureDb();
+    return new Promise((resolve, reject) => {
+      const request = db
+        .transaction(CONVERSATION_STORE, 'readwrite')
+        .objectStore(CONVERSATION_STORE)
+        .delete(id);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async clearConversations(): Promise<void> {
+    const db = this.ensureDb();
+    return new Promise((resolve, reject) => {
+      const request = db
+        .transaction(CONVERSATION_STORE, 'readwrite')
+        .objectStore(CONVERSATION_STORE)
+        .clear();
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error);
     });
@@ -202,4 +263,40 @@ export function sessionMessagesToLive(record: TranscriptSessionRecord): Transcri
     ...(m.source ? { source: m.source } : {}),
     isStreaming: false,
   }));
+}
+
+export function buildConversationSessionRecord(
+  session: ConversationSession,
+): SavedConversationSessionRecord {
+  const messages = session.messages.map((m) => ({
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    ...(m.translation ? { translation: m.translation } : {}),
+    timestamp: toIso(m.timestamp),
+    ...(m.corrections?.length ? { corrections: m.corrections } : {}),
+    ...(m.vocabulary?.length ? { vocabulary: m.vocabulary } : {}),
+  }));
+  const firstUser = messages.find((m) => m.role === 'user' && m.content.trim())?.content?.trim();
+  const titleSource = firstUser || session.scenario.replace(/_/g, ' ');
+  const singleLine = titleSource.replace(/\s+/g, ' ').trim();
+  const title = singleLine.length > 64 ? `${singleLine.slice(0, 61).trimEnd()}…` : singleLine;
+  return {
+    id: session.id,
+    title,
+    language: session.language,
+    scenario: session.scenario,
+    difficulty: session.difficulty,
+    startedAt: toIso(session.startedAt),
+    endedAt: session.endedAt ? toIso(session.endedAt) : null,
+    messages,
+    analytics: { ...session.analytics },
+  };
+}
+
+/** Persist one ended conversation session (idempotent by id). */
+export async function saveConversationSession(session: ConversationSession): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await getSessionDB();
+  await db.putConversation(buildConversationSessionRecord(session));
 }

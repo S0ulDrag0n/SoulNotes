@@ -67,6 +67,56 @@ describe('SessionHistoryPanel', () => {
     expect(onDelete).toHaveBeenCalledWith('s1');
   });
 
+  it('filters sessions by search query across transcript/translation/summary', () => {
+    const first = session({ id: 's1', title: 'Alpha sync' });
+    const second = session({
+      id: 's2',
+      title: 'Beta review',
+      transcript: 'Completely different',
+      transcriptMessages: [{ id: 'm2', text: 'Completely different', timestamp: '2026-12-19T11:00:00Z' }],
+      translation: 'Algo distinto',
+      summary: 'Other summary',
+    });
+    render(<SessionHistoryPanel sessions={[first, second]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
+    fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'beta' } });
+
+    expect(screen.getByText('Beta review')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha sync')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'distinto' } });
+    expect(screen.getByText('Beta review')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'zzz' } });
+    expect(screen.getByText('No matching sessions.')).toBeInTheDocument();
+  });
+
+  it('renames a session inline and clears all history with confirmation', () => {
+    const onRename = vi.fn();
+    const onClearAll = vi.fn();
+    render(
+      <SessionHistoryPanel
+        sessions={[session()]}
+        onRename={onRename}
+        onClearAll={onClearAll}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Rename/i }));
+    const input = screen.getByLabelText('Session title');
+    fireEvent.change(input, { target: { value: 'Renamed sync' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onRename).toHaveBeenCalledWith('s1', 'Renamed sync');
+
+    fireEvent.click(screen.getByRole('button', { name: /Clear all/i }));
+    expect(onClearAll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm clear all/i }));
+    expect(onClearAll).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an empty state and disables actions while recording', () => {
     const { rerender } = render(<SessionHistoryPanel sessions={[]} />);
     fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
