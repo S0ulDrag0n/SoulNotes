@@ -1,6 +1,6 @@
 // Vitest globals are available - no explicit imports needed
 import { renderHook, act } from '@testing-library/react';
-import { useTauriAudioCapture, type AudioChunkEvent } from '../useTauriAudioCapture';
+import { useTauriAudioCapture, mixInt16, type AudioChunkEvent } from '../useTauriAudioCapture';
 
 // ---------------------------------------------------------------------------
 // useTauriAudioCapture is the desktop capture path: Tauri events carry raw
@@ -277,7 +277,24 @@ describe('useTauriAudioCapture', () => {
       expect(source).toBe('mixed');
       expect(rate).toBe(24000);
       expect(combined).toHaveLength(1024);
-      expect(combined[0]).toBe(24574); // 0.5->16383 + 0.25->8191
+      // Mic chunk is loud (gain 1); while mic speech is active the system
+      // chunk is ducked to 50%: 16383 + round(8191 * 0.5) = 20479.
+      expect(combined[0]).toBe(20479);
+    });
+
+    it('boosts quiet mic speech and ducks speaker output so the mic stays audible', () => {
+      const mic = new Int16Array(1024).fill(400); // quiet speech RMS
+      const system = new Int16Array(1024).fill(6000); // loud speakers
+      const mixed = mixInt16(mic, system);
+      // mic gain = min(4, 6000/400) = 4 -> 1600; system ducked 0.5 -> 3000.
+      expect(mixed[0]).toBe(4600);
+    });
+
+    it('passes speakers at full level when the mic is only room noise', () => {
+      const mic = new Int16Array(1024).fill(50); // below speech threshold
+      const system = new Int16Array(1024).fill(1000);
+      const mixed = mixInt16(mic, system);
+      expect(mixed[0]).toBe(1050);
     });
 
     it('dual mode still emits a single active source after the grace window', async () => {

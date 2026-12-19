@@ -40,9 +40,11 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   and coalesces 1024 samples (~43ms) before VAD/live. Default desktop capture
   mode is `microphone` like web (dual only when saved/selected). Dual mode
   mixes mic+system chunks sample-aligned in `useTauriAudioCapture` (never
-  concatenate both sources into one stream — that garbled/slowed transcription)
-  and the VAD `gateAndSend` chain is serialized (Silero ONNX session is not
-  reentrant: overlap throws "Session already started"/"Session mismatch").
+  concatenate both sources into one stream — that garbled/slowed transcription),
+  with mic-speech AGC (quiet mic boosted up to 4x) + speaker ducking (50% while
+  the mic is speaking so the user's voice isn't masked), and the VAD
+  `gateAndSend` chain is serialized (Silero ONNX session is not reentrant:
+  overlap throws "Session already started"/"Session mismatch").
   External-audio auto-reset reconnect must use `setupExternalTranscription`,
   never the web `setupRealtimeTranscription` (it calls getUserMedia → permission
   popup and duplicates capture).
@@ -214,7 +216,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-18)
 
-- `npx vitest run`: 98 files, 1128 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 98 files, 1130 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

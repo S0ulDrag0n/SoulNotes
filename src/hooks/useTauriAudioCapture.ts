@@ -84,12 +84,35 @@ function takeSamples(buffer: SampleBuffer, count: number): Int16Array | null {
   return out;
 }
 
-/** Sample-aligned sum of mic + system chunks (saturated to int16). */
+/** Below this RMS (~0.011 full-scale) the mic chunk is treated as room noise. */
+const MIC_SPEECH_RMS_THRESHOLD = 350;
+/** Target RMS for quiet mic speech (≈0.18 full-scale). */
+const MIC_SPEECH_TARGET_RMS = 6000;
+
+/**
+ * Sample-aligned mix of mic (a) + system (b) int16 chunks with mic-speech AGC:
+ * quiet microphone speech is boosted up to 4x and loud speaker playback is
+ * ducked to 50% while the mic is speaking, so the user's voice isn't masked by
+ * speaker output in the single mono stream sent to ASR.
+ */
 export function mixInt16(a: Int16Array, b: Int16Array): Int16Array {
-  const out = new Int16Array(a.length);
-  for (let i = 0; i < a.length; i++) {
-    const sum = (a[i] || 0) + (b[i] || 0);
-    out[i] = sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum;
+  const length = a.length;
+  let sumSquares = 0;
+  for (let i = 0; i < length; i++) {
+    const sample = a[i] || 0;
+    sumSquares += sample * sample;
+  }
+  const micRms = length > 0 ? Math.sqrt(sumSquares / length) : 0;
+  const micActive = micRms >= MIC_SPEECH_RMS_THRESHOLD;
+  const micGain = micActive
+    ? Math.min(4, Math.max(1, MIC_SPEECH_TARGET_RMS / micRms))
+    : 1;
+  const systemGain = micActive ? 0.5 : 1;
+
+  const out = new Int16Array(length);
+  for (let i = 0; i < length; i++) {
+    const mixed = Math.round((a[i] || 0) * micGain + (b[i] || 0) * systemGain);
+    out[i] = mixed > 32767 ? 32767 : mixed < -32768 ? -32768 : mixed;
   }
   return out;
 }
