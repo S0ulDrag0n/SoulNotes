@@ -7,6 +7,7 @@ import { isDesktopMode } from '@/utils/platform';
 // DEPRECATED-SPEACHES-COMPAT — client-safe shim module (load-config imports fs).
 import { LEGACY_RUST_AUDIO_MODELS_COMMAND, mapLegacyRustAudioConfig } from '@/lib/deprecated-audio-config';
 import { bootstrapDesktopAudio } from '@/lib/desktop-bootstrap';
+import { isCallDetectionEnabled, setCallDetectionEnabled } from '@/lib/call-detection';
 import type { TauriAppConfig } from '@/lib/tauri';
 import { ChevronDownIcon, XIcon } from './icons';
 import {
@@ -191,6 +192,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showOpenAIToken, setShowOpenAIToken] = useState(false);
   const [showSttToken, setShowSttToken] = useState(false);
+  const [callDetection, setCallDetection] = useState(true);
 
   // Per-provider model state
   const [openaiModelState, setOpenaiModelState] = useState<ProviderModelState>(initialModelState);
@@ -200,6 +202,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   useEffect(() => {
     if (isOpen && isDesktopMode()) {
       loadSettings();
+      setCallDetection(isCallDetectionEnabled());
     }
   }, [isOpen]);
 
@@ -586,6 +589,30 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
           {/* Audio server — always shown */}
           {renderAudioSection()}
+
+          {/* Meetings (desktop call detection prompt; stored as a UI preference) */}
+          <div className="space-y-3">
+            <h3 className="sn-label text-sm">Meetings</h3>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={callDetection}
+                onChange={(e) => {
+                  setCallDetection(e.target.checked);
+                  setCallDetectionEnabled(e.target.checked);
+                }}
+                className="mt-0.5 h-4 w-4 rounded accent-[var(--sn-accent)]"
+              />
+              <span className="text-xs sn-muted">
+                Call detection{' '}
+                <span className="sn-faint">
+                  (show a “start recording?” prompt when another app — Zoom, Teams, a browser
+                  call — starts using your microphone. Nothing is recorded until you click
+                  Start. Applies immediately.)
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
 
         {/* Save message */}

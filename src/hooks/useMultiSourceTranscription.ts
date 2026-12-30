@@ -83,6 +83,23 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
     [isDesktop, mic.clearTranscript, system.clearTranscript],
   );
 
+  // Workspace edits (text corrections, speaker reassignment, merges, deletes)
+  // replace the displayed transcript through the same imported override that
+  // uploads and loaded history use.
+  const setTranscriptMessages = useCallback(
+    (messages: TranscriptMessage[]) => {
+      const normalized = messages.map((m) => ({
+        ...m,
+        timestamp: m.timestamp instanceof Date ? m.timestamp : new Date(m.timestamp),
+        isStreaming: false,
+      }));
+      mic.clearTranscript();
+      if (isDesktop) system.clearTranscript();
+      setImportedMessages(normalized);
+    },
+    [isDesktop, mic.clearTranscript, system.clearTranscript],
+  );
+
   const warmConnection = useCallback(() => {
     mic.warmConnection();
     if (isDesktop) system.warmConnection();
@@ -133,6 +150,7 @@ export function useMultiSourceTranscription(options: UseMultiSourceTranscription
     sendAudioData,
     clearTranscript,
     importTranscript,
+    setTranscriptMessages,
     warmConnection,
     sttDegraded,
     sttLastError,

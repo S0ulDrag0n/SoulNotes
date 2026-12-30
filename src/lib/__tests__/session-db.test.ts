@@ -215,6 +215,49 @@ describe('session-db', () => {
     expect(live[1]).toMatchObject({ speakerId: 'voice-2', speakerUncertain: true });
   });
 
+  it('keeps label-only speakers (imported transcripts) across save and load', async () => {
+    const { buildSessionRecord, sessionMessagesToLive } = await freshModule();
+    const record = buildSessionRecord({
+      id: 's-import',
+      kind: 'transcript',
+      sourceLanguage: 'en',
+      targetLanguage: 'en',
+      transcript: 'Hello there',
+      transcriptMessages: [
+        {
+          id: 'm1',
+          text: 'Hello there',
+          timestamp: new Date('2026-12-30T10:00:01Z'),
+          source: 'file',
+          speakerName: 'Ada',
+        },
+      ],
+      translation: '',
+      translationMessages: [],
+      summary: '',
+    });
+    expect(record.transcriptMessages[0]).toMatchObject({ speakerName: 'Ada', source: 'file' });
+    expect(record.transcriptMessages[0].speakerId).toBeUndefined();
+    const live = sessionMessagesToLive(record);
+    expect(live[0]).toMatchObject({ speakerName: 'Ada', source: 'file' });
+  });
+
+  it('names an empty transcript session "Imported transcript"', async () => {
+    const { buildSessionRecord } = await freshModule();
+    const record = buildSessionRecord({
+      id: 's-empty',
+      kind: 'transcript',
+      sourceLanguage: 'en',
+      targetLanguage: 'en',
+      transcript: '',
+      transcriptMessages: [],
+      translation: '',
+      translationMessages: [],
+      summary: '',
+    });
+    expect(record.title).toBe('Imported transcript');
+  });
+
   it('converts saved messages back to live Date-backed messages', async () => {
     const { sessionMessagesToLive } = await freshModule();
     const live = sessionMessagesToLive({

@@ -8,6 +8,9 @@ import type {
   SummarizationOptions,
   AudioDevice,
   BackendCaptureMode,
+  ITranscriptCorrectionService,
+  TranscriptCorrection,
+  ISessionChatService,
 } from './types';
 import { API_ROUTES } from './constants';
 
@@ -103,6 +106,45 @@ export const webSummarizationService: ISummarizationService = {
     );
 
     return result;
+  },
+};
+
+// ---------------------------------------------------------------------
+// Transcript correction (Web API → local OpenAI-compatible LLM)
+// ---------------------------------------------------------------------
+export const webTranscriptCorrectionService: ITranscriptCorrectionService = {
+  async correctTranscript(lines, language): Promise<TranscriptCorrection[]> {
+    const response = await fetch(API_ROUTES.transcriptCorrect, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lines, language }),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new Error(detail.trim() || `Transcript correction failed (${response.status})`);
+    }
+    const data = (await response.json().catch(() => ({}))) as {
+      corrections?: TranscriptCorrection[];
+    };
+    return Array.isArray(data.corrections) ? data.corrections : [];
+  },
+};
+
+// ---------------------------------------------------------------------
+// Session chat (Web API → local OpenAI-compatible LLM)
+// ---------------------------------------------------------------------
+export const webSessionChatService: ISessionChatService = {
+  async chat(request): Promise<string> {
+    const response = await fetch(API_ROUTES.sessionChat, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new Error(detail.trim() || `Session chat failed (${response.status})`);
+    }
+    return response.text();
   },
 };
 

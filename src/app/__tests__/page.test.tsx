@@ -147,6 +147,9 @@ vi.mock('@/hooks/useSessionHistory', () => ({
 vi.mock('@/hooks/useSpeakerIdentity', () => ({
   useSpeakerIdentity: () => h.speakerState,
 }));
+vi.mock('@/hooks/useCallDetection', () => ({
+  useCallDetection: () => ({ apps: [], dismiss: vi.fn(), enabled: true }),
+}));
 vi.mock('@/components/SpeakerPanel', () => ({
   SpeakerPanel: () => <div data-testid="speaker-panel" />,
 }));

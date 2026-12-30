@@ -15,6 +15,9 @@ export interface SpeakerPanelProps {
   onToggle: (on: boolean) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
+  /** "This is me": name shown on lines captured from the microphone. */
+  micLabel?: string;
+  onMicLabelChange?: (name: string) => void;
 }
 
 export function SpeakerPanel({
@@ -26,10 +29,20 @@ export function SpeakerPanel({
   onToggle,
   onRename,
   onDelete,
+  micLabel = '',
+  onMicLabelChange,
 }: SpeakerPanelProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [myName, setMyName] = useState(micLabel);
+
+  // Keep the field in sync when the stored name changes elsewhere.
+  const [lastProp, setLastProp] = useState(micLabel);
+  if (micLabel !== lastProp) {
+    setLastProp(micLabel);
+    setMyName(micLabel);
+  }
 
   const startRename = (voiceprint: StoredVoiceprint) => {
     setEditingId(voiceprint.id);
@@ -39,6 +52,52 @@ export function SpeakerPanel({
 
   return (
     <div className="flex flex-col gap-4" data-testid="speaker-panel">
+      {onMicLabelChange && (
+        <section className="rounded-xl border border-[var(--sn-border)] bg-[var(--sn-surface-2)] p-3">
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onMicLabelChange(myName);
+            }}
+          >
+            <label className="sn-field text-xs">
+              This is me — name on my microphone lines
+              <input
+                type="text"
+                value={myName}
+                onChange={(event) => setMyName(event.target.value)}
+                aria-label="Your name on the microphone"
+                placeholder="e.g. Andy (leave empty for Mic)"
+                maxLength={60}
+                className="sn-input mt-1"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className="sn-btn sn-btn-primary sn-btn-sm">
+                Save name
+              </button>
+              {micLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMyName('');
+                    onMicLabelChange('');
+                  }}
+                  className="sn-btn sn-btn-ghost sn-btn-sm"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="sn-muted text-xs">
+              Labels lines captured from your microphone with this name in transcripts, history,
+              and Markdown exports.
+            </p>
+          </form>
+        </section>
+      )}
+
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-[var(--sn-ink)]">Speaker labels</p>

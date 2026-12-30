@@ -59,6 +59,36 @@ describe('useFileTranscription', () => {
     expect(result.current.progress).toBeNull();
   });
 
+  it('imports a VTT/SRT transcript without decoding or calling STT', async () => {
+    const { result } = renderHook(() => useFileTranscription());
+    const file = new File(
+      ['WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nAda: Hello there\n'],
+      'call.vtt',
+      { type: 'text/vtt' },
+    );
+
+    let messages: Awaited<ReturnType<typeof result.current.transcribe>> = null;
+    await act(async () => {
+      messages = await result.current.transcribe(file, opts);
+    });
+
+    expect(mocks.decode).not.toHaveBeenCalled();
+    expect(mocks.chunks).not.toHaveBeenCalled();
+    expect(messages).toHaveLength(1);
+    expect(messages![0]).toMatchObject({
+      text: 'Hello there',
+      source: 'file',
+      speakerName: 'Ada',
+    });
+
+    const empty = new File(['not a subtitle'], 'empty.srt', { type: 'application/x-subrip' });
+    await act(async () => {
+      messages = await result.current.transcribe(empty, opts);
+    });
+    expect(messages).toBeNull();
+    expect(result.current.error).toMatch(/No transcript cues/i);
+  });
+
   it('surfaces unsupported files and empty transcripts via error state', async () => {
     const { result } = renderHook(() => useFileTranscription());
     mocks.isSupported.mockReturnValue(false);

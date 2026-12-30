@@ -136,7 +136,7 @@ describe('CapturePanel', () => {
       const { rerender, props } = renderPanel({ onFileTranscribe });
       const file = new File(['audio'], 'meeting.mp3', { type: 'audio/mpeg' });
 
-      fireEvent.change(screen.getByLabelText('Audio or video file'), {
+      fireEvent.change(screen.getByLabelText('Audio, video, or transcript file'), {
         target: { files: [file] },
       });
       expect(onFileTranscribe).toHaveBeenCalledWith(file);
@@ -172,6 +172,38 @@ describe('CapturePanel', () => {
         dataTransfer: { files: [file], dropEffect: '' },
       });
       expect(onFileTranscribe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('call detection prompt', () => {
+    it('shows the detected app, starts recording, and can be dismissed', () => {
+      const onStartRecording = vi.fn();
+      const onCallDismiss = vi.fn();
+      renderPanel({
+        callDetectedApps: ['Zoom'],
+        onCallDismiss,
+        onStartRecording,
+      });
+      const banner = screen.getByTestId('call-detected-banner');
+      expect(banner).toHaveTextContent('Zoom is using your microphone');
+      expect(banner).toHaveTextContent('nothing is recorded until you click Start');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+      expect(onStartRecording).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(onCallDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('is hidden with no detected apps and while recording', () => {
+      const { rerender, props } = renderPanel();
+      expect(screen.queryByTestId('call-detected-banner')).not.toBeInTheDocument();
+
+      rerender(<CapturePanel {...props} callDetectedApps={['Teams', 'msedge']} onCallDismiss={vi.fn()} />);
+      expect(screen.getByTestId('call-detected-banner')).toHaveTextContent('Teams, msedge are using your microphone');
+
+      const store = renderHook(() => useTranscribeState());
+      act(() => store.result.current.setRecording(true));
+      expect(screen.queryByTestId('call-detected-banner')).not.toBeInTheDocument();
     });
   });
 

@@ -8,6 +8,9 @@ import type {
   SummarizationOptions,
   AudioDevice,
   BackendCaptureMode,
+  ITranscriptCorrectionService,
+  TranscriptCorrection,
+  ISessionChatService,
 } from './types';
 import type { LearningProfile } from '@/types/conversation';
 // DEPRECATED-SPEACHES-COMPAT — client-safe shim module (load-config imports fs).
@@ -147,6 +150,35 @@ export const tauriSummarizationService: ISummarizationService = {
     const { invoke } = await getTauri();
     const result = await invoke<string>('summarize_text', { text });
     return result;
+  },
+};
+
+// ---------------------------------------------------------------------
+// Transcript correction Service (Tauri)
+// ---------------------------------------------------------------------
+export const tauriTranscriptCorrectionService: ITranscriptCorrectionService = {
+  async correctTranscript(lines, language): Promise<TranscriptCorrection[]> {
+    const { invoke } = await getTauri();
+    const result = await invoke<TranscriptCorrection[]>('correct_transcript', {
+      lines,
+      language,
+    });
+    return Array.isArray(result) ? result : [];
+  },
+};
+
+// ---------------------------------------------------------------------
+// Session chat Service (Tauri)
+// ---------------------------------------------------------------------
+export const tauriSessionChatService: ISessionChatService = {
+  async chat(request): Promise<string> {
+    const { invoke } = await getTauri();
+    const result = await invoke<string>('chat_sessions', {
+      question: request.question,
+      context: request.context,
+      history: request.history,
+    });
+    return typeof result === 'string' ? result : '';
   },
 };
 

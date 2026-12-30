@@ -22,6 +22,9 @@ mod util;
 #[cfg(windows)]
 mod wasapi_loopback;
 
+#[cfg(windows)]
+mod call_detect;
+
 // Re-exported for the crate's integration/unit tests.
 pub use audio::AudioChunk;
 pub use config::{get_default_config, AppConfig};
@@ -46,6 +49,8 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            #[cfg(windows)]
+            call_detect::spawn_call_detector(app.handle().clone());
             Ok(())
         })
         .plugin(tauri_plugin_http::init())
@@ -68,6 +73,8 @@ pub fn run() {
             llm::translate_text,
             llm::summarize_text,
             llm::conversation_text,
+            llm::correct_transcript,
+            llm::chat_sessions,
             stt_live::stt_live_open,
             stt_live::stt_live_append,
             stt_live::stt_live_commit,

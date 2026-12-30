@@ -2,7 +2,7 @@
 
 export type TranscriptSource = 'mic' | 'system' | 'file';
 
-export type SessionKind = 'live' | 'file';
+export type SessionKind = 'live' | 'file' | 'transcript';
 
 export interface SavedTranscriptMessage {
   id: string;

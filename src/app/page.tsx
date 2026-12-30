@@ -12,8 +12,13 @@ import { useSummarization } from '@/hooks/useSummarization';
 import { useFileTranscription } from '@/hooks/useFileTranscription';
 import { useSessionHistory } from '@/hooks/useSessionHistory';
 import { useSpeakerIdentity } from '@/hooks/useSpeakerIdentity';
+import { useMicLabel } from '@/hooks/useMicLabel';
+import { useSessionChat } from '@/hooks/useSessionChat';
+import { useCallDetection } from '@/hooks/useCallDetection';
 import { loadSpeakerIdentity } from '@/lib/speaker/identity-service';
 import { newSessionId, sessionMessagesToLive } from '@/lib/session-db';
+import { isSupportedTranscriptFile } from '@/lib/transcript-import';
+import { formatSessionMarkdown, sessionMarkdownFilename } from '@/lib/session-export';
 import type { SessionKind, TranscriptSessionRecord } from '@/types/session';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
 import { useTauriAudioCapture } from '@/hooks/useTauriAudioCapture';
@@ -35,9 +40,10 @@ import { TranscriptPanel } from '@/components/TranscriptPanel';
 import { TranslationPanel } from '@/components/TranslationPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { SessionHistoryPanel } from '@/components/SessionHistoryPanel';
+import { SessionChatPanel } from '@/components/SessionChatPanel';
 import { SpeakerPanel } from '@/components/SpeakerPanel';
 import { WorkspaceDrawer } from '@/components/WorkspaceDrawer';
-import { ClockIcon, UsersIcon } from '@/components/icons';
+import { ClockIcon, MessageIcon, UsersIcon } from '@/components/icons';
 
 export default function Home() {
   // Platform detection
@@ -68,6 +74,9 @@ export default function Home() {
 
   // Derived language for API — always the full locale the STT server accepts
   const selectedLanguage = toSourceLocale(sourceLanguage, chineseVariant);
+
+  // Desktop call detection (prompt only; never records by itself).
+  const callDetection = useCallDetection(isRecording);
 
   // ---------------------------------------------------------------------
   // Hooks
@@ -116,6 +125,7 @@ export default function Home() {
     sendAudioData,
     clearTranscript,
     importTranscript,
+    setTranscriptMessages,
     warmConnection,
     sttDegraded,
     sttLastError,
@@ -168,6 +178,9 @@ export default function Home() {
     clear: clearHistory,
   } = useSessionHistory();
 
+  // Ask-across-sessions chat state lives here so closing the drawer keeps it.
+  const chat = useSessionChat(sessions);
+
   // Active persisted session identity. Created lazily when content exists;
   // cleared on a fresh recording / clear / file import / loaded session.
   const activeSessionIdRef = useRef<string | null>(null);
@@ -179,22 +192,32 @@ export default function Home() {
   useEffect(() => {
     void loadSpeakerIdentity();
   }, []);
+  // "This is me": name shown for lines captured from the user's microphone.
+  const { micLabel, setMicLabel } = useMicLabel();
 
-  // Session history and speaker management live in a side drawer opened from
-  // the header, so neither adds height to the page itself.
-  const [drawer, setDrawer] = useState<'history' | 'speakers' | null>(null);
+  // Session history, speakers, and "ask across sessions" live in a side drawer
+  // opened from the header, so none of them adds height to the page itself.
+  type DrawerKind = 'history' | 'speakers' | 'chat';
+  const [drawer, setDrawer] = useState<DrawerKind | null>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const speakersButtonRef = useRef<HTMLButtonElement>(null);
-  const drawerRef = useRef<'history' | 'speakers' | null>(null);
+  const askButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<DrawerKind | null>(null);
   const closeDrawer = useCallback(() => {
     const closing = drawerRef.current;
     setDrawer(null);
     // Hand focus back to the button that opened the drawer.
     requestAnimationFrame(() => {
-      (closing === 'speakers' ? speakersButtonRef : historyButtonRef).current?.focus();
+      const trigger =
+        closing === 'speakers'
+          ? speakersButtonRef
+          : closing === 'chat'
+            ? askButtonRef
+            : historyButtonRef;
+      trigger.current?.focus();
     });
   }, []);
-  const openDrawer = useCallback((which: 'history' | 'speakers') => {
+  const openDrawer = useCallback((which: DrawerKind) => {
     drawerRef.current = which;
     setDrawer(which);
   }, []);
@@ -448,13 +471,15 @@ export default function Home() {
     const content = formatTranscriptForSave(
       transcriptMessages.map((message) => ({
         ...message,
-        speakerName: message.speakerId
-          ? speaker.speakerLabel(message.speakerId) ?? message.speakerName ?? null
-          : message.speakerName ?? null,
+        speakerName:
+          (message.source === 'mic' && micLabel.trim()) ||
+          (message.speakerId
+            ? speaker.speakerLabel(message.speakerId) ?? message.speakerName ?? null
+            : message.speakerName ?? null),
       })),
     );
     await saveToFile(content, 'transcript.md');
-  }, [transcriptMessages, speaker.speakerLabel]);
+  }, [transcriptMessages, speaker.speakerLabel, micLabel]);
 
   const handleTranslationSave = useCallback(async () => {
     const content = translationMessages.map(m => m.text).join(' ');
@@ -489,7 +514,7 @@ export default function Home() {
     });
     if (!messages) return;
     activeSessionIdRef.current = null;
-    activeSessionKindRef.current = 'file';
+    activeSessionKindRef.current = isSupportedTranscriptFile(file) ? 'transcript' : 'file';
     clearTranslation();
     clearSummary();
     importTranscript(messages);
@@ -558,6 +583,14 @@ export default function Home() {
     if (transcript.trim() || transcriptMessages.length > 0) return;
     restoreSessionToWorkspace(sessions[0]);
   }, [historyLoading, sessions, isRecording, transcript, transcriptMessages, restoreSessionToWorkspace]);
+
+  const handleExportSession = useCallback(async (session: TranscriptSessionRecord) => {
+    const markdown = formatSessionMarkdown(session, {
+      speakerLabel: speaker.speakerLabel,
+      micLabel,
+    });
+    await saveToFile(markdown, sessionMarkdownFilename(session.title));
+  }, [speaker.speakerLabel, micLabel]);
 
   const handleRenameSession = useCallback(async (id: string, title: string) => {
     try {
@@ -644,6 +677,18 @@ export default function Home() {
                 )}
               </button>
               <button
+                ref={askButtonRef}
+                type="button"
+                onClick={() => openDrawer('chat')}
+                aria-haspopup="dialog"
+                aria-expanded={drawer === 'chat'}
+                className="sn-btn sn-btn-ghost sn-btn-sm"
+                title="Ask across your saved sessions"
+              >
+                <MessageIcon size={14} />
+                Ask
+              </button>
+              <button
                 ref={speakersButtonRef}
                 type="button"
                 onClick={() => openDrawer('speakers')}
@@ -680,6 +725,8 @@ export default function Home() {
             isFileTranscribing={isFileTranscribing}
             fileProgress={fileProgress}
             fileError={fileError}
+            callDetectedApps={callDetection.apps}
+            onCallDismiss={callDetection.dismiss}
           />
         </section>
 
@@ -693,6 +740,9 @@ export default function Home() {
             onSave={handleTranscriptSave}
             onClear={handleTranscriptClear}
             speakerLabel={speaker.speakerLabel}
+            onMessagesChange={setTranscriptMessages}
+            disableEditing={isRecording}
+            micLabel={micLabel}
           />
 
           <TranslationPanel
@@ -718,10 +768,30 @@ export default function Home() {
 
       <WorkspaceDrawer
         open={drawer !== null}
-        title={drawer === 'speakers' ? 'Speaker Labels' : 'Session History'}
+        title={
+          drawer === 'speakers'
+            ? 'Speaker Labels'
+            : drawer === 'chat'
+              ? 'Ask Sessions'
+              : 'Session History'
+        }
         onClose={closeDrawer}
       >
-        {drawer === 'speakers' ? (
+        {drawer === 'chat' ? (
+          <SessionChatPanel
+            messages={chat.messages}
+            isSending={chat.isSending}
+            error={chat.error}
+            onSend={(question) => void chat.send(question)}
+            onReset={chat.reset}
+            onOpenSession={(id) => {
+              const session = sessions.find((entry) => entry.id === id);
+              if (!session) return;
+              handleLoadSession(session);
+              closeDrawer();
+            }}
+          />
+        ) : drawer === 'speakers' ? (
           <SpeakerPanel
             enabled={speaker.enabled}
             status={speaker.status}
@@ -731,6 +801,8 @@ export default function Home() {
             onToggle={(on) => void speaker.setEnabled(on)}
             onRename={(id, name) => void speaker.rename(id, name)}
             onDelete={(id) => void speaker.remove(id)}
+            micLabel={micLabel}
+            onMicLabelChange={setMicLabel}
           />
         ) : drawer === 'history' ? (
           <SessionHistoryPanel
@@ -743,8 +815,10 @@ export default function Home() {
             }}
             onDelete={handleDeleteSession}
             onRename={handleRenameSession}
+            onExport={handleExportSession}
             onClearAll={handleClearAllHistory}
             speakerLabel={speaker.speakerLabel}
+            micLabel={micLabel}
           />
         ) : null}
       </WorkspaceDrawer>

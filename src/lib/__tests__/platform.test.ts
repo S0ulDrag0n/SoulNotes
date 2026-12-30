@@ -12,12 +12,16 @@ vi.mock('../api', () => ({
   webTranslationService: { translate: vi.fn() },
   webSummarizationService: { summarize: vi.fn() },
   webAudioDeviceService: { getAudioDevices: vi.fn() },
+  webTranscriptCorrectionService: { correctTranscript: vi.fn() },
+  webSessionChatService: { chat: vi.fn() },
 }))
 
 vi.mock('../tauri', () => ({
   tauriTranslationService: { translate: vi.fn() },
   tauriSummarizationService: { summarize: vi.fn() },
   tauriAudioDeviceService: { getAudioDevices: vi.fn() },
+  tauriTranscriptCorrectionService: { correctTranscript: vi.fn() },
+  tauriSessionChatService: { chat: vi.fn() },
 }))
 
 describe('Platform Module', () => {

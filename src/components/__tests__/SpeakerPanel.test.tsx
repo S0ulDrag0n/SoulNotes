@@ -51,6 +51,15 @@ describe('SpeakerPanel', () => {
     expect(props.onToggle).toHaveBeenCalledWith(true);
   });
 
+  it('sets and clears the "This is me" microphone name', () => {
+    const onMicLabelChange = vi.fn();
+    renderPanel({ onMicLabelChange, micLabel: '' });
+    const input = screen.getByLabelText('Your name on the microphone');
+    fireEvent.change(input, { target: { value: 'Andy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    expect(onMicLabelChange).toHaveBeenCalledWith('Andy');
+  });
+
   it('ready: lists voices with their labels, renames and forgets them', () => {
     const { props } = renderPanel({
       enabled: true,

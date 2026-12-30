@@ -126,6 +126,33 @@ describe('SessionHistoryPanel', () => {
     expect(screen.queryByText('Speaker A')).not.toBeInTheDocument();
   });
 
+  it('labels saved microphone lines with the "This is me" name', () => {
+    const saved = session({
+      transcriptMessages: [
+        { id: 'm1', text: 'Hello world', timestamp: '2026-12-19T10:00:01.000Z', source: 'mic', speakerId: 'voice-1', speakerName: 'Speaker A' },
+      ],
+    });
+    render(
+      <SessionHistoryPanel
+        sessions={[saved]}
+        speakerLabel={() => 'Alice'}
+        micLabel="Andy"
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
+    expect(screen.getByText('Andy')).toBeInTheDocument();
+    expect(screen.queryByText('Alice')).not.toBeInTheDocument();
+  });
+
+  it('exports an expanded session as Markdown', () => {
+    const onExport = vi.fn();
+    const s = session();
+    render(<SessionHistoryPanel sessions={[s]} onExport={onExport} />);
+    fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Export \.md/i }));
+    expect(onExport).toHaveBeenCalledWith(s);
+  });
+
   it('shows an empty state and disables actions while recording', () => {
     const { rerender } = render(<SessionHistoryPanel sessions={[]} />);
     expect(screen.getByText(/No saved sessions yet/i)).toBeInTheDocument();

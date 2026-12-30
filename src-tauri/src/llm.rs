@@ -264,6 +264,115 @@ pub async fn summarize_text(app: AppHandle, text: String) -> Result<String, Stri
 }
 
 // ---------------------------------------------------------------------
+// Transcript correction (conservative, review-before-apply in the UI)
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct TranscriptLine {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TranscriptCorrection {
+    pub id: String,
+    pub original: String,
+    pub corrected: String,
+}
+
+/// Prompt kept in sync with `src/lib/transcript-correction.ts`.
+pub fn build_transcript_correction_prompt(lines: &[TranscriptLine], language: &str) -> String {
+    let label = language_label(language);
+    let payload = serde_json::to_string(&serde_json::json!({ "lines": lines }))
+        .unwrap_or_else(|_| "{\"lines\":[]}".to_string());
+    format!(
+        "You correct speech-to-text transcript lines in {} and respond with JSON only.\n\nInput is JSON: {{\"lines\":[{{\"id\":\"...\",\"text\":\"...\"}}]}}.\nReturn exactly one JSON object with this shape: {{\"corrections\":[{{\"id\":\"<line id>\",\"text\":\"<corrected line>\"}}]}}.\n\nRules:\n- Only include lines that need a fix. If nothing needs fixing, return {{\"corrections\":[]}}.\n- Fix obvious ASR mistakes, punctuation, casing, spacing, and short filler artifacts only when the correction is highly likely.\n- Prefer conservative edits. If uncertain, leave the line unchanged.\n- Keep wording faithful to what was probably spoken. Do not summarize, paraphrase, or translate.\n- Never add, remove, reorder, or merge lines.\n- Keep the original language unless the line clearly contains mixed-language speech.\n- Never change the id.\n- Output only the JSON object: no markdown fences and no explanation.\n\n{}",
+        label, payload
+    )
+}
+
+/// Parse the model's JSON reply into validated proposals (never fails hard).
+pub fn parse_transcript_correction_response(
+    content: &str,
+    lines: &[TranscriptLine],
+) -> Vec<TranscriptCorrection> {
+    let trimmed = content.trim();
+    let value: Option<serde_json::Value> = serde_json::from_str(trimmed).ok().or_else(|| {
+        let start = trimmed.find('{')?;
+        let end = trimmed.rfind('}')?;
+        if end <= start {
+            return None;
+        }
+        serde_json::from_str(&trimmed[start..=end]).ok()
+    });
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    let Some(entries) = value.get("corrections").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let originals: std::collections::HashMap<&str, &str> = lines
+        .iter()
+        .map(|line| (line.id.as_str(), line.text.as_str()))
+        .collect();
+    let mut corrections = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries {
+        let id = entry
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if id.is_empty() || seen.contains(id) {
+            continue;
+        }
+        let candidate = entry
+            .get("text")
+            .and_then(|v| v.as_str())
+            .or_else(|| entry.get("corrected").and_then(|v| v.as_str()))
+            .unwrap_or("")
+            .trim();
+        let Some(original) = originals.get(id) else {
+            continue;
+        };
+        if candidate.is_empty() || candidate == original.trim() {
+            continue;
+        }
+        seen.insert(id.to_string());
+        corrections.push(TranscriptCorrection {
+            id: id.to_string(),
+            original: original.to_string(),
+            corrected: candidate.to_string(),
+        });
+    }
+    corrections
+}
+
+/// Ask the configured summary model for conservative transcript fixes. The
+/// desktop UI reviews these before applying them.
+#[tauri::command]
+pub async fn correct_transcript(
+    app: AppHandle,
+    lines: Vec<TranscriptLine>,
+    language: String,
+) -> Result<Vec<TranscriptCorrection>, String> {
+    let config = config_snapshot(&app);
+    let endpoint = resolve_llm_endpoint(&config, "summarize");
+    require_model(&endpoint, "summarize")?;
+
+    let prompt = build_transcript_correction_prompt(&lines, &language);
+    let messages = vec![serde_json::json!({"role": "user", "content": prompt})];
+    let client = reqwest::Client::new();
+    let response = chat_completion(&client, &endpoint, messages, false, 0.1, 2048).await?;
+    let json_response: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse response: {}", e))?;
+    let content = extract_chat_content(&json_response);
+    Ok(parse_transcript_correction_response(&content, &lines))
+}
+
+// ---------------------------------------------------------------------
 // Conversation
 // ---------------------------------------------------------------------
 
@@ -349,6 +458,64 @@ pub async fn conversation_text(
         corrections,
         vocabulary,
     })
+}
+
+// ---------------------------------------------------------------------
+// Session chat (ask across saved sessions with locally retrieved context)
+// ---------------------------------------------------------------------
+
+/// System prompt kept in sync with `src/app/api/session-chat/route.ts`.
+pub fn build_session_chat_system_prompt(context: &str) -> String {
+    let trimmed = context.trim();
+    let body = if trimmed.is_empty() { "(no matching sessions found)" } else { trimmed };
+    format!(
+        "You are SoulNotes' session assistant. Answer the user's question about their saved transcription sessions using only the context below.\nThe context is a numbered list of session excerpts: cite supporting sessions with their bracketed number, for example [1].\nIf the context does not contain enough information to answer, say so plainly. Do not invent details.\nKeep the answer concise and in the same language as the question.\n\n## Saved session context\n{}",
+        body
+    )
+}
+
+/// Answer a question about saved sessions using client-retrieved context.
+#[tauri::command]
+pub async fn chat_sessions(
+    app: AppHandle,
+    question: String,
+    context: String,
+    history: Option<Vec<ConversationMessage>>,
+) -> Result<String, String> {
+    let question = question.trim().to_string();
+    if question.is_empty() {
+        return Err("Missing question".to_string());
+    }
+    let config = config_snapshot(&app);
+    let endpoint = resolve_llm_endpoint(&config, "conversation");
+    require_model(&endpoint, "conversation")?;
+
+    let mut messages = vec![serde_json::json!({
+        "role": "system",
+        "content": build_session_chat_system_prompt(&context)
+    })];
+    if let Some(history) = history {
+        let kept: Vec<ConversationMessage> = history
+            .into_iter()
+            .filter(|m| {
+                (m.role == "user" || m.role == "assistant") && !m.content.trim().is_empty()
+            })
+            .collect();
+        let start = kept.len().saturating_sub(8);
+        for message in kept.into_iter().skip(start) {
+            let content: String = message.content.trim().chars().take(4000).collect();
+            messages.push(serde_json::json!({"role": message.role, "content": content}));
+        }
+    }
+    messages.push(serde_json::json!({"role": "user", "content": question}));
+
+    let client = reqwest::Client::new();
+    let response = chat_completion(&client, &endpoint, messages, false, 0.4, 2048).await?;
+    let json: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse response: {}", e))?;
+    Ok(extract_chat_content(&json))
 }
 
 /// Top weaknesses by count (deterministic tie-break by name) — the previous
@@ -510,6 +677,40 @@ mod tests {
         assert_eq!(extract_chat_content(&valid), "hello");
         assert_eq!(extract_chat_content(&serde_json::json!({})), "");
         assert_eq!(extract_chat_content(&serde_json::json!({"choices": []})), "");
+    }
+
+    #[test]
+    fn transcript_correction_prompt_and_parser_round_trip() {
+        let lines = vec![
+            TranscriptLine { id: "m1".into(), text: "i went too the store".into() },
+            TranscriptLine { id: "m2".into(), text: "All good.".into() },
+        ];
+        let prompt = build_transcript_correction_prompt(&lines, "zh-CN");
+        assert!(prompt.contains("Simplified Chinese"));
+        assert!(prompt.contains("i went too the store"));
+        assert!(prompt.contains("Never change the id"));
+
+        let reply = "```json\n{\"corrections\":[{\"id\":\"m1\",\"text\":\"I went to the store.\"},{\"id\":\"m2\",\"text\":\"All good.\"},{\"id\":\"nope\",\"text\":\"x\"}]}\n```";
+        let corrections = parse_transcript_correction_response(reply, &lines);
+        assert_eq!(
+            corrections,
+            vec![TranscriptCorrection {
+                id: "m1".into(),
+                original: "i went too the store".into(),
+                corrected: "I went to the store.".into(),
+            }]
+        );
+
+        assert!(parse_transcript_correction_response("not json", &lines).is_empty());
+        assert!(parse_transcript_correction_response("{\"corrections\":\"x\"}", &lines).is_empty());
+    }
+
+    #[test]
+    fn session_chat_prompt_includes_context_and_placeholder() {
+        let prompt = build_session_chat_system_prompt("### [1] Launch plan\nLaunch date: March");
+        assert!(prompt.contains("### [1] Launch plan"));
+        assert!(prompt.contains("cite supporting sessions"));
+        assert!(build_session_chat_system_prompt("  ").contains("(no matching sessions found)"));
     }
 
     #[test]

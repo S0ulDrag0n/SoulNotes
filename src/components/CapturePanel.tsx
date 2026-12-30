@@ -38,6 +38,9 @@ interface CapturePanelProps {
   isFileTranscribing?: boolean;
   fileProgress?: string | null;
   fileError?: string | null;
+  /** Desktop call detection: apps currently using a microphone (prompt only). */
+  callDetectedApps?: string[];
+  onCallDismiss?: () => void;
 }
 
 export function CapturePanel({
@@ -56,6 +59,8 @@ export function CapturePanel({
   isFileTranscribing = false,
   fileProgress = null,
   fileError = null,
+  callDetectedApps = [],
+  onCallDismiss,
 }: CapturePanelProps) {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -155,6 +160,42 @@ export function CapturePanel({
             </p>
           </div>
         )}
+        {!isRecording && callDetectedApps.length > 0 && (
+          <div
+            data-testid="call-detected-banner"
+            role="status"
+            className="sn-alert sn-alert-info flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">
+                {callDetectedApps.join(', ')} {callDetectedApps.length === 1 ? 'is' : 'are'} using your microphone
+              </p>
+              <p className="mt-1 text-xs leading-relaxed opacity-90">
+                Start recording to transcribe this call? Detection only watches which app uses the
+                microphone — nothing is recorded until you click Start.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={onStartRecording}
+                disabled={isProcessing || isFileTranscribing}
+                className="sn-btn sn-btn-primary sn-btn-sm"
+              >
+                Start recording
+              </button>
+              {onCallDismiss && (
+                <button
+                  type="button"
+                  onClick={onCallDismiss}
+                  className="sn-btn sn-btn-ghost sn-btn-sm"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <label className="sn-field text-sm font-medium text-[var(--sn-ink)]">
           Source Language
           <select
@@ -235,18 +276,19 @@ export function CapturePanel({
               <AudioLinesIcon size={16} className="shrink-0 text-[var(--sn-muted)]" />
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-[var(--sn-ink)]">
-                  Transcribe an audio or video file
+                  Transcribe an audio or video file, or import a transcript
                 </p>
                 <p className="sn-muted text-xs">
-                  Drop a file here, or choose one — WAV, MP3, M4A, OGG, FLAC, MP4, WebM (up to 100 MB / 30 min).
+                  Drop a file here, or choose one — WAV, MP3, M4A, OGG, FLAC, MP4, WebM (up to 100 MB / 30 min)
+                  or a WebVTT / SRT transcript (.vtt, .srt).
                 </p>
               </div>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4,.m4v,.mov,.mkv"
+                accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.weba,.webm,.mp4,.m4v,.mov,.mkv,.vtt,.srt,text/vtt,application/x-subrip"
                 className="hidden"
-                aria-label="Audio or video file"
+                aria-label="Audio, video, or transcript file"
                 onChange={handleFileInput}
                 disabled={!canUploadFile}
               />
@@ -255,7 +297,7 @@ export function CapturePanel({
                 onClick={() => fileInputRef.current?.click()}
                 disabled={!canUploadFile}
                 className="sn-btn sn-btn-ghost sn-btn-sm"
-                title={isRecording ? 'Stop recording to upload a file' : 'Choose an audio or video file'}
+                title={isRecording ? 'Stop recording to upload a file' : 'Choose an audio, video, or transcript file'}
               >
                 {isFileTranscribing ? (
                   <span className="sn-spinner sn-spinner-sm" />

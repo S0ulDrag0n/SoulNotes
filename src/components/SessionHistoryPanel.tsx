@@ -4,8 +4,10 @@
 import { useState } from 'react';
 import {
   AudioLinesIcon,
+  BookOpenIcon,
   ChevronDownIcon,
   ClockIcon,
+  DownloadIcon,
   PencilIcon,
   TrashIcon,
 } from '@/components/icons';
@@ -20,9 +22,13 @@ export interface SessionHistoryPanelProps {
   onLoad?: (session: TranscriptSessionRecord) => void;
   onDelete?: (id: string) => void;
   onRename?: (id: string, title: string) => void;
+  /** Save this session as a single Markdown file. */
+  onExport?: (session: TranscriptSessionRecord) => void;
   onClearAll?: () => void;
   /** Resolves a speaker voiceprint id to its current name (falls back to the saved snapshot). */
   speakerLabel?: (id: string) => string | null;
+  /** "This is me": label shown for lines captured from the microphone. */
+  micLabel?: string | null;
 }
 
 function formatSessionDate(iso: string): string {
@@ -49,8 +55,10 @@ export function SessionHistoryPanel({
   onLoad,
   onDelete,
   onRename,
+  onExport,
   onClearAll,
   speakerLabel,
+  micLabel,
 }: SessionHistoryPanelProps) {
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -170,6 +178,8 @@ export function SessionHistoryPanel({
                     <span className="sn-chip !px-2 !py-0 text-[10px]">
                       {session.kind === 'file' ? (
                         <><AudioLinesIcon size={10} /> File</>
+                      ) : session.kind === 'transcript' ? (
+                        <><BookOpenIcon size={10} /> Transcript</>
                       ) : (
                         <><ClockIcon size={10} /> Live</>
                       )}
@@ -236,9 +246,12 @@ export function SessionHistoryPanel({
                     <div className="mt-2 flex flex-col gap-2">
                       {session.transcriptMessages.length > 0 ? (
                         session.transcriptMessages.map((msg) => {
-                          const speaker = msg.speakerId
-                            ? speakerLabel?.(msg.speakerId) ?? msg.speakerName
-                            : msg.speakerName;
+                          const micName = msg.source === 'mic' ? micLabel?.trim() : '';
+                          const speaker = micName || (
+                            msg.speakerId
+                              ? speakerLabel?.(msg.speakerId) ?? msg.speakerName
+                              : msg.speakerName
+                          );
                           return (
                           <div
                             key={msg.id}
@@ -297,6 +310,17 @@ export function SessionHistoryPanel({
                     >
                       Load
                     </button>
+                    {onExport && (
+                      <button
+                        type="button"
+                        onClick={() => onExport(session)}
+                        className="sn-btn sn-btn-ghost sn-btn-sm"
+                        title="Save this session as a Markdown file"
+                      >
+                        <DownloadIcon size={14} />
+                        Export .md
+                      </button>
+                    )}
                     {onRename && (
                       <button
                         type="button"

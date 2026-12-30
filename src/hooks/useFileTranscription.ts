@@ -8,6 +8,11 @@ import {
   MAX_FILE_BYTES,
   transcribePcm16Chunks,
 } from '@/lib/stt/file-transcription';
+import {
+  isSupportedTranscriptFile,
+  MAX_TRANSCRIPT_BYTES,
+  parseTranscriptFileContent,
+} from '@/lib/transcript-import';
 import { generateMessageId } from '@/utils/text';
 import { identifyUtterance } from '@/lib/speaker/identity-service';
 import type { TranscriptMessage } from './useRealtimeTranscription';
@@ -38,9 +43,23 @@ export function useFileTranscription() {
       const startedAt = Date.now();
 
       try {
+        // Transcript uploads (VTT / SRT) skip decoding + STT entirely.
+        if (isSupportedTranscriptFile(file)) {
+          if (file.size > MAX_TRANSCRIPT_BYTES) {
+            throw new Error('Transcript file is too large. The limit is 10 MB.');
+          }
+          setProgress('Reading transcript…');
+          const content = await file.text();
+          if (controller.signal.aborted) return null;
+          const imported = parseTranscriptFileContent(content);
+          if (imported.length === 0) {
+            throw new Error('No transcript cues were found in this file.');
+          }
+          return imported;
+        }
         if (!isSupportedAudioFile(file)) {
           throw new Error(
-            'Unsupported file type. Upload an audio or video file (WAV, MP3, M4A, OGG, FLAC, MP4, WebM).',
+            'Unsupported file type. Upload an audio or video file (WAV, MP3, M4A, OGG, FLAC, MP4, WebM) or a transcript (.vtt, .srt).',
           );
         }
         if (file.size > MAX_FILE_BYTES) {

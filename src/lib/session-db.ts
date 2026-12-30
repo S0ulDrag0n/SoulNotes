@@ -208,7 +208,13 @@ export function buildSessionTitle(
   transcript: string,
 ): string {
   const firstText = messages.find((m) => m.text.trim())?.text?.trim() || transcript.trim();
-  if (!firstText) return kind === 'file' ? 'Uploaded audio' : 'New recording';
+  if (!firstText) {
+    return kind === 'file'
+      ? 'Uploaded audio'
+      : kind === 'transcript'
+        ? 'Imported transcript'
+        : 'New recording';
+  }
   const singleLine = firstText.replace(/\s+/g, ' ').trim();
   return singleLine.length > 64 ? `${singleLine.slice(0, 61).trimEnd()}…` : singleLine;
 }
@@ -222,7 +228,8 @@ export function buildSessionRecord(
   const transcriptMessages: SavedTranscriptMessage[] = input.transcriptMessages
     .filter((m) => m.text.trim() && !isStreamingMessage(m.id, m.isStreaming))
     .map((m) => {
-      const label = m.speakerId && speakerLabel ? speakerLabel(m.speakerId) : null;
+      const snapshotName = m.speakerName?.trim() || null;
+      const label = m.speakerId ? speakerLabel?.(m.speakerId) ?? snapshotName : null;
       return {
         id: m.id,
         text: m.text.trim(),
@@ -235,7 +242,9 @@ export function buildSessionRecord(
               ...(typeof m.speakerScore === 'number' ? { speakerScore: m.speakerScore } : {}),
               ...(m.speakerUncertain ? { speakerUncertain: true } : {}),
             }
-          : {}),
+          : snapshotName
+            ? { speakerName: snapshotName }
+            : {}),
       };
     });
 
@@ -268,21 +277,24 @@ export function buildSessionRecord(
 
 /** Convert a saved record back into live TranscriptMessage rows. */
 export function sessionMessagesToLive(record: TranscriptSessionRecord): TranscriptMessage[] {
-  return record.transcriptMessages.map((m) => ({
-    id: m.id,
-    text: m.text,
-    timestamp: new Date(m.timestamp),
-    ...(m.source ? { source: m.source } : {}),
-    ...(m.speakerId
-      ? {
-          speakerId: m.speakerId,
-          speakerName: m.speakerName ?? null,
-          ...(typeof m.speakerScore === 'number' ? { speakerScore: m.speakerScore } : {}),
-          ...(m.speakerUncertain ? { speakerUncertain: true } : {}),
-        }
-      : {}),
-    isStreaming: false,
-  }));
+  return record.transcriptMessages.map((m) => {
+    const live: TranscriptMessage = {
+      id: m.id,
+      text: m.text,
+      timestamp: new Date(m.timestamp),
+      ...(m.source ? { source: m.source } : {}),
+      isStreaming: false,
+    };
+    if (m.speakerId) {
+      live.speakerId = m.speakerId;
+      live.speakerName = m.speakerName ?? null;
+      if (typeof m.speakerScore === 'number') live.speakerScore = m.speakerScore;
+      if (m.speakerUncertain) live.speakerUncertain = true;
+    } else if (m.speakerName) {
+      live.speakerName = m.speakerName;
+    }
+    return live;
+  });
 }
 
 export function buildConversationSessionRecord(

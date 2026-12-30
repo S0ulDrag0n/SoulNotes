@@ -7,12 +7,16 @@ import {
   webTranslationService,
   webSummarizationService,
   webAudioDeviceService,
+  webTranscriptCorrectionService,
+  webSessionChatService,
 } from './api';
 
 import {
   tauriTranslationService,
   tauriSummarizationService,
   tauriAudioDeviceService,
+  tauriTranscriptCorrectionService,
+  tauriSessionChatService,
 } from './tauri';
 
 // ---------------------------------------------------------------------
@@ -26,6 +30,8 @@ export function getPlatformAdapter(): PlatformAdapter {
       translation: tauriTranslationService,
       summarization: tauriSummarizationService,
       audioDevices: tauriAudioDeviceService,
+      correction: tauriTranscriptCorrectionService,
+      sessionChat: tauriSessionChatService,
       isDesktop: true,
     };
   }
@@ -34,6 +40,8 @@ export function getPlatformAdapter(): PlatformAdapter {
     translation: webTranslationService,
     summarization: webSummarizationService,
     audioDevices: webAudioDeviceService,
+    correction: webTranscriptCorrectionService,
+    sessionChat: webSessionChatService,
     isDesktop: false,
   };
 }

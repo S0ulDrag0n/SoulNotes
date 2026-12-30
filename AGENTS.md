@@ -25,9 +25,13 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `config.rs` AppConfig + secret-safe persistence (in-memory tokens are
   plaintext, encrypted only on disk; Settings saves preserve device/prompt/
   tts_base_url fields); `encryption.rs` AES-256-GCM v2 (random nonce; decrypts
-  legacy v1); `llm.rs` OpenAI-compatible translate/summarize/conversation
-  (per-request `Channel` streaming, shared SSE parser in `sse.rs`);
-  `models.rs` `/v1/models`; `stt_live.rs` `/live` relay; `util.rs` helpers.
+  legacy v1); `llm.rs` OpenAI-compatible translate/summarize/conversation +
+  `correct_transcript` / `chat_sessions` (per-request `Channel` streaming,
+  shared SSE parser in `sse.rs`); `models.rs` `/v1/models`;
+  `stt_live.rs` `/live` relay; `call_detect.rs` (Windows) WASAPI mic-usage
+  poller that emits `call-activity` (`{ apps }`) every 2 s when the list
+  changes — prompt only, never captures audio, excludes our own PID;
+  `util.rs` helpers.
   Frontend desktop bootstrap lives in `DesktopRuntimeInit` (layout root) and
   re-runs after Settings save (transports installed once; live toggle re-applied).
   Desktop/web parity: config keys match (`stt_fallback_*`,
@@ -153,9 +157,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   recordings + uploaded files. `SessionHistoryPanel` (shown in the side
   drawer opened by the **History** button in the page header, so it adds no
   height to the page) supports search, inline rename, clear-all, expandable
-  source-tagged details,
-  Load (hydrates saved translation/summary without re-calling the LLM; restores
-  languages) and two-click Delete; the latest session auto-reopens on refresh.
+  source-tagged details, Export .md, Load (hydrates saved translation/summary
+  without re-calling the LLM; restores languages) and two-click Delete; the
+  latest session auto-reopens on refresh.
   AI Conversation Partner sessions save on `endSession` and appear in
   `ConversationHistoryPanel` on `/conversation`. Backup ZIPs include/restore
   `sessions.json` + `conversationSessions.json`.
@@ -175,6 +179,53 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `useMultiSourceTranscription.importTranscript()` with `source: 'file'`.
   Limits: 100 MB / 30 min. `src-tauri/tauri.conf.json` sets
   `dragDropEnabled: false` so HTML5 drop works in the Tauri WebView.
+- **Transcript import (2026-12-30; anarlog subtitle-parser borrow, MIT):**
+  `src/lib/transcript-import.ts` parses WebVTT/SRT (cue timing, `<v Name>` /
+  `Name:` speakers, caption markup stripped) into `source: 'file'` transcript
+  messages; the same CapturePanel drop zone/picker accepts `.vtt`/`.srt`
+  (≤10 MB) and `useFileTranscription` returns them without decoding or STT.
+  Saved with `kind: 'transcript'` (title "Imported transcript" when empty).
+  `buildSessionRecord` / `sessionMessagesToLive` now preserve `speakerName`
+  on lines that have no voiceprint id.
+- **Transcript editing + Markdown export:** `src/lib/transcript-edit.ts` +
+  edit mode in `TranscriptPanel` (disabled while recording/transcribing): edit
+  a line's text, reassign speaker (existing voiceprint/label, custom name,
+  or **Apply to all** from the same speaker), **Merge ↑** into previous, and
+  delete. Edits go through `useMultiSourceTranscription.setTranscriptMessages`
+  (imported override) so autosave/history and translation/summary refresh.
+  `src/lib/session-export.ts` formats a saved session as one Markdown file
+  (metadata, transcript with timestamps/speakers/sources, translation,
+  summary); `SessionHistoryPanel` has **Export .md** wired to `saveToFile`.
+- **"This is me" microphone label:** `src/hooks/useMicLabel.ts`
+  (localStorage `soulnotes_mic_label`) names lines with `source: 'mic'` in
+  `TranscriptPanel`, `SessionHistoryPanel`, saved `transcript.md`, and session
+  Markdown exports; `SpeakerPanel` edits it. Empty = normal Mic/speaker chips.
+- **LLM transcript correction (review-and-apply, 2026-12-30; anarlog
+  transcript-patch borrow, MIT):** `TranscriptCorrectionBar` in
+  `TranscriptPanel` calls `POST /api/transcript-correct` (web) or Rust
+  `correct_transcript` (desktop), both using the configured **summarize
+  model** (no new config keys) and the shared prompt/parser contract in
+  `src/lib/transcript-correction.ts` / `llm.rs` (JSON-only
+  `{"corrections":[{"id","text"}]}`, conservative, no add/remove/reorder).
+  Suggestions appear as a review list with checkboxes and are applied only
+  when the user clicks Apply (through `applyTranscriptCorrections`).
+- **Ask across saved sessions (chat + local search):** `src/lib/session-search.ts`
+  tokenizes questions (English stop-words removed; CJK bigrams), scores saved
+  sessions across title/summary/transcript/translation, returns snippets, and
+  packs numbered excerpts into a budgeted context block. `useSessionChat`
+  retrieves top 5 sessions locally and calls `POST /api/session-chat` (web) or
+  Rust `chat_sessions` (desktop, **conversation model**, system prompt kept in
+  sync with the route); no hits answers locally without an LLM call.
+  `SessionChatPanel` lives in the **Ask** header drawer (`WorkspaceDrawer`,
+  mounted from `page.tsx` so closing the drawer keeps the chat); source chips
+  `[1] Title` load that session into the workspace. Chat history is in-memory.
+- **Desktop call detection prompt:** `useCallDetection` listens to the Rust
+  `call-activity` event on desktop, shows a **"{Zoom} is using your
+  microphone"** banner in `CapturePanel` with Start recording / Dismiss
+  (dismissed per app-list; resets when the call ends; hidden while recording).
+  Preference localStorage `soulnotes_call_detection` (default on, checkbox in
+  Settings → Meetings; immediate effect). Web is a no-op; it never starts a
+  recording by itself and does not touch audio.cpp/LLM config.
 - **Speaker labels (opt-in, 2026-12-30; anarlog borrow):** a voiceprint per
   voice, matched with anarlog's rule (MIT, attribution in
   `src/lib/speaker/matching.ts`): name a voice only when its cosine clears a
@@ -316,7 +367,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-30)
 
-- `npx vitest run`: 117 files, 1224 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 128 files, 1281 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -353,7 +404,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
   standalone server, no config): live partials work **outside `next dev` too** — first
   delta 390ms, 34 deltas, 56/56 characters
-- `cargo test -p app --lib` (in `src-tauri/`): 56 passed
+- `cargo test -p app --lib` (in `src-tauri/`): 62 passed (includes transcript-correction
+  and session-chat prompt/parser tests and a live COM smoke of the call detector's
+  mic-session enumeration)
 - Speaker labels (2026-12-30, real model in a real browser): on web `next dev`
   (headless Edge) and in the built desktop app (CDP), uploaded clips of three
   voices were labelled Speaker A / B / C, a further clip of the first voice

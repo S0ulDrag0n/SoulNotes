@@ -30,6 +30,41 @@ export interface ISummarizationService {
   summarize(text: string, options?: SummarizationOptions): Promise<string>;
 }
 
+export interface TranscriptCorrectionLine {
+  id: string;
+  text: string;
+}
+
+export interface TranscriptCorrection {
+  id: string;
+  original: string;
+  corrected: string;
+}
+
+export interface ITranscriptCorrectionService {
+  /** Ask the local LLM for conservative proofreading suggestions (not yet applied). */
+  correctTranscript(
+    lines: TranscriptCorrectionLine[],
+    language: string,
+  ): Promise<TranscriptCorrection[]>;
+}
+
+export interface SessionChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface SessionChatRequest {
+  question: string;
+  /** Numbered session excerpts retrieved locally by the client. */
+  context: string;
+  history: SessionChatTurn[];
+}
+
+export interface ISessionChatService {
+  chat(request: SessionChatRequest): Promise<string>;
+}
+
 export interface IAudioDeviceService {
   getAudioDevices(): Promise<AudioDevice[]>;
   getSystemAudioDevices(): Promise<AudioDevice[]>;
@@ -49,5 +84,7 @@ export interface PlatformAdapter {
   translation: ITranslationService;
   summarization: ISummarizationService;
   audioDevices: IAudioDeviceService;
+  correction: ITranscriptCorrectionService;
+  sessionChat: ISessionChatService;
   isDesktop: boolean;
 }

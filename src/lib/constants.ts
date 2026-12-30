@@ -227,6 +227,8 @@ export const API_ROUTES = {
   config: '/api/config',
   translate: '/api/translate',
   summarize: '/api/summarize',
+  transcriptCorrect: '/api/transcript-correct',
+  sessionChat: '/api/session-chat',
   sttHealth: '/api/stt/health',
   /** Web relay to audio.cpp batch transcription (D2: web never calls the origin). */
   sttTranscribe: '/api/stt/transcribe',
