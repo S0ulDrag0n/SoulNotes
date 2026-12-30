@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import { useIsDesktopMode } from '@/hooks/useIsDesktopMode';
 import { saveToFile, formatTranscriptForSave } from '@/utils/text';
 import { useMultiSourceTranscription } from '@/hooks/useMultiSourceTranscription';
@@ -36,6 +36,8 @@ import { TranslationPanel } from '@/components/TranslationPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { SessionHistoryPanel } from '@/components/SessionHistoryPanel';
 import { SpeakerPanel } from '@/components/SpeakerPanel';
+import { WorkspaceDrawer } from '@/components/WorkspaceDrawer';
+import { ClockIcon, UsersIcon } from '@/components/icons';
 
 export default function Home() {
   // Platform detection
@@ -177,6 +179,28 @@ export default function Home() {
   useEffect(() => {
     void loadSpeakerIdentity();
   }, []);
+
+  // Session history and speaker management live in a side drawer opened from
+  // the header, so neither adds height to the page itself.
+  const [drawer, setDrawer] = useState<'history' | 'speakers' | null>(null);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
+  const speakersButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<'history' | 'speakers' | null>(null);
+  const closeDrawer = useCallback(() => {
+    const closing = drawerRef.current;
+    setDrawer(null);
+    // Hand focus back to the button that opened the drawer.
+    requestAnimationFrame(() => {
+      (closing === 'speakers' ? speakersButtonRef : historyButtonRef).current?.focus();
+    });
+  }, []);
+  const openDrawer = useCallback((which: 'history' | 'speakers') => {
+    drawerRef.current = which;
+    setDrawer(which);
+  }, []);
+  useEffect(() => {
+    drawerRef.current = drawer;
+  }, [drawer]);
 
   const persistCurrentSession = useCallback(async () => {
     const hasFinal = transcriptMessages.some(
@@ -594,12 +618,48 @@ export default function Home() {
               without leaving the page.
             </p>
           </div>
-          <StatusBar
-            isDesktop={isDesktop}
-            isRealtime={isRealtime}
-            isTranscribing={isTranscribing}
-            isProcessing={isProcessing}
-          />
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+            <StatusBar
+              isDesktop={isDesktop}
+              isRealtime={isRealtime}
+              isTranscribing={isTranscribing}
+              isProcessing={isProcessing}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                ref={historyButtonRef}
+                type="button"
+                onClick={() => openDrawer('history')}
+                aria-haspopup="dialog"
+                aria-expanded={drawer === 'history'}
+                className="sn-btn sn-btn-ghost sn-btn-sm"
+                title="Past sessions"
+              >
+                <ClockIcon size={14} />
+                History
+                {sessions.length > 0 && (
+                  <span className="sn-chip !px-1.5 !py-0 text-[10px] leading-none">
+                    {sessions.length}
+                  </span>
+                )}
+              </button>
+              <button
+                ref={speakersButtonRef}
+                type="button"
+                onClick={() => openDrawer('speakers')}
+                aria-haspopup="dialog"
+                aria-expanded={drawer === 'speakers'}
+                className="sn-btn sn-btn-ghost sn-btn-sm"
+                title="Name the voices heard in the transcript"
+              >
+                <UsersIcon size={14} />
+                Speakers
+                <span className={`sn-chip !px-1.5 !py-0 text-[10px] leading-none ${speaker.enabled ? 'sn-chip-ok' : ''}`}>
+                  {speaker.enabled ? 'On' : 'Off'}
+                </span>
+              </button>
+            </div>
+          </div>
         </header>
 
         {/* Capture Panel - Full Width */}
@@ -620,34 +680,6 @@ export default function Home() {
             isFileTranscribing={isFileTranscribing}
             fileProgress={fileProgress}
             fileError={fileError}
-          />
-        </section>
-
-        {/* Session History - collapsible list of old conversations */}
-        <section className="sn-rise mt-6">
-          <SessionHistoryPanel
-            sessions={sessions}
-            isLoading={historyLoading}
-            isRecording={isRecording}
-            onLoad={handleLoadSession}
-            onDelete={handleDeleteSession}
-            onRename={handleRenameSession}
-            onClearAll={handleClearAllHistory}
-            speakerLabel={speaker.speakerLabel}
-          />
-        </section>
-
-        {/* Speaker labels - opt-in voice identification */}
-        <section className="sn-rise mt-6">
-          <SpeakerPanel
-            enabled={speaker.enabled}
-            status={speaker.status}
-            error={speaker.error}
-            voiceprints={speaker.voiceprints}
-            speakerLabel={speaker.speakerLabel}
-            onToggle={(on) => void speaker.setEnabled(on)}
-            onRename={(id, name) => void speaker.rename(id, name)}
-            onDelete={(id) => void speaker.remove(id)}
           />
         </section>
 
@@ -683,6 +715,39 @@ export default function Home() {
           />
         </section>
       </main>
+
+      <WorkspaceDrawer
+        open={drawer !== null}
+        title={drawer === 'speakers' ? 'Speaker Labels' : 'Session History'}
+        onClose={closeDrawer}
+      >
+        {drawer === 'speakers' ? (
+          <SpeakerPanel
+            enabled={speaker.enabled}
+            status={speaker.status}
+            error={speaker.error}
+            voiceprints={speaker.voiceprints}
+            speakerLabel={speaker.speakerLabel}
+            onToggle={(on) => void speaker.setEnabled(on)}
+            onRename={(id, name) => void speaker.rename(id, name)}
+            onDelete={(id) => void speaker.remove(id)}
+          />
+        ) : drawer === 'history' ? (
+          <SessionHistoryPanel
+            sessions={sessions}
+            isLoading={historyLoading}
+            isRecording={isRecording}
+            onLoad={(session) => {
+              handleLoadSession(session);
+              closeDrawer();
+            }}
+            onDelete={handleDeleteSession}
+            onRename={handleRenameSession}
+            onClearAll={handleClearAllHistory}
+            speakerLabel={speaker.speakerLabel}
+          />
+        ) : null}
+      </WorkspaceDrawer>
     </div>
   );
 }

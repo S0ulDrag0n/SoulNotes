@@ -150,8 +150,10 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - **Session history:** IndexedDB DB `soulnotes-sessions` (v2: `sessions` +
   `conversationSessions` stores, `src/lib/session-db.ts`), `useSessionHistory`,
   and a debounced (600ms) autosave in `src/app/page.tsx` covering live
-  recordings + uploaded files. `SessionHistoryPanel` (collapsed by default)
-  supports search, inline rename, clear-all, expandable source-tagged details,
+  recordings + uploaded files. `SessionHistoryPanel` (shown in the side
+  drawer opened by the **History** button in the page header, so it adds no
+  height to the page) supports search, inline rename, clear-all, expandable
+  source-tagged details,
   Load (hydrates saved translation/summary without re-calling the LLM; restores
   languages) and two-click Delete; the latest session auto-reopens on refresh.
   AI Conversation Partner sessions save on `endSession` and appear in
@@ -190,8 +192,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   utterance. Matching uses the mean of the utterance's ≤3 s windows; a turn is
   left unlabelled when its windows are far apart (<0.35) or confidently name
   two voices; a new voice is enrolled only from ≥1.5 s of coherent audio.
-  Voiceprints live in IndexedDB `soulnotes-speakers`; `SpeakerPanel` on the
-  Transcribe page is the switch (localStorage `soulnotes_speaker_labels`) and
+  Voiceprints live in IndexedDB `soulnotes-speakers`; `SpeakerPanel` (in the
+  same drawer, behind the **Speakers** button, which shows On/Off) is the
+  switch (localStorage `soulnotes_speaker_labels`) and
   the rename/forget list; names resolve at render time, so renaming relabels
   every line. Two voiceprints at least `SPEAKER_MATCH_FLOOR` apart are treated
   as one voice that was split and are merged on the spot (older id survives,
@@ -313,7 +316,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-30)
 
-- `npx vitest run`: 116 files, 1220 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 117 files, 1224 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -327,6 +330,13 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - Browser QA 2026-12-18: Aurora Glass redesign + mobile sweep verified at
   320–1280px (centred non-overflowing header, theme toggle from every mode,
   kicker fits from 280px up, no horizontal overflow on all pages)
+- Secondary tools stay out of the page flow: `WorkspaceDrawer`
+  (`src/components/WorkspaceDrawer.tsx`, `.sn-drawer*` in `globals.css`) is a
+  right-hand overlay (full-width on phones) opened by the Transcribe header's
+  **History** / **Speakers** buttons. Escape, the backdrop and Close dismiss it,
+  focus moves in on open and back to the trigger on close, and the page behind
+  it does not scroll. Verified 2026-12-30 at 320/375/768/1280px with no
+  horizontal overflow.
 - `node .next/standalone/server.js` with **no config file and no env overrides**:
   `/api/config` resolved the built-in defaults correctly (`audio-cpp`,
   `http://10.61.46.95:10109`, `nemotron-asr-stream`, `zh-CN` → default since

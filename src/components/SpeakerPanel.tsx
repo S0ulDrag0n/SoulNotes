@@ -2,7 +2,7 @@
 // voices heard so far (name them, or forget one).
 
 import { useState } from 'react';
-import { AudioLinesIcon, PencilIcon, TrashIcon, UsersIcon } from '@/components/icons';
+import { AudioLinesIcon, PencilIcon, TrashIcon } from '@/components/icons';
 import type { SpeakerIdentityStatus } from '@/lib/speaker/identity-service';
 import type { StoredVoiceprint } from '@/lib/speaker/voiceprint-db';
 
@@ -38,19 +38,11 @@ export function SpeakerPanel({
   };
 
   return (
-    <div className="sn-card sn-card-pad" data-testid="speaker-panel">
+    <div className="flex flex-col gap-4" data-testid="speaker-panel">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--sn-accent-bg)] text-[var(--sn-accent)]"
-          >
-            <UsersIcon size={16} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="sn-h2">Speaker Labels</h2>
-            <p className="sn-muted text-xs">Show which voice said each line</p>
-          </div>
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-[var(--sn-ink)]">Speaker labels</p>
+          <p className="sn-muted text-xs">Show which voice said each line</p>
         </div>
         <button
           type="button"
@@ -127,7 +119,11 @@ export function SpeakerPanel({
                           value={editName}
                           onChange={(event) => setEditName(event.target.value)}
                           onKeyDown={(event) => {
-                            if (event.key === 'Escape') setEditingId(null);
+                            // Escape cancels without also closing the drawer.
+                            if (event.key === 'Escape') {
+                              event.stopPropagation();
+                              setEditingId(null);
+                            }
                           }}
                           aria-label={`Name for ${label}`}
                           placeholder="Name this voice"

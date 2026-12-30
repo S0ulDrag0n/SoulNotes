@@ -1,6 +1,6 @@
 // Vitest globals are available - no explicit imports needed
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, renderHook, waitFor } from '@testing-library/react';
+import { render, act, renderHook, waitFor, fireEvent, screen } from '@testing-library/react';
 
 // ---------------------------------------------------------------------------
 // src/app/page.tsx (the Live Transcribe page) — first unit coverage for the
@@ -205,6 +205,7 @@ beforeEach(() => {
   h.clearHistory.mockResolvedValue(undefined);
   h.restoreTranslation.mockReset();
   h.restoreSummary.mockReset();
+  h.historyProps = null;
   h.historySessions = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
@@ -375,6 +376,7 @@ describe('Home (Live Transcribe page)', () => {
 
   it('loads a history session back into the workspace and restores its languages', async () => {
     render(<Home />);
+    fireEvent.click(screen.getByRole('button', { name: /History/ })); // opens the drawer
     const session = {
       id: 's-old',
       title: 'Old meeting',
@@ -444,6 +446,7 @@ describe('Home (Live Transcribe page)', () => {
 
   it('deleting the active history session removes it and clears the workspace', async () => {
     render(<Home />);
+    fireEvent.click(screen.getByRole('button', { name: /History/ })); // opens the drawer
     const session = {
       id: 's-active',
       title: 'Active',
@@ -469,5 +472,43 @@ describe('Home (Live Transcribe page)', () => {
     });
     expect(h.removeSession).toHaveBeenCalledWith('s-active');
     expect(h.clearTranscript).toHaveBeenCalled();
+  });
+
+  it('history and speaker tools open in a drawer instead of adding to the page', () => {
+    h.historySessions = [
+      {
+        id: 's1',
+        title: 'One saved session',
+        kind: 'live',
+        createdAt: '2026-12-30T09:00:00.000Z',
+        updatedAt: '2026-12-30T09:01:00.000Z',
+        sourceLanguage: 'en',
+        targetLanguage: 'ja',
+        transcript: 'hello',
+        transcriptMessages: [{ id: 'm1', text: 'hello', timestamp: '2026-12-30T09:00:01.000Z' }],
+        translation: '',
+        translationMessages: [],
+        summary: '',
+      },
+    ];
+    render(<Home />);
+
+    // Nothing is rendered inline: the page itself stays as short as it was.
+    expect(h.historyProps).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: /History/ }).textContent).toContain('1');
+    expect(screen.getByRole('button', { name: /Speakers/ }).textContent).toContain('Off');
+
+    fireEvent.click(screen.getByRole('button', { name: /History/ }));
+    expect(screen.getByRole('dialog', { name: 'Session History' })).not.toBeNull();
+    expect(h.historyProps).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Speakers/ }));
+    expect(screen.getByRole('dialog', { name: 'Speaker Labels' })).not.toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

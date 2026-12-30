@@ -25,16 +25,11 @@ function session(over: Partial<TranscriptSessionRecord> = {}): TranscriptSession
 }
 
 describe('SessionHistoryPanel', () => {
-  it('is collapsed by default and opens to list saved sessions', () => {
+  it('lists saved sessions directly (it lives inside the workspace drawer)', () => {
     render(<SessionHistoryPanel sessions={[session()]} onLoad={vi.fn()} onDelete={vi.fn()} />);
 
-    const toggle = screen.getByRole('button', { name: /Session History/i });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Quarterly sync')).not.toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Quarterly sync')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search sessions')).toBeInTheDocument();
   });
 
   it('expands a session to show transcript/translation/summary and loads it', () => {
@@ -42,7 +37,6 @@ describe('SessionHistoryPanel', () => {
     const s = session();
     render(<SessionHistoryPanel sessions={[s]} onLoad={onLoad} onDelete={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
     fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
 
     expect(screen.getByText('Hola mundo')).toBeInTheDocument();
@@ -57,7 +51,6 @@ describe('SessionHistoryPanel', () => {
     const onDelete = vi.fn();
     render(<SessionHistoryPanel sessions={[session()]} onLoad={vi.fn()} onDelete={onDelete} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
     fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /Delete/i }));
@@ -79,7 +72,6 @@ describe('SessionHistoryPanel', () => {
     });
     render(<SessionHistoryPanel sessions={[first, second]} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
     fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'beta' } });
 
     expect(screen.getByText('Beta review')).toBeInTheDocument();
@@ -103,7 +95,6 @@ describe('SessionHistoryPanel', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
     fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
     fireEvent.click(screen.getByRole('button', { name: /Rename/i }));
     const input = screen.getByLabelText('Session title');
@@ -130,7 +121,6 @@ describe('SessionHistoryPanel', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
     fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.queryByText('Speaker A')).not.toBeInTheDocument();
@@ -138,7 +128,6 @@ describe('SessionHistoryPanel', () => {
 
   it('shows an empty state and disables actions while recording', () => {
     const { rerender } = render(<SessionHistoryPanel sessions={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
     expect(screen.getByText(/No saved sessions yet/i)).toBeInTheDocument();
 
     rerender(
