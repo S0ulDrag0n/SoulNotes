@@ -22,6 +22,7 @@ import {
   matchVoiceprint,
   speakerLabels,
   voiceprintOrder,
+  MAX_CENTROID_SAMPLES,
 } from './identify';
 import { cosineSimilarity, meanDirection } from './matching';
 import { setUtteranceAnalyzer, type UtteranceAnalyzer, type UtteranceSpeaker } from '@/lib/stt/utterance-analyzer';
@@ -45,11 +46,23 @@ const HOP_SECONDS = 1.5;
 
 export type SpeakerIdentityStatus = 'off' | 'loading' | 'ready' | 'error';
 
+/**
+ * Lowest cosine that may count as the same voice. anarlog's 0.62 is tuned for
+ * its own embeddings; on this ECAPA model the SHORT lines of live speech score
+ * much lower against each other than long clips do. Measured with the shipped
+ * model on padded conversational lines (three voices, three noise levels):
+ * 0.62 split one speaker into six and left 5-6 lines uncertain; 0.50-0.55 kept
+ * each voice as exactly one speaker; 0.58 began to split again.
+ */
+export const SPEAKER_MATCH_FLOOR = 0.52;
+
 export interface SpeakerIdentitySnapshot {
   enabled: boolean;
   status: SpeakerIdentityStatus;
   error: string | null;
   voiceprints: StoredVoiceprint[];
+  /** removed voiceprint id → the voice it was merged into (same voice, split earlier). */
+  aliases: Record<string, string>;
 }
 
 const SERVER_SNAPSHOT: SpeakerIdentitySnapshot = Object.freeze({
@@ -57,6 +70,7 @@ const SERVER_SNAPSHOT: SpeakerIdentitySnapshot = Object.freeze({
   status: 'off',
   error: null,
   voiceprints: [],
+  aliases: {},
 }) as SpeakerIdentitySnapshot;
 
 let snapshot: SpeakerIdentitySnapshot = SERVER_SNAPSHOT;
@@ -117,6 +131,70 @@ function commitVoiceprint(voiceprint: StoredVoiceprint): void {
       : voiceprintOrder([...snapshot.voiceprints, voiceprint]),
   });
   persist(voiceprint);
+  consolidateSplitVoiceprints();
+}
+
+/**
+ * Two voiceprints at least `SPEAKER_MATCH_FLOOR` alike are one voice recorded
+ * twice — a split (an early line scored low against a young centroid). Fold
+ * them into the older voice so a split heals itself instead of accumulating,
+ * and remember the removed id so lines already labelled with it follow along.
+ */
+function consolidateSplitVoiceprints(): void {
+  for (;;) {
+    const voiceprints = snapshot.voiceprints;
+    let merge: [StoredVoiceprint, StoredVoiceprint] | null = null;
+    outer: for (let i = 0; i < voiceprints.length; i++) {
+      for (let j = i + 1; j < voiceprints.length; j++) {
+        const score = cosineSimilarity(voiceprints[i].embedding, voiceprints[j].embedding);
+        if (score !== null && score >= SPEAKER_MATCH_FLOOR) {
+          merge = [voiceprints[i], voiceprints[j]];
+          break outer;
+        }
+      }
+    }
+    if (!merge) return;
+    const [first, second] = merge;
+    const [kept, dropped] =
+      first.createdAt <= second.createdAt ? [first, second] : [second, first];
+    const samples = Math.min(MAX_CENTROID_SAMPLES, kept.samples + dropped.samples);
+    const merged: StoredVoiceprint = {
+      ...kept,
+      // The better-heard voice keeps its centroid shape; weight by lines heard.
+      embedding: Array.from(
+        meanDirection([
+          kept.embedding.map((value) => value * kept.samples),
+          dropped.embedding.map((value) => value * dropped.samples),
+        ]) ?? kept.embedding,
+      ),
+      samples,
+      name: kept.name ?? dropped.name,
+      updatedAt: new Date().toISOString(),
+    };
+    const aliases = { ...snapshot.aliases, [dropped.id]: kept.id };
+    for (const [from, to] of Object.entries(aliases)) {
+      if (to === dropped.id) aliases[from] = kept.id;
+    }
+    setSnapshot({
+      voiceprints: voiceprints
+        .filter((entry) => entry.id !== dropped.id)
+        .map((entry) => (entry.id === kept.id ? merged : entry)),
+      aliases,
+    });
+    persist(merged);
+    persistDelete(dropped.id);
+  }
+}
+
+/** Follow merge aliases to the voice that still exists. */
+function resolveVoice(id: string): string {
+  let current = id;
+  for (let hops = 0; hops < 8; hops++) {
+    const next = snapshot.aliases[current];
+    if (!next || next === current) break;
+    current = next;
+  }
+  return current;
 }
 
 const utteranceAnalyzer: UtteranceAnalyzer = (pcm24) => identifyUtterance(pcm24, 24_000);
@@ -128,6 +206,8 @@ export function loadSpeakerIdentity(): Promise<void> {
       try {
         const db = await getVoiceprintDB();
         setSnapshot({ voiceprints: voiceprintOrder(await db.getAll()) });
+        // Heal splits left by an earlier session as soon as the voices load.
+        consolidateSplitVoiceprints();
       } catch (error) {
         console.warn('[speaker] could not load voiceprints:', error);
       }
@@ -207,7 +287,7 @@ export function identifyUtterance(
     if (windows.length === 0) return null;
 
     const voiceprints = snapshot.voiceprints;
-    const matches = windows.map((window) => matchVoiceprint(window.embedding, voiceprints));
+    const matches = windows.map((window) => matchVoiceprint(window.embedding, voiceprints, SPEAKER_MATCH_FLOOR));
     // Windows confidently naming different voices: two voices in one turn.
     const confidentIds = new Set(
       matches.filter((match) => match && !match.uncertain).map((match) => match!.id),
@@ -220,7 +300,7 @@ export function identifyUtterance(
     // any single window, and immune to a weak trailing window.
     const centroid = meanDirection(windows.map((window) => window.embedding));
     if (!centroid) return null;
-    const match = matchVoiceprint(centroid, voiceprints);
+    const match = matchVoiceprint(centroid, voiceprints, SPEAKER_MATCH_FLOOR);
     if (match) {
       // Never contradict a window that confidently named a different voice.
       if (confidentIds.size === 1 && !confidentIds.has(match.id)) return null;
@@ -277,7 +357,8 @@ export function getSpeakerIdentityServerSnapshot(): SpeakerIdentitySnapshot {
 
 /** The user-given name for a voice, or null while it is unnamed. */
 export function speakerNameOf(id: string): string | null {
-  return snapshot.voiceprints.find((entry) => entry.id === id)?.name ?? null;
+  const voiceId = resolveVoice(id);
+  return snapshot.voiceprints.find((entry) => entry.id === voiceId)?.name ?? null;
 }
 
 /** Name, or "Speaker X" for an unnamed voice; null when the voiceprint is gone. */
@@ -285,7 +366,7 @@ export function speakerLabelOf(id: string): string | null {
   if (!labelsCache || labelsCache.source !== snapshot.voiceprints) {
     labelsCache = { source: snapshot.voiceprints, labels: speakerLabels(snapshot.voiceprints) };
   }
-  return labelsCache.labels.get(id) ?? null;
+  return labelsCache.labels.get(resolveVoice(id)) ?? null;
 }
 
 /** Test hook: forget everything (kept preference optional). */
@@ -295,7 +376,10 @@ export function __resetSpeakerIdentityForTests(options: { keepVoiceprints?: bool
   identifyChain = Promise.resolve();
   writes = Promise.resolve();
   labelsCache = null;
-  snapshot = { ...SERVER_SNAPSHOT, voiceprints: options.keepVoiceprints ? snapshot.voiceprints : [] };
+  snapshot = {
+    ...SERVER_SNAPSHOT,
+    voiceprints: options.keepVoiceprints ? snapshot.voiceprints : [],
+  };
 }
 
 /** Test hook: wait until queued voiceprint writes have reached IndexedDB. */

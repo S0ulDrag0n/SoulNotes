@@ -1,4 +1,4 @@
-// Vitest globals are available - no explicit imports needed
+﻿// Vitest globals are available - no explicit imports needed
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import {
@@ -15,6 +15,7 @@ import {
   SPEAKER_LABELS_PREF_KEY,
 } from '../identity-service';
 import { __resetVoiceprintDBForTests, getVoiceprintDB } from '../voiceprint-db';
+import { createVoiceprint } from '../identify';
 import { getUtteranceAnalyzer } from '@/lib/stt/utterance-analyzer';
 
 const h = vi.hoisted(() => ({ embeddings: [] as number[][][], client: null as unknown }));
@@ -54,7 +55,8 @@ describe('speaker identity service', () => {
   });
 
   afterEach(async () => {
-    // nothing to tear down: the service resets in beforeEach
+    // Let queued voiceprint writes finish before the next test swaps the DB.
+    await __flushSpeakerWritesForTests();
   });
 
   it('is off by default: no analyzer, no labels, preference persisted on enable', async () => {
@@ -147,6 +149,18 @@ describe('speaker identity service', () => {
     expect(getSpeakerIdentitySnapshot().voiceprints).toHaveLength(1);
   });
 
+  it('keeps variable short lines of one voice together (floor 0.52, not 0.62)', async () => {
+    await enable();
+    h.embeddings = [[[...NORTH]]];
+    const first = await identifyUtterance(utterance, 16000);
+
+    // 0.6 alike: under anarlog's 0.62 this line opened a second voice.
+    h.embeddings = [[[0.6, 0.8, 0, 0]]];
+    const second = await identifyUtterance(utterance, 16000);
+    expect(second).toMatchObject({ id: first!.id, uncertain: false });
+    expect(getSpeakerIdentitySnapshot().voiceprints).toHaveLength(1);
+  });
+
   it('flags a turn between two similar voices as uncertain instead of naming one', async () => {
     await enable();
     // Two voices 0.5 alike: the second enrols as its own voice.
@@ -156,12 +170,32 @@ describe('speaker identity service', () => {
     const second = await identifyUtterance(utterance, 16000);
     expect(second!.id).not.toBe(first!.id);
 
-    // Half-way between them (30° from each): 0.866 for both, no margin → not trusted.
+    // Half-way between them (30Â° from each): 0.866 for both, no margin â†’ not trusted.
     h.embeddings = [[[0.866, 0.5, 0, 0]]];
     const between = await identifyUtterance(utterance, 16000);
     expect(between!.uncertain).toBe(true);
     // An uncertain turn is not folded into either voice.
     expect(getSpeakerIdentitySnapshot().voiceprints.map((row) => row.samples)).toEqual([1, 1]);
+  });
+
+  it('merges a split voice back together and keeps old labels pointing at it', async () => {
+    // Two voiceprints of one voice, 0.6 alike, as an earlier session left them.
+    const db = await getVoiceprintDB();
+    const older = { ...createVoiceprint(NORTH, new Date('2026-12-30T09:00:00Z')), samples: 3 };
+    const newer = { ...createVoiceprint([0.6, 0.8, 0, 0], new Date('2026-12-30T10:00:00Z')), name: 'Alice' };
+    await db.put({ ...older, embedding: Array.from(Float32Array.from(NORTH)) });
+    await db.put(newer);
+    __resetSpeakerIdentityForTests();
+    await loadSpeakerIdentity();
+    expect(getSpeakerIdentitySnapshot().voiceprints).toHaveLength(1);
+
+    const kept = getSpeakerIdentitySnapshot().voiceprints[0];
+    expect(kept.id).toBe(older.id); // the older voice survives, so its label is stable
+    expect(kept).toMatchObject({ name: 'Alice', samples: 4 });
+    expect(speakerLabelOf(older.id)).toBe('Alice');
+    expect(speakerLabelOf(newer.id)).toBe('Alice'); // lines labelled before the merge follow
+    await __flushSpeakerWritesForTests();
+    expect((await (await getVoiceprintDB()).getAll()).map((row) => row.id)).toEqual([older.id]);
   });
 
   it('notifies subscribers when the snapshot changes', async () => {

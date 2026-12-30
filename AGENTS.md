@@ -175,8 +175,10 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `dragDropEnabled: false` so HTML5 drop works in the Tauri WebView.
 - **Speaker labels (opt-in, 2026-12-30; anarlog borrow):** a voiceprint per
   voice, matched with anarlog's rule (MIT, attribution in
-  `src/lib/speaker/matching.ts`): name a voice only when its cosine clears
-  0.62 AND beats the runner-up by 0.08. Pipeline: the audio.cpp adapter's
+  `src/lib/speaker/matching.ts`): name a voice only when its cosine clears a
+  floor AND beats the runner-up by 0.08. The floor is **0.52 here, not
+  anarlog's 0.62** (`SPEAKER_MATCH_FLOOR`, calibrated on this model — see
+  below). Pipeline: the audio.cpp adapter's
   per-utterance seam (`src/lib/stt/utterance-analyzer.ts`, set only while the
   feature is on) hands each committed utterance to
   `src/lib/speaker/identity-service.ts`, which embeds it in a **module Web
@@ -191,15 +193,23 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   Voiceprints live in IndexedDB `soulnotes-speakers`; `SpeakerPanel` on the
   Transcribe page is the switch (localStorage `soulnotes_speaker_labels`) and
   the rename/forget list; names resolve at render time, so renaming relabels
-  every line. Model + runtime files are pinned by
+  every line. Two voiceprints at least `SPEAKER_MATCH_FLOOR` apart are treated
+  as one voice that was split and are merged on the spot (older id survives,
+  removed ids alias to it, runs after every change and on load).
+  Model + runtime files are pinned by
   `src/lib/speaker/__tests__/speaker-assets.test.ts`.
-  Calibration on this model (synthetic TTS voices): same voice 0.64–0.95,
-  different voices 0.02–0.58, weak trailing windows of the same voice as low
-  as 0.55 — which is why the per-window majority rule was replaced by the
-  whole-turn mean. Known limits: a noisy mic (≈10 dB SNR dropped the same voice
-  to 0.59) can split one person into two voices; two similar voices in one turn
-  can be mislabelled or enrolled as a mixture; labels are a guess from timbre.
-  Re-verify thresholds on real voices after any model swap (tests cannot).
+  Calibration on this model with the real weights: long clips of one voice score
+  0.74–0.95 against each other and clearly different voices 0.02–0.26, BUT the
+  short conversational lines of live speech (padded like the VAD path pads
+  them) score a median of only ~0.6–0.7 and a 10th percentile near 0.5 against
+  each other, whichever the noise level. With three voices interleaved, floor
+  0.62 split one speaker into six voices; 0.50–0.55 kept each voice as exactly
+  one; 0.58 began to split again — hence 0.52. Room noise (-60 to -40 dBFS) and
+  trimming quiet windows changed nothing; utterance length is what matters.
+  Known limits: two voices that are 0.5+ alike can merge or come back
+  uncertain; a turn with two voices can be mislabelled or enrolled as a
+  mixture; labels are a guess from timbre. Re-verify the floor on real voices
+  after any model swap (tests cannot).
 - **Desktop releases:** `.github/workflows/release.yml` (Windows runner) runs
   on `v*` tags or manual dispatch, verifies tag ⇄ `package.json` ⇄
   `src-tauri/tauri.conf.json`, runs Vitest, builds, uploads artifacts, and
@@ -303,7 +313,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-30)
 
-- `npx vitest run`: 116 files, 1218 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 116 files, 1220 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -331,8 +341,11 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   (headless Edge) and in the built desktop app (CDP), uploaded clips of three
   voices were labelled Speaker A / B / C, a further clip of the first voice
   matched A, naming A relabelled its transcript line and the voices survived a
-  reload; no console errors. **Not yet checked with a live microphone** — that
-  needs a human (see the manual-QA checklist in TASKS.md).
+  reload; no console errors. **Not yet checked with a live microphone** — the
+  first live-mic report (2026-12-30) was "a different speaker every time";
+  reproduced offline with padded short lines and fixed by lowering the floor to
+  0.52 and merging split voiceprints. Still needs a human re-check with a live
+  microphone (see the manual-QA checklist in TASKS.md).
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`
