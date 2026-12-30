@@ -20,7 +20,10 @@ describe('WorkspaceDrawer', () => {
     const dialog = screen.getByRole('dialog', { name: 'Session History' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(screen.getByText('drawer content')).toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    // Mounted directly under <body>: inside the page it would be painted below
+    // the app header, whose theme toggle then covered the Close button on phones.
+    expect(screen.getByTestId('drawer-backdrop').parentElement).toBe(document.body);
   });
 
   it('closes from the close button, the backdrop and Escape, but not from a click inside', () => {

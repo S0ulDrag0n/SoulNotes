@@ -3,6 +3,7 @@
 // longer add height to the page itself.
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { XIcon } from '@/components/icons';
 
 export interface WorkspaceDrawerProps {
@@ -32,9 +33,15 @@ export function WorkspaceDrawer({ open, title, onClose, children }: WorkspaceDra
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  // Render at the top of the document, NOT inside the page. The page is
+  // wrapped in `relative z-10` (app/layout.tsx), which is a stacking context:
+  // anything rendered inside it, however high its own z-index, is painted
+  // below the app header (`z-50`). That put the header's theme toggle exactly
+  // over this drawer's Close button on phones, so the drawer could not be
+  // dismissed there (2026-12-30).
+  return createPortal(
     <div className="sn-drawer-backdrop" onClick={onClose} data-testid="drawer-backdrop">
       <aside
         role="dialog"
@@ -58,6 +65,7 @@ export function WorkspaceDrawer({ open, title, onClose, children }: WorkspaceDra
         </header>
         <div className="sn-drawer-body">{children}</div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -335,8 +335,15 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   right-hand overlay (full-width on phones) opened by the Transcribe header's
   **History** / **Speakers** buttons. Escape, the backdrop and Close dismiss it,
   focus moves in on open and back to the trigger on close, and the page behind
-  it does not scroll. Verified 2026-12-30 at 320/375/768/1280px with no
-  horizontal overflow.
+  it does not scroll. It renders through a portal onto `document.body`: the
+  page sits inside `relative z-10` (app/layout.tsx), a stacking context that is
+  always painted below the app header (`z-50`), so anything rendered inside
+  the page — whatever its own z-index — has the header's theme toggle drawn
+  over its top-right corner (that made the drawer impossible to close on
+  phones, 2026-12-30). Keep page-level overlays portalled; centred modals
+  rendered inside pages still have the header above their backdrop.
+  Verified 2026-12-30 at 320/375/768/1280px: no horizontal overflow, and the
+  Close button is the top-most element where it is drawn.
 - `node .next/standalone/server.js` with **no config file and no env overrides**:
   `/api/config` resolved the built-in defaults correctly (`audio-cpp`,
   `http://10.61.46.95:10109`, `nemotron-asr-stream`, `zh-CN` → default since
