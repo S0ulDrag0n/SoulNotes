@@ -51,6 +51,8 @@ export interface TranscriptMessage {
   text: string;
   timestamp: Date;
   source?: 'mic' | 'system' | 'file';
+  /** Resolved speaker label for the line, when speaker labels are on. */
+  speakerName?: string | null;
 }
 
 /**
@@ -76,7 +78,9 @@ export function formatTranscriptForSave(
     });
     const sourceTag =
       m.source === 'mic' ? '[Mic] ' : m.source === 'system' ? '[Speaker] ' : m.source === 'file' ? '[File] ' : '';
-    return `${dateStr} ${timeStr} ${sourceTag}${m.text}`;
+    const speaker = m.speakerName?.trim();
+    const speakerTag = speaker ? `[${speaker}] ` : '';
+    return `${dateStr} ${timeStr} ${speakerTag}${sourceTag}${m.text}`;
   });
   
   return lines.join('\n');

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/stt/file-transcription', () => ({
   isSupportedAudioFile: mocks.isSupported,
   MAX_FILE_BYTES: 100 * 1024 * 1024,
+  FILE_SAMPLE_RATE: 16000,
   decodeAudioFileToPcm16: mocks.decode,
   transcribePcm16Chunks: mocks.chunks,
 }));

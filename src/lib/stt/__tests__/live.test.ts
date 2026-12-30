@@ -33,6 +33,7 @@ import { setTranscriptTransport, type SttBatchRequest } from '../transport';
 import { parseOpenAIRealtimeMessage } from '../wire';
 import { downsample24to16 } from '@/lib/vad-service';
 import { __resetSttRequestQueueForTests } from '../request-queue';
+import { setUtteranceAnalyzer } from '../utterance-analyzer';
 import { int16ToBase64 } from '@/utils/audio';
 import type { SttServerParams, SttSocketLike } from '../types';
 
@@ -495,6 +496,7 @@ function openLiveShim(options: {
 describe('audio-cpp adapter live path', () => {
   afterEach(() => {
     __resetSttRequestQueueForTests();
+    setUtteranceAnalyzer(null);
     setSttLiveChannelFactory(null);
     setTranscriptTransport(null);
     vi.unstubAllGlobals();
@@ -567,6 +569,89 @@ describe('audio-cpp adapter live path', () => {
     expect(all.slice(1600).every((v) => v === 2000)).toBe(true);
     mic.commit();
     expect(micBridge.commits).toBe(2);
+  });
+
+  it('attaches the utterance voice analysis to its final (live path)', async () => {
+    const h = openLiveShim();
+    await h.open();
+    const bridge = h.bridge()!;
+    const analysed: number[] = [];
+    setUtteranceAnalyzer(async (pcm24) => {
+      analysed.push(pcm24.length);
+      return { id: 'voice-1', score: 0.91, uncertain: false };
+    });
+
+    h.appendPcm(tone24k(2400));
+    h.commit();
+    bridge.done('hello there');
+    await h.settled();
+
+    expect(h.eventOfType('conversation.item.input_audio_transcription.completed')).toMatchObject({
+      transcript: 'hello there',
+      speaker: { id: 'voice-1', score: 0.91, uncertain: false },
+    });
+    expect(analysed[0]).toBe(2400); // the whole committed utterance, at 24 kHz
+  });
+
+  it('a final waiting on its analysis keeps wire order against the next utterance', async () => {
+    const h = openLiveShim();
+    await h.open();
+    const bridge = h.bridge()!;
+    let release!: (value: { id: string; score: number; uncertain: boolean }) => void;
+    setUtteranceAnalyzer(
+      () => new Promise((resolve) => { release = resolve; }),
+    );
+
+    h.appendPcm(tone24k(2400));
+    h.commit();
+    bridge.done('first');
+    // The next utterance starts (and shows a partial) while the analysis runs.
+    h.appendPcm(tone24k(2400));
+    bridge.delta('second');
+    await h.settled();
+
+    const held = h.events().map((event) => event.type);
+    expect(held).not.toContain('conversation.item.input_audio_transcription.delta');
+    expect(held).not.toContain('conversation.item.input_audio_transcription.completed');
+
+    release({ id: 'voice-1', score: 0.9, uncertain: false });
+    await h.settled();
+    const types = h.events().map((event) => event.type);
+    const finalAt = types.indexOf('conversation.item.input_audio_transcription.completed');
+    const deltaAt = types.indexOf('conversation.item.input_audio_transcription.delta');
+    expect(finalAt).toBeGreaterThanOrEqual(0);
+    expect(deltaAt).toBeGreaterThan(finalAt);
+  });
+
+  it('a slow analysis never holds the final back', async () => {
+    const h = openLiveShim();
+    await h.open();
+    const bridge = h.bridge()!;
+    setUtteranceAnalyzer(() => new Promise(() => {})); // never settles
+
+    h.appendPcm(tone24k(2400));
+    h.commit();
+    bridge.done('still delivered');
+    await h.settled(1700); // just past the 1.5s analysis budget
+
+    expect(h.eventOfType('conversation.item.input_audio_transcription.completed')).toMatchObject({
+      transcript: 'still delivered',
+    });
+    expect(h.eventOfType('conversation.item.input_audio_transcription.completed')!.speaker).toBeUndefined();
+  });
+
+  it('the batch path attaches the analysis too', async () => {
+    const h = openLiveShim({ bridge: false });
+    await h.open();
+    setUtteranceAnalyzer(async () => ({ id: 'voice-2', score: 0.8, uncertain: true }));
+
+    h.appendPcm(tone24k(2400));
+    h.commit();
+    await h.settled(30);
+
+    expect(h.eventOfType('conversation.item.input_audio_transcription.completed')).toMatchObject({
+      speaker: { id: 'voice-2', score: 0.8, uncertain: true },
+    });
   });
 
   it('streams cumulative partials plus one final, and never calls the batch endpoint', async () => {

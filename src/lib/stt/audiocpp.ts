@@ -72,6 +72,7 @@ import {
   type SttLiveEvent,
 } from './live';
 import { acquireSttLease, tryAcquireSttLease } from './request-queue';
+import { getUtteranceAnalyzer, type UtteranceSpeaker } from './utterance-analyzer';
 
 /**
  * Origin fetch for the shim's OPEN gate and health probes. Web: global fetch.
@@ -206,6 +207,18 @@ class AudioCppSocket implements SttSocketLike {
   private readonly liveSpeech = new LiveUtteranceText();
   private readonly resampler = new StreamResampler24to16();
 
+  // --- ordered wire-event outbox -------------------------------------------
+  // A final may wait on its utterance's analysis (`wait`). Delivering strictly
+  // in queue order means such a final can never be overtaken by the next
+  // utterance's partials (which would glue the wrong text to the wrong line).
+  private readonly outbox: Array<{
+    payload: Record<string, unknown>;
+    wait: Promise<UtteranceSpeaker | null> | null;
+  }> = [];
+  private flushingOutbox = false;
+  /** Analysis started when the current utterance was committed; rides its final. */
+  private pendingSpeaker: Promise<UtteranceSpeaker | null> | null = null;
+
   // --- global request queue lease (mic/system serialize on the server lock) -
   /** Release for the current utterance's exclusive STT queue turn. */
   private utteranceLease: (() => void) | null = null;
@@ -297,13 +310,52 @@ class AudioCppSocket implements SttSocketLike {
     });
   }
 
-  private emit(payload: unknown): void {
-    const raw = JSON.stringify(payload);
-    queueMicrotask(() => {
-      if (this.readyState === 1 || this.readyState === 0) {
-        this.onmessage?.({ data: raw });
+  /** Queue a wire event; `wait` delays (only) this entry until it settles. */
+  private emit(payload: unknown, wait: Promise<UtteranceSpeaker | null> | null = null): void {
+    this.outbox.push({ payload: payload as Record<string, unknown>, wait });
+    if (!this.flushingOutbox) {
+      this.flushingOutbox = true;
+      queueMicrotask(() => {
+        void this.flushOutbox();
+      });
+    }
+  }
+
+  /** Deliver queued events strictly in order, honouring each entry's wait. */
+  private async flushOutbox(): Promise<void> {
+    for (;;) {
+      if (this.readyState >= 2) {
+        this.outbox.length = 0; // closed: nothing more reaches the hook
+        this.flushingOutbox = false;
+        return;
       }
-    });
+      const entry = this.outbox.shift();
+      if (!entry) {
+        this.flushingOutbox = false;
+        return;
+      }
+      // A slow analysis must not hold the transcript back for ever.
+      const speaker = entry.wait ? await settleSpeakerAnalysis(entry.wait) : null;
+      if (this.readyState >= 2) {
+        this.outbox.length = 0;
+        this.flushingOutbox = false;
+        return;
+      }
+      this.onmessage?.({
+        data: JSON.stringify(speaker ? { ...entry.payload, speaker } : entry.payload),
+      });
+    }
+  }
+
+  /** Start the optional per-utterance analysis; null when none is registered. */
+  private startSpeakerAnalysis(pcm24: Int16Array | null): Promise<UtteranceSpeaker | null> | null {
+    const analyzer = getUtteranceAnalyzer();
+    if (!analyzer || !pcm24 || pcm24.length === 0) return null;
+    try {
+      return analyzer(pcm24);
+    } catch {
+      return null;
+    }
   }
 
   send(raw: string): void {
@@ -523,6 +575,8 @@ class AudioCppSocket implements SttSocketLike {
   /** Finish the live utterance using already-detached audio as fallback fuel. */
   private commitLiveFuel(fuel: Int16Array | null): void {
     this.fallbackFuel = fuel;
+    // Analyse in parallel with the server finalising the utterance.
+    this.pendingSpeaker = this.startSpeakerAnalysis(fuel);
     this.liveSpeech.reset();
     this.resampler.reset();
     this.liveSamples = 0;
@@ -552,6 +606,7 @@ class AudioCppSocket implements SttSocketLike {
 
     // Invalidate any queued lease wait for the discarded utterance.
     this.utteranceGen += 1;
+    this.pendingSpeaker = null;
     const hadPartials = !this.liveSpeech.isEmpty;
     this.buffer.clear(); // SILENCE_RESET anti-hallucination semantics
     this.resampler.reset();
@@ -574,6 +629,7 @@ class AudioCppSocket implements SttSocketLike {
   private latchLiveOff(reason: string): void {
     if (this.liveOff) return;
     this.liveOff = true;
+    this.pendingSpeaker = null;
     const live = this.live;
     this.live = null;
     this.liveSamples = 0;
@@ -616,12 +672,17 @@ class AudioCppSocket implements SttSocketLike {
         this.liveSpeech.reset();
         this.liveFaults = 0; // a clean final pays back earlier flakiness
         const text = mapped.text.trim();
+        const speaker = this.pendingSpeaker;
+        this.pendingSpeaker = null;
         if (text) {
-          this.emit({
-            type: 'conversation.item.input_audio_transcription.completed',
-            item_id: `acpp-${++this.utteranceSeq}`,
-            transcript: text,
-          });
+          this.emit(
+            {
+              type: 'conversation.item.input_audio_transcription.completed',
+              item_id: `acpp-${++this.utteranceSeq}`,
+              transcript: text,
+            },
+            speaker,
+          );
         }
         // Hand the server lock/queue turn to the other source / next utterance.
         this.releaseUtteranceLease();
@@ -633,6 +694,8 @@ class AudioCppSocket implements SttSocketLike {
     console.warn(`[stt.audiocpp] live fault (retryable=${event.retryable}): ${event.message}`);
     this.liveFaults += 1;
     this.liveAwaitingFinal = false;
+    // The batch fallback re-analyzes the same audio itself.
+    this.pendingSpeaker = null;
     this.liveSamples = 0;
     this.liveSpeech.reset();
     this.resampler.reset();
@@ -669,6 +732,8 @@ class AudioCppSocket implements SttSocketLike {
    * Queued through the global STT lease so two sources never contend.
    */
   private async transcribePcm(pcm24: Int16Array): Promise<void> {
+    // Analyse in parallel with the batch request.
+    const speaker = this.startSpeakerAnalysis(pcm24);
     const wav = new Blob(
       [buildPcmWavBytes(downsample24to16(pcm24), 16_000)],
       { type: 'audio/wav' },
@@ -742,11 +807,14 @@ class AudioCppSocket implements SttSocketLike {
       const text = String(body?.text ?? '').trim();
       if (!text) return; // silence → no completed event
 
-      this.emit({
-        type: 'conversation.item.input_audio_transcription.completed',
-        item_id: `acpp-${++this.utteranceSeq}`,
-        transcript: text,
-      });
+      this.emit(
+        {
+          type: 'conversation.item.input_audio_transcription.completed',
+          item_id: `acpp-${++this.utteranceSeq}`,
+          transcript: text,
+        },
+        speaker,
+      );
     } catch (err) {
       // Aborts are deliberate (close/timeout teardown): the 30s budget abort
       // surfaces as an error frame so the streak/degraded path sees it.
@@ -767,6 +835,8 @@ class AudioCppSocket implements SttSocketLike {
     this.utteranceGen += 1;
     this.queuedUtterances = [];
     this.queuedCommitJustHappened = false;
+    this.pendingSpeaker = null;
+    this.outbox.length = 0;
     this.inflight?.abort();
     this.inflight = null;
     this.buffer.clear();
@@ -786,6 +856,23 @@ class AudioCppSocket implements SttSocketLike {
     this.readyState = 3;
     queueMicrotask(() => this.onclose?.({ code: 1000, reason: '' }));
   }
+}
+
+const SPEAKER_WAIT_MS = 1500;
+
+/** Resolve with the analysis result, or null if it is slow or fails. */
+function settleSpeakerAnalysis(wait: Promise<UtteranceSpeaker | null>): Promise<UtteranceSpeaker | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: UtteranceSpeaker | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), SPEAKER_WAIT_MS);
+    wait.then(finish, () => finish(null));
+  });
 }
 
 // ---------------------------------------------------------------------------

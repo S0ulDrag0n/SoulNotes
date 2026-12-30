@@ -15,6 +15,8 @@ interface TranscriptPanelProps {
   readonly onSave: () => void;
   readonly onClear: () => void;
   readonly onAddToFlashcards?: () => void;
+  /** Resolves a speaker voiceprint id to its current name / "Speaker X". */
+  readonly speakerLabel?: (id: string) => string | null;
 }
 
 function isNearBottom(element: HTMLElement, threshold = UI_SCROLL.autoScrollThreshold): boolean {
@@ -33,6 +35,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   onSave, 
   onClear,
   onAddToFlashcards,
+  speakerLabel,
 }: TranscriptPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoScrollRef = useRef(true);
@@ -97,6 +100,9 @@ export const TranscriptPanel = memo(function TranscriptPanel({
               {transcriptMessages.map((msg) => {
                 const isStreaming = msg.isStreaming ?? msg.id.startsWith('streaming-');
                 const timeStr = msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const speaker = msg.speakerId
+                  ? speakerLabel?.(msg.speakerId) ?? msg.speakerName ?? null
+                  : msg.speakerName ?? null;
                 const sourceClass =
                   msg.source === 'mic'
                     ? 'sn-msg-mic'
@@ -118,6 +124,19 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                       <span className="font-mono text-[11px] text-[var(--sn-faint)]">
                         {timeStr}
                       </span>
+                      {speaker && (
+                        <span
+                          className="sn-speaker-chip"
+                          title={
+                            msg.speakerUncertain
+                              ? `${speaker} (another voice sounds similar, so this could be either)`
+                              : `Voice: ${speaker}`
+                          }
+                        >
+                          {speaker}
+                          {msg.speakerUncertain ? '?' : ''}
+                        </span>
+                      )}
                       {msg.source && <SourceBadge source={msg.source} />}
                     </div>
                     <p className="min-w-0 flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">

@@ -216,16 +216,28 @@ export function buildSessionTitle(
 export function buildSessionRecord(
   input: SessionSnapshotInput,
   existing?: TranscriptSessionRecord | null,
+  speakerLabel?: (id: string) => string | null,
 ): TranscriptSessionRecord {
   const now = new Date().toISOString();
   const transcriptMessages: SavedTranscriptMessage[] = input.transcriptMessages
     .filter((m) => m.text.trim() && !isStreamingMessage(m.id, m.isStreaming))
-    .map((m) => ({
-      id: m.id,
-      text: m.text.trim(),
-      timestamp: toIso(m.timestamp),
-      ...(m.source ? { source: m.source as TranscriptSource } : {}),
-    }));
+    .map((m) => {
+      const label = m.speakerId && speakerLabel ? speakerLabel(m.speakerId) : null;
+      return {
+        id: m.id,
+        text: m.text.trim(),
+        timestamp: toIso(m.timestamp),
+        ...(m.source ? { source: m.source as TranscriptSource } : {}),
+        ...(m.speakerId
+          ? {
+              speakerId: m.speakerId,
+              ...(label ? { speakerName: label } : {}),
+              ...(typeof m.speakerScore === 'number' ? { speakerScore: m.speakerScore } : {}),
+              ...(m.speakerUncertain ? { speakerUncertain: true } : {}),
+            }
+          : {}),
+      };
+    });
 
   const translationMessages: SavedTranslationMessage[] = input.translationMessages
     .filter((m) => m.text.trim() && !isStreamingMessage(m.id))
@@ -261,6 +273,14 @@ export function sessionMessagesToLive(record: TranscriptSessionRecord): Transcri
     text: m.text,
     timestamp: new Date(m.timestamp),
     ...(m.source ? { source: m.source } : {}),
+    ...(m.speakerId
+      ? {
+          speakerId: m.speakerId,
+          speakerName: m.speakerName ?? null,
+          ...(typeof m.speakerScore === 'number' ? { speakerScore: m.speakerScore } : {}),
+          ...(m.speakerUncertain ? { speakerUncertain: true } : {}),
+        }
+      : {}),
     isStreaming: false,
   }));
 }

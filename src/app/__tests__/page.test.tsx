@@ -55,6 +55,17 @@ const h = vi.hoisted(() => ({
   historySessions: [] as unknown[],
   restoreTranslation: vi.fn(),
   restoreSummary: vi.fn(),
+  speakerState: {
+    enabled: false,
+    status: 'off',
+    error: null,
+    voiceprints: [] as Array<{ id: string; name: string | null }>,
+    speakerLabel: (id: string) => (id === 'voice-1' ? 'Alice' : null),
+    speakerName: (id: string) => (id === 'voice-1' ? 'Alice' : null),
+    setEnabled: vi.fn(async (_on: boolean) => {}),
+    rename: vi.fn(async (_id: string, _name: string) => {}),
+    remove: vi.fn(async (_id: string) => {}),
+  },
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => h.isDesktop }));
@@ -132,6 +143,12 @@ vi.mock('@/hooks/useSessionHistory', () => ({
     remove: h.removeSession,
     clear: h.clearHistory,
   }),
+}));
+vi.mock('@/hooks/useSpeakerIdentity', () => ({
+  useSpeakerIdentity: () => h.speakerState,
+}));
+vi.mock('@/components/SpeakerPanel', () => ({
+  SpeakerPanel: () => <div data-testid="speaker-panel" />,
 }));
 vi.mock('@/components/StatusBar', () => ({ StatusBar: () => null }));
 vi.mock('@/components/CapturePanel', () => ({

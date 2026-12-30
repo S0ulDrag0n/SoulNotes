@@ -21,6 +21,8 @@ export interface SessionHistoryPanelProps {
   onDelete?: (id: string) => void;
   onRename?: (id: string, title: string) => void;
   onClearAll?: () => void;
+  /** Resolves a speaker voiceprint id to its current name (falls back to the saved snapshot). */
+  speakerLabel?: (id: string) => string | null;
 }
 
 function formatSessionDate(iso: string): string {
@@ -48,6 +50,7 @@ export function SessionHistoryPanel({
   onDelete,
   onRename,
   onClearAll,
+  speakerLabel,
 }: SessionHistoryPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -261,7 +264,11 @@ export function SessionHistoryPanel({
                         <h3 className="sn-label">Transcript</h3>
                         <div className="mt-2 flex flex-col gap-2">
                           {session.transcriptMessages.length > 0 ? (
-                            session.transcriptMessages.map((msg) => (
+                            session.transcriptMessages.map((msg) => {
+                              const speaker = msg.speakerId
+                                ? speakerLabel?.(msg.speakerId) ?? msg.speakerName
+                                : msg.speakerName;
+                              return (
                               <div
                                 key={msg.id}
                                 className="flex items-start gap-2.5 text-sm"
@@ -270,12 +277,19 @@ export function SessionHistoryPanel({
                                 <span className="w-[4.6rem] shrink-0 font-mono text-[11px] leading-5 text-[var(--sn-faint)]">
                                   {formatMessageTime(msg.timestamp)}
                                 </span>
+                                {speaker && (
+                                  <span className="sn-speaker-chip" title={`Voice: ${speaker}`}>
+                                    {speaker}
+                                    {msg.speakerUncertain ? '?' : ''}
+                                  </span>
+                                )}
                                 {msg.source && <SourceBadge source={msg.source} />}
                                 <p className="min-w-0 flex-1 whitespace-pre-wrap text-[var(--sn-ink)]">
                                   {msg.text}
                                 </p>
                               </div>
-                            ))
+                              );
+                            })
                           ) : (
                             <p className="whitespace-pre-wrap text-sm text-[var(--sn-ink)]">
                               {session.transcript || 'No transcript.'}

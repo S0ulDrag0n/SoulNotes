@@ -43,6 +43,15 @@ export interface SttTranscriptPayload {
    * Backends that carry no item id may omit it.
    */
   serverItemId?: string;
+  /**
+   * Voice this finalized utterance sounded like, when the backend ran a
+   * per-utterance speaker analysis (audio.cpp adapter; off by default).
+   */
+  speaker?: {
+    id: string;
+    score: number;
+    uncertain: boolean;
+  };
 }
 
 /** What a decoded server frame contains. */

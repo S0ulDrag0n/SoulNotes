@@ -117,6 +117,25 @@ describe('SessionHistoryPanel', () => {
     expect(onClearAll).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the voice for a saved line, preferring the current name over the saved snapshot', () => {
+    const saved = session({
+      transcriptMessages: [
+        { id: 'm1', text: 'Hello world', timestamp: '2026-12-19T10:00:01.000Z', source: 'mic', speakerId: 'voice-1', speakerName: 'Speaker A' },
+      ],
+    });
+    render(
+      <SessionHistoryPanel
+        sessions={[saved]}
+        speakerLabel={(id) => (id === 'voice-1' ? 'Alice' : null)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Session History/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quarterly sync/i }));
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.queryByText('Speaker A')).not.toBeInTheDocument();
+  });
+
   it('shows an empty state and disables actions while recording', () => {
     const { rerender } = render(<SessionHistoryPanel sessions={[]} />);
     fireEvent.click(screen.getByRole('button', { name: /Session History/i }));

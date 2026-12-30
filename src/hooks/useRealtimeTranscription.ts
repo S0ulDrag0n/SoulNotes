@@ -32,6 +32,7 @@ import { isHallucination } from '@/lib/hallucination-filter';
 // ---------------------------------------------------------------------
 const AUDIO_WORKLET_URL = '/worklets/audio-processor.worklet.js';
 
+import type { SttTranscriptPayload } from '@/lib/stt/types';
 import type { TranscriptSource } from '@/types/session';
 export type { TranscriptSource };
 
@@ -43,7 +44,18 @@ export interface TranscriptMessage {
   source?: TranscriptSource;
   /** True while this entry is still a live streaming partial. */
   isStreaming?: boolean;
+  /** Voiceprint this line sounded like (speaker labels are opt-in). */
+  speakerId?: string;
+  /** Cosine against that voiceprint's centroid at match time. */
+  speakerScore?: number;
+  /** True when a second voice was within the matching margin. */
+  speakerUncertain?: boolean;
+  /** Name snapshot from saved history; used when the voiceprint is gone. */
+  speakerName?: string | null;
 }
+
+/** Speaker tag carried on a finalized wire payload. */
+export type TranscriptSpeaker = NonNullable<SttTranscriptPayload['speaker']>;
 
 /** ReadyState values mirrored from the WebSocket interface (shim-compatible). */
 const SOCKET_CONNECTING = 0;
@@ -514,7 +526,11 @@ export function useRealtimeTranscription(
   // ---------------------------------------------------------------------
   // Append transcript (final or streaming, with rAF batching)
   // ---------------------------------------------------------------------
-  const appendTranscript = useCallback((text: string, isFinal: boolean = true) => {
+  const appendTranscript = useCallback((
+    text: string,
+    isFinal: boolean = true,
+    speaker?: TranscriptSpeaker,
+  ) => {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -523,6 +539,17 @@ export function useRealtimeTranscription(
       console.warn('[RealtimeTranscription] Filtered hallucination:', trimmed.substring(0, 100));
       return;
     }
+
+    const speakerFields: Pick<
+      TranscriptMessage,
+      'speakerId' | 'speakerScore' | 'speakerUncertain'
+    > = speaker
+      ? {
+          speakerId: speaker.id,
+          speakerScore: speaker.score,
+          speakerUncertain: speaker.uncertain,
+        }
+      : {};
 
     if (isFinal) {
       // Flush any pending streaming update before adding final message
@@ -541,7 +568,7 @@ export function useRealtimeTranscription(
         setTranscriptMessages((prev) =>
           prev.map((msg) =>
             msg.id === streaming.id
-              ? { ...msg, text: trimmed, isStreaming: false, ...(source ? { source } : {}) }
+              ? { ...msg, text: trimmed, isStreaming: false, ...(source ? { source } : {}), ...speakerFields }
               : msg,
           ),
         );
@@ -552,6 +579,7 @@ export function useRealtimeTranscription(
           timestamp: new Date(),
           isStreaming: false,
           ...(source ? { source } : {}),
+          ...speakerFields,
         };
         setTranscriptMessages((prev) => [...prev, newMessage]);
       }
@@ -645,7 +673,7 @@ export function useRealtimeTranscription(
       if (payload.isFinal && !transcriptDeduperRef.current.accept(payload, Date.now())) {
         console.warn('[RealtimeTranscription] Suppressed duplicate final transcript:', payload.text.substring(0, 80));
       } else {
-        appendTranscript(payload.text, payload.isFinal);
+        appendTranscript(payload.text, payload.isFinal, payload.speaker);
       }
       // A good frame proves transcription is flowing again.
       if (sttDegradedRef.current) {

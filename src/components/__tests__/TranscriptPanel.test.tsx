@@ -88,6 +88,31 @@ describe('TranscriptPanel', () => {
     expect(webRow.className).not.toContain('sn-msg-');
   });
 
+  it('shows the current voice name for a speaker-tagged line, or its saved snapshot', () => {
+    const { rerender, props, container } = renderPanel({
+      speakerLabel: (id) => (id === 'v1' ? 'Alice' : null),
+      transcriptMessages: [
+        { ...msg('m1', 'from Alice'), speakerId: 'v1' },
+        { ...msg('m2', 'uncertain'), speakerId: 'v2', speakerName: 'Speaker B', speakerUncertain: true },
+        msg('m3', 'no speaker'),
+      ],
+    });
+
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.getByText('Speaker B?')).toBeInTheDocument();
+    expect(container.querySelectorAll('.sn-speaker-chip')).toHaveLength(2);
+
+    // A renamed voice relabels every line that referenced it.
+    rerender(
+      <TranscriptPanel
+        {...props}
+        speakerLabel={(id) => (id === 'v1' ? 'Alicia' : null)}
+      />,
+    );
+    expect(screen.getByText('Alicia')).toBeInTheDocument();
+    expect(screen.queryByText('Alice')).not.toBeInTheDocument();
+  });
+
   it('Clear and Save are enabled with content and call back', () => {
     const { props } = renderPanel({ transcriptMessages: [msg('m1', 'hi')] });
 

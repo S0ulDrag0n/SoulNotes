@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   decodeAudioFileToPcm16,
+  FILE_SAMPLE_RATE,
   isSupportedAudioFile,
   MAX_FILE_BYTES,
   transcribePcm16Chunks,
 } from '@/lib/stt/file-transcription';
 import { generateMessageId } from '@/utils/text';
+import { identifyUtterance } from '@/lib/speaker/identity-service';
 import type { TranscriptMessage } from './useRealtimeTranscription';
 
 export interface TranscribeFileOptions {
@@ -57,15 +59,36 @@ export function useFileTranscription() {
         });
         if (controller.signal.aborted) return null;
 
+        // Speaker labels (opt-in): identify each chunk from its own audio,
+        // using non-overlapping windows so long files stay reasonably fast.
+        const speakers = await Promise.all(
+          chunks.map(async (chunk, index) => {
+            const start = Math.round(chunk.startSeconds * FILE_SAMPLE_RATE);
+            const next = chunks[index + 1];
+            const end = next ? Math.round(next.startSeconds * FILE_SAMPLE_RATE) : pcm16.length;
+            return end > start
+              ? identifyUtterance(pcm16.subarray(start, end), FILE_SAMPLE_RATE, { hopSeconds: 3 })
+              : null;
+          }),
+        );
+        if (controller.signal.aborted) return null;
+
         const messages: TranscriptMessage[] = chunks
-          .filter((chunk) => chunk.text.trim())
-          .map((chunk) => ({
+          .map((chunk, index) => ({
             id: `file-${generateMessageId()}`,
             text: chunk.text.trim(),
             timestamp: new Date(startedAt + Math.round(chunk.startSeconds * 1000)),
-            source: 'file',
+            source: 'file' as const,
             isStreaming: false,
-          }));
+            ...(speakers[index]
+              ? {
+                  speakerId: speakers[index]!.id,
+                  speakerScore: speakers[index]!.score,
+                  speakerUncertain: speakers[index]!.uncertain,
+                }
+              : {}),
+          }))
+          .filter((message) => message.text);
 
         if (messages.length === 0) {
           throw new Error('No speech was detected in this file.');

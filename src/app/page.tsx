@@ -11,6 +11,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useSummarization } from '@/hooks/useSummarization';
 import { useFileTranscription } from '@/hooks/useFileTranscription';
 import { useSessionHistory } from '@/hooks/useSessionHistory';
+import { useSpeakerIdentity } from '@/hooks/useSpeakerIdentity';
+import { loadSpeakerIdentity } from '@/lib/speaker/identity-service';
 import { newSessionId, sessionMessagesToLive } from '@/lib/session-db';
 import type { SessionKind, TranscriptSessionRecord } from '@/types/session';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
@@ -33,6 +35,7 @@ import { TranscriptPanel } from '@/components/TranscriptPanel';
 import { TranslationPanel } from '@/components/TranslationPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { SessionHistoryPanel } from '@/components/SessionHistoryPanel';
+import { SpeakerPanel } from '@/components/SpeakerPanel';
 
 export default function Home() {
   // Platform detection
@@ -168,6 +171,12 @@ export default function Home() {
   const activeSessionIdRef = useRef<string | null>(null);
   const activeSessionKindRef = useRef<SessionKind>('live');
   const historyAutoLoadedRef = useRef(false);
+
+  // Speaker labels (opt-in; loads its own voice model in a worker when on).
+  const speaker = useSpeakerIdentity();
+  useEffect(() => {
+    void loadSpeakerIdentity();
+  }, []);
 
   const persistCurrentSession = useCallback(async () => {
     const hasFinal = transcriptMessages.some(
@@ -412,9 +421,16 @@ export default function Home() {
   }, []);
 
   const handleTranscriptSave = useCallback(async () => {
-    const content = formatTranscriptForSave(transcriptMessages);
+    const content = formatTranscriptForSave(
+      transcriptMessages.map((message) => ({
+        ...message,
+        speakerName: message.speakerId
+          ? speaker.speakerLabel(message.speakerId) ?? message.speakerName ?? null
+          : message.speakerName ?? null,
+      })),
+    );
     await saveToFile(content, 'transcript.md');
-  }, [transcriptMessages]);
+  }, [transcriptMessages, speaker.speakerLabel]);
 
   const handleTranslationSave = useCallback(async () => {
     const content = translationMessages.map(m => m.text).join(' ');
@@ -617,6 +633,21 @@ export default function Home() {
             onDelete={handleDeleteSession}
             onRename={handleRenameSession}
             onClearAll={handleClearAllHistory}
+            speakerLabel={speaker.speakerLabel}
+          />
+        </section>
+
+        {/* Speaker labels - opt-in voice identification */}
+        <section className="sn-rise mt-6">
+          <SpeakerPanel
+            enabled={speaker.enabled}
+            status={speaker.status}
+            error={speaker.error}
+            voiceprints={speaker.voiceprints}
+            speakerLabel={speaker.speakerLabel}
+            onToggle={(on) => void speaker.setEnabled(on)}
+            onRename={(id, name) => void speaker.rename(id, name)}
+            onDelete={(id) => void speaker.remove(id)}
           />
         </section>
 
@@ -629,6 +660,7 @@ export default function Home() {
             targetLanguage={targetLanguage}
             onSave={handleTranscriptSave}
             onClear={handleTranscriptClear}
+            speakerLabel={speaker.speakerLabel}
           />
 
           <TranslationPanel

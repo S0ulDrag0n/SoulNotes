@@ -10,6 +10,12 @@ export interface SavedTranscriptMessage {
   /** ISO timestamp. */
   timestamp: string;
   source?: TranscriptSource;
+  /** Voiceprint the line sounded like (speaker labels are opt-in). */
+  speakerId?: string;
+  /** Label snapshot at save time (name, or "Speaker X"). */
+  speakerName?: string;
+  speakerScore?: number;
+  speakerUncertain?: boolean;
 }
 
 export interface SavedTranslationMessage {

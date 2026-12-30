@@ -9,6 +9,7 @@ Real-time speech transcription, translation, and summarization application.
 - **Live Speech Recognition** - Capture audio from your microphone in real-time
 - **File Transcription** - Drop in an audio or video file (WAV, MP3, M4A, MP4, WebM…) to transcribe it
 - **Session History** - Past transcripts, translations, summaries, and AI conversation sessions persist locally; search, rename, reopen, delete, and back them up
+- **Speaker Labels** (opt-in) - Shows which voice said each line; new voices become "Speaker A/B" and you can name them
 - **Real-time Translation** - Translate speech on-the-fly as you speak
 - **Automatic Summarization** - Get structured meeting notes automatically
 - **AI Conversation Partner** - Practice conversations with an AI partner in your target language

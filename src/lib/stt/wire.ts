@@ -12,7 +12,7 @@
 // Message parsing (OpenAI Realtime wire shapes)
 // ---------------------------------------------------------------------------
 
-import type { SttWireDecoded } from './types';
+import type { SttTranscriptPayload, SttWireDecoded } from './types';
 import { getDesktopOriginFetch, type OriginFetch } from './transport';
 
 /**
@@ -41,6 +41,19 @@ export function probeTimeoutSignal(ms: number): AbortSignal | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** A final's optional speaker tag; anything malformed is treated as absent. */
+function parseSpeaker(value: unknown): SttTranscriptPayload['speaker'] | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const speaker = value as { id?: unknown; score?: unknown; uncertain?: unknown };
+  if (typeof speaker.id !== 'string' || !speaker.id) return undefined;
+  if (typeof speaker.score !== 'number' || !Number.isFinite(speaker.score)) return undefined;
+  return {
+    id: speaker.id,
+    score: speaker.score,
+    uncertain: speaker.uncertain === true,
+  };
 }
 
 export function parseOpenAIRealtimeMessage(raw: string): SttWireDecoded | null {
@@ -93,11 +106,13 @@ export function parseOpenAIRealtimeMessage(raw: string): SttWireDecoded | null {
             : typeof data.item?.id === 'string'
               ? data.item.id
               : undefined;
+        const speaker = parseSpeaker(data.speaker);
         return {
           transcript: {
             text: transcription,
             isFinal: true,
             ...(itemId ? { serverItemId: itemId } : {}),
+            ...(speaker ? { speaker } : {}),
           },
         };
       }

@@ -7,6 +7,7 @@ import {
   newSessionId,
   type SessionSnapshotInput,
 } from '@/lib/session-db';
+import { speakerLabelOf } from '@/lib/speaker/identity-service';
 import type { TranscriptSessionRecord } from '@/types/session';
 
 export interface PersistSessionInput extends Omit<SessionSnapshotInput, 'id'> {
@@ -45,7 +46,7 @@ export function useSessionHistory() {
     const db = await getSessionDB();
     const id = input.id ?? newSessionId();
     const existing = input.id ? await db.get(id) : null;
-    const record = buildSessionRecord({ ...input, id }, existing);
+    const record = buildSessionRecord({ ...input, id }, existing, speakerLabelOf);
     await db.put(record);
     setSessions((prev) => {
       const next = [record, ...prev.filter((s) => s.id !== id)];

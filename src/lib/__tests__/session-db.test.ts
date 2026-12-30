@@ -175,6 +175,46 @@ describe('session-db', () => {
     expect(await db.getAllConversations()).toEqual([]);
   });
 
+  it('saves and restores speaker tags with a label snapshot', async () => {
+    const { buildSessionRecord, sessionMessagesToLive } = await freshModule();
+    const record = buildSessionRecord(
+      {
+        id: 's-spk',
+        kind: 'live',
+        sourceLanguage: 'en',
+        targetLanguage: 'en',
+        transcript: 'who said this',
+        transcriptMessages: [
+          {
+            id: 'm1',
+            text: 'who said this',
+            timestamp: new Date('2026-12-30T10:00:01Z'),
+            source: 'mic',
+            speakerId: 'voice-1',
+            speakerScore: 0.91,
+          },
+          { id: 'm2', text: 'not sure', timestamp: new Date('2026-12-30T10:00:02Z'), speakerId: 'voice-2', speakerUncertain: true },
+        ],
+        translation: '',
+        translationMessages: [],
+        summary: '',
+      },
+      null,
+      (id) => (id === 'voice-1' ? 'Alice' : id === 'voice-2' ? 'Speaker B' : null),
+    );
+    expect(record.transcriptMessages[0]).toMatchObject({ speakerId: 'voice-1', speakerName: 'Alice', speakerScore: 0.91 });
+    expect(record.transcriptMessages[0].speakerUncertain).toBeUndefined();
+    expect(record.transcriptMessages[1]).toMatchObject({
+      speakerId: 'voice-2',
+      speakerName: 'Speaker B',
+      speakerUncertain: true,
+    });
+
+    const live = sessionMessagesToLive(record);
+    expect(live[0]).toMatchObject({ speakerId: 'voice-1', speakerName: 'Alice', source: 'mic', isStreaming: false });
+    expect(live[1]).toMatchObject({ speakerId: 'voice-2', speakerUncertain: true });
+  });
+
   it('converts saved messages back to live Date-backed messages', async () => {
     const { sessionMessagesToLive } = await freshModule();
     const live = sessionMessagesToLive({

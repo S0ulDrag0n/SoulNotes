@@ -2,8 +2,9 @@
 
 Everything below is working knowledge for future agents (and for Andy).
 Verify against the code before relying on a detail. This file was last
-reconciled with the tree on 2026-12-30 (LLM section; earlier passes on
-2026-12-11 to 2026-12-19 covered audio, desktop capture, UI and persistence).
+reconciled with the tree on 2026-12-30 (LLM section and speaker labels; earlier
+passes on 2026-12-11 to 2026-12-19 covered audio, desktop capture, UI and
+persistence).
 
 ## What this app is
 
@@ -98,6 +99,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   samples across calls or it classifies nothing and `gateAndSend` drops every chunk
   silently (blank panel, no error anywhere). The 100ms `REALTIME_AUDIO.sendBatchSamples`
   batcher sits AFTER that gate, so it never rescues VAD. Related: `public/models/ort-wasm-*`
+  AND `public/models/ort.wasm.min.mjs` (imported by URL from the speaker worker)
   must be re-copied from `node_modules/onnxruntime-web/dist` whenever that dependency
   upgrades — mismatched glue⇄wasm shows up as `r._OrtGetInputOutputMetadata is not a
   function` plus "VAD initialization failed".
@@ -171,6 +173,33 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `useMultiSourceTranscription.importTranscript()` with `source: 'file'`.
   Limits: 100 MB / 30 min. `src-tauri/tauri.conf.json` sets
   `dragDropEnabled: false` so HTML5 drop works in the Tauri WebView.
+- **Speaker labels (opt-in, 2026-12-30; anarlog borrow):** a voiceprint per
+  voice, matched with anarlog's rule (MIT, attribution in
+  `src/lib/speaker/matching.ts`): name a voice only when its cosine clears
+  0.62 AND beats the runner-up by 0.08. Pipeline: the audio.cpp adapter's
+  per-utterance seam (`src/lib/stt/utterance-analyzer.ts`, set only while the
+  feature is on) hands each committed utterance to
+  `src/lib/speaker/identity-service.ts`, which embeds it in a **module Web
+  Worker** (`public/workers/speaker-worker.mjs`, ECAPA-TDNN via ONNX Runtime Web
+  loaded from `/models/` — inference never runs on the main thread) and puts
+  `speaker: {id, score, uncertain}` on the `…transcription.completed` wire
+  event. The adapter delivers wire events strictly in order (`outbox`), so a
+  final waiting on its analysis (≤1.5 s) cannot be overtaken by the next
+  utterance. Matching uses the mean of the utterance's ≤3 s windows; a turn is
+  left unlabelled when its windows are far apart (<0.35) or confidently name
+  two voices; a new voice is enrolled only from ≥1.5 s of coherent audio.
+  Voiceprints live in IndexedDB `soulnotes-speakers`; `SpeakerPanel` on the
+  Transcribe page is the switch (localStorage `soulnotes_speaker_labels`) and
+  the rename/forget list; names resolve at render time, so renaming relabels
+  every line. Model + runtime files are pinned by
+  `src/lib/speaker/__tests__/speaker-assets.test.ts`.
+  Calibration on this model (synthetic TTS voices): same voice 0.64–0.95,
+  different voices 0.02–0.58, weak trailing windows of the same voice as low
+  as 0.55 — which is why the per-window majority rule was replaced by the
+  whole-turn mean. Known limits: a noisy mic (≈10 dB SNR dropped the same voice
+  to 0.59) can split one person into two voices; two similar voices in one turn
+  can be mislabelled or enrolled as a mixture; labels are a guess from timbre.
+  Re-verify thresholds on real voices after any model swap (tests cannot).
 - **Desktop releases:** `.github/workflows/release.yml` (Windows runner) runs
   on `v*` tags or manual dispatch, verifies tag ⇄ `package.json` ⇄
   `src-tauri/tauri.conf.json`, runs Vitest, builds, uploads artifacts, and
@@ -272,9 +301,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   toolbars/modals, and responsive kicker tracking (0.2em base, 0.13em ≤640px).
   Layout/style bugs need a browser check; API tests cannot see CSS.
 
-## Verified working (2026-12-19)
+## Verified working (2026-12-30)
 
-- `npx vitest run`: 108 files, 1183 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 116 files, 1218 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -298,6 +327,12 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   standalone server, no config): live partials work **outside `next dev` too** — first
   delta 390ms, 34 deltas, 56/56 characters
 - `cargo test -p app --lib` (in `src-tauri/`): 56 passed
+- Speaker labels (2026-12-30, real model in a real browser): on web `next dev`
+  (headless Edge) and in the built desktop app (CDP), uploaded clips of three
+  voices were labelled Speaker A / B / C, a further clip of the first voice
+  matched A, naming A relabelled its transcript line and the voices survived a
+  reload; no console errors. **Not yet checked with a live microphone** — that
+  needs a human (see the manual-QA checklist in TASKS.md).
 - `node scripts/tts-smoke.mjs`: live TTS smoke against the audio.cpp server
   (`breeze-tts2` / voice `alloy`) — contract recorded in
   `plans/audiocpp-stt-migration.md`
