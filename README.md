@@ -16,7 +16,7 @@ Real-time speech transcription, translation, and summarization application.
 - **Multi-language Support** - Support for English, Spanish, French, German, Italian, Portuguese, Japanese, Korean, Chinese, and Arabic
 - **Dark Mode** - Toggle between light and dark themes from the header
 - **Desktop App** - Standalone Windows executable (Tauri)
-- **Multiple LLM Providers** - Use Ollama or any OpenAI-compatible server (llama.cpp, LM Studio, vLLM, text-generation-webui)
+- **One LLM backend, many servers** - Any OpenAI-compatible server (llama.cpp, LM Studio, vLLM, text-generation-webui, Ollama's `/v1` port)
 
 ## Quick Start (Web)
 
@@ -77,44 +77,35 @@ MSI/NSIS installers as workflow artifacts, and attaches them (plus
 `SHA256SUMS.txt`) to the GitHub Release. The workflow can also be run manually
 (`workflow_dispatch`, artifacts only).
 
-## LLM Providers
+## LLM Backend
 
-SoulNotes supports two LLM providers:
-
-### Ollama (Default)
-
-The default provider. Use it with a local or remote Ollama server.
-
-### OpenAI-Compatible
-
-Use any server that implements the OpenAI `/v1/chat/completions` API, including:
+SoulNotes uses one OpenAI-compatible client for translation, summaries, and
+the conversation partner. It works with any server that implements
+`/v1/chat/completions` and `/v1/models`:
 
 - **llama.cpp** — Local inference server
 - **LM Studio** — GUI for running local models
 - **vLLM** — High-throughput serving
 - **text-generation-webui** — Popular local LLM UI
-- **Any OpenAI-compatible endpoint** — Including OpenAI itself, Azure OpenAI, etc.
+- **Ollama** — Through its own `/v1` port (for example `http://127.0.0.1:10102`)
+- **Any OpenAI-compatible endpoint** — Including OpenRouter, OpenAI itself, Azure OpenAI, etc.
 
-Set `LLM_PROVIDER=openai-compatible` in your environment or config, and configure the base URL and optional API token.
+Set the base URL, an optional API token, and a model name for each function.
+The model names default to empty and must be set.
 
-> **Note:** When using OpenAI-compatible provider, you must specify model names for each function (translate, summarize, conversation). These default to empty strings and will throw an error if not set.
+**Desktop (Tauri):** Use the Settings UI to set the base URL, API token, and model names.
 
-### Switching Providers
-
-**Desktop (Tauri):** Use the Settings UI to select your provider and configure base URL, API token, and model names.
-
-**Web/Docker:** Set `LLM_PROVIDER` in your `.env.local` or `config.yml`:
+**Web/Docker:** Set the keys in `config.yml`, or their env mirrors in `.env.local`:
 
 ```bash
-# Use Ollama (default)
-LLM_PROVIDER=ollama
-
-# Use an OpenAI-compatible server
-LLM_PROVIDER=openai-compatible
 OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:8080
 OPENAI_COMPATIBLE_TRANSLATE_MODEL=my-translate-model
 OPENAI_COMPATIBLE_SUMMARIZE_MODEL=my-summarize-model
 OPENAI_COMPATIBLE_CONVERSATION_MODEL=my-chat-model
+```
+
+If a pinned model is not loaded on the server, the request fails with an error
+naming the model instead of hanging.
 ```
 
 ## Docker
@@ -123,30 +114,19 @@ OPENAI_COMPATIBLE_CONVERSATION_MODEL=my-chat-model
 # Build the image
 docker build -t soulnotes:latest .
 
-# Run with Ollama (default) — the audio.cpp defaults need no env at all;
-# pass STT_*/TTS_* only to point at a different audio server
+# The audio.cpp defaults need no env at all; pass STT_*/TTS_* only to
+# point at a different audio server. The LLM endpoint is any OpenAI-compatible
+# server (Ollama's own /v1 port here); its three model pins must be set.
 docker run --rm -p 3000:3000 \
   -e STT_BASE_URL=http://10.61.46.95:10109 \
   -e STT_TRANSCRIBE_MODEL=nemotron-asr-stream \
   -e STT_TRANSCRIBE_LANGUAGE=zh-CN \
   -e TTS_MODEL=breeze-tts2 \
   -e TTS_VOICE=alloy \
-  -e OLLAMA_BASE_URL=http://127.0.0.1:10102 \
-  -e OLLAMA_TRANSLATE_MODEL=aya-expanse:latest \
-  -e OLLAMA_SUMMARIZE_MODEL=phi4:latest \
-  -e OLLAMA_CONVERSATION_MODEL=aya-expanse:latest \
-  soulnotes:latest
-
-# Run with OpenAI-compatible provider
-docker run --rm -p 3000:3000 \
-  -e LLM_PROVIDER=openai-compatible \
-  -e OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:8080 \
-  -e OPENAI_COMPATIBLE_TRANSLATE_MODEL=my-translate-model \
-  -e OPENAI_COMPATIBLE_SUMMARIZE_MODEL=my-summarize-model \
-  -e OPENAI_COMPATIBLE_CONVERSATION_MODEL=my-chat-model \
-  -e STT_BASE_URL=http://10.61.46.95:10109 \
-  -e STT_TRANSCRIBE_MODEL=nemotron-asr-stream \
-  -e STT_TRANSCRIBE_LANGUAGE=zh-CN \
+  -e OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:10102 \
+  -e OPENAI_COMPATIBLE_TRANSLATE_MODEL=aya-expanse:latest \
+  -e OPENAI_COMPATIBLE_SUMMARIZE_MODEL=aya-expanse:latest \
+  -e OPENAI_COMPATIBLE_CONVERSATION_MODEL=aya-expanse:latest \
   soulnotes:latest
 ```
 
@@ -154,23 +134,7 @@ docker run --rm -p 3000:3000 \
 
 Create a `.env.local` file with the following variables:
 
-### Provider Selection
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `LLM_PROVIDER` | LLM provider: `ollama` or `openai-compatible` | `ollama` |
-
-### Ollama Configuration
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `OLLAMA_BASE_URL` | Ollama API endpoint | `http://127.0.0.1:10102` |
-| `OLLAMA_API_TOKEN` | Ollama API token (optional) | (none) |
-| `OLLAMA_TRANSLATE_MODEL` | Translation model | `aya-expanse:latest` |
-| `OLLAMA_SUMMARIZE_MODEL` | Summarization model | `phi4:latest` |
-| `OLLAMA_CONVERSATION_MODEL` | AI conversation partner model | `aya-expanse:latest` |
-
-### OpenAI-Compatible Configuration
+### LLM Configuration
 
 | Variable | Description | Default |
 |----------|-------------|---------|

@@ -1,8 +1,9 @@
 # SoulNotes — Agent Context
 
 Everything below is working knowledge for future agents (and for Andy).
-Verify against the code before relying on a detail — this file was last
-reconciled with the tree on 2026-12-11.
+Verify against the code before relying on a detail. This file was last
+reconciled with the tree on 2026-12-30 (LLM section; earlier passes on
+2026-12-11 to 2026-12-19 covered audio, desktop capture, UI and persistence).
 
 ## What this app is
 
@@ -119,12 +120,20 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `zh-CN` in the store matched NO `<option>`, so the dropdown displayed "English" while
   capture streamed zh-CN (the second half of the 2026-12-13 blank-panel bug). Guarded by
   `src/lib/__tests__/source-locale.test.ts`.
-- **Ollama** for LLM work (translate/summarize/conversation). On Sarva, the
-  native ollama is `<your-ollama-host>:10102 (LAN deployment)` (models: aya-expanse, llava,
-  minicpm-v locally; deepseek-v4.1-flash:cloud, glm-5.3-flash:cloud,
-  glm-5.3:cloud, kimi-k3.1-pro:cloud via ollama.com). The llama-swap proxy on
-  `:10101` serves a different 19-model list (Qwen3.x, Gemma4, Kat-Coder…) —
-  do not mix the two model names.
+- **One LLM client** for translate/summarize/conversation: the OpenAI-compatible
+  client in `src/lib/llm-client.ts` (`/v1/chat/completions` + `/v1/models`). It
+  replaced the Ollama SDK and the per-provider abstraction on 2026-12-09
+  (`c0cb804`), so there are no `ollama_*` config keys and no `LLM_PROVIDER`
+  switch any more. Keys: `openai_compatible_base_url`, `openai_compatible_api_token`,
+  `openai_compatible_translate_model`, `openai_compatible_summarize_model`,
+  `openai_compatible_conversation_model` (env mirrors `OPENAI_COMPATIBLE_*`); the
+  three model pins default to empty and MUST be set. Any conforming server works:
+  llama.cpp, LM Studio, vLLM, text-generation-webui, OpenRouter, or Ollama through
+  its own `/v1` port. On Sarva, this checkout's `config.yml` points at the
+  llama-swap proxy `http://10.61.46.95:10101` (pins such as
+  `unsloth/Phi-4-mini-instruct-GGUF:Q4_K_M`); the native ollama on `:10102` serves
+  a different model list (aya-expanse, deepseek-v4.1-flash:cloud, …). Both answer
+  `/v1/models` — do not mix the two hosts' model names.
 - Tests: **vitest** (web). No e2e framework yet.
 - UI: **Aurora Glass** design system (`src/app/globals.css`) + stroke SVG icon
   set (`src/components/icons.tsx`) — see the UI section below.
@@ -184,7 +193,8 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   config-example-parse.test.ts` keeps the template and the parser from drifting
   apart again. A `null` in `config.local.yml` does NOT unset a value set in
   `config.yml` (the merge loop skips nulls) — change the value, don't null it.
-- Env vars override config (`LLM_PROVIDER`, `OLLAMA_BASE_URL`, …) — see
+- Env vars override config for the LLM keys (`OPENAI_COMPATIBLE_BASE_URL`,
+  `OPENAI_COMPATIBLE_API_TOKEN`, `OPENAI_COMPATIBLE_TRANSLATE_MODEL`, …) — see
   `buildLLMConfig()` in `src/lib/llm-client.ts`.
 - Audio keys are provider-neutral (2026-12 cutover): `stt_backend` (only
   `audio-cpp`), `stt_base_url` (default `http://10.61.46.95:10109`),
@@ -202,10 +212,14 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   default — fix such files (Settings UI or edit) before trusting the health
   badge. All `NEXT_PUBLIC_*` audio env vars are DEAD (no aliases,
   deliberately — a mis-set deploy must fail loudly).
-- If a configured ollama model does not exist on the server, ollama attempts
-  to PULL it on first call — that looks like an infinite hang rather than an
-  error. After changing pins, verify against `GET /api/tags` on the ollama
-  host before assuming the app is broken.
+- Missing model pins must fail fast, not hang: some servers (notably Ollama)
+  PULL a pinned model on first use, which looks like an infinite hang. Every LLM
+  route therefore calls `LLMClient.assertModelAvailable(pinnedModel)` before
+  chatting. It lists `/v1/models` (cached 60 s; accepts `data`/`models` shapes and
+  owner-prefixed ids) and throws `ModelNotFoundError`, which the routes map to a
+  503 naming the model and the available list. Keep the call inside the route's
+  try block, and extend that route's hoisted `llm-client` mock factory when adding
+  `instanceof` checks.
 - Auth semantics are house-convention: routes call `requireAuth`/`requireUser`
   which THROW `AuthError`; every `catch` must translate `error instanceof
   AuthError` into `error.statusCode` (see `src/app/api/board/route.ts` for
@@ -268,6 +282,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   (`vad-service-frames.test.ts`))
 - `npm run build`: clean (Next standalone + Tauri static copy + standalone prune);
   `/api/stt/live` and `/api/stt/live/stream` appear as dynamic (`ƒ`) routes
+- `npx tsc --noEmit` is NOT a clean gate today: 22 type errors, all inside
+  `__tests__` files (0 in production code). `npm run build` is the enforced type
+  gate.
 - Browser QA 2026-12-18: Aurora Glass redesign + mobile sweep verified at
   320–1280px (centred non-overflowing header, theme toggle from every mode,
   kicker fits from 280px up, no horizontal overflow on all pages)
