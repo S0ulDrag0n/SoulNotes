@@ -66,8 +66,8 @@ const h = vi.hoisted(() => ({
     rename: vi.fn(async (_id: string, _name: string) => {}),
     remove: vi.fn(async (_id: string) => {}),
   },
-  fullscreenEnter: vi.fn(async () => {}),
-  fullscreenExit: vi.fn(async () => {}),
+  focusEnter: vi.fn(),
+  focusExit: vi.fn(),
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => h.isDesktop }));
@@ -152,11 +152,11 @@ vi.mock('@/hooks/useSpeakerIdentity', () => ({
 vi.mock('@/hooks/useCallDetection', () => ({
   useCallDetection: () => ({ apps: [], dismiss: vi.fn(), enabled: true }),
 }));
-vi.mock('@/hooks/useFullscreenMode', () => ({
-  useFullscreenMode: () => ({
-    isFullscreen: false,
-    enter: h.fullscreenEnter,
-    exit: h.fullscreenExit,
+vi.mock('@/hooks/useFocusMode', () => ({
+  useFocusMode: () => ({
+    isFocusMode: false,
+    enter: h.focusEnter,
+    exit: h.focusExit,
     toggle: vi.fn(),
   }),
 }));
@@ -221,10 +221,8 @@ beforeEach(() => {
   h.clearHistory.mockResolvedValue(undefined);
   h.restoreTranslation.mockReset();
   h.restoreSummary.mockReset();
-  h.fullscreenEnter.mockReset();
-  h.fullscreenEnter.mockResolvedValue(undefined);
-  h.fullscreenExit.mockReset();
-  h.fullscreenExit.mockResolvedValue(undefined);
+  h.focusEnter.mockReset();
+  h.focusExit.mockReset();
   h.historyProps = null;
   h.historySessions = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -494,10 +492,10 @@ describe('Home (Live Transcribe page)', () => {
     expect(h.clearTranscript).toHaveBeenCalled();
   });
 
-  it('has a Full screen button that enters the presentation mode', () => {
+  it('has a Focus button that enters the focus mode overlay', () => {
     render(<Home />);
-    fireEvent.click(screen.getByRole('button', { name: 'Enter full screen' }));
-    expect(h.fullscreenEnter).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Enter focus mode' }));
+    expect(h.focusEnter).toHaveBeenCalledTimes(1);
   });
 
   it('history and speaker tools open in a drawer instead of adding to the page', () => {

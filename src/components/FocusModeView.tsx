@@ -1,6 +1,7 @@
-// Full-screen presentation overlay: only the transcript, the recording timer
-// and the translation. Rendered through a portal at the top of the document so
-// it covers the app header/stacking context, like WorkspaceDrawer.
+// Focus mode overlay: only the transcript, the recording timer and the
+// translation. Fills the whole app window on web and desktop (no native
+// fullscreen API) and is rendered through a portal at the top of the document
+// so it covers the app header/stacking context, like WorkspaceDrawer.
 
 import { useEffect, useRef, type UIEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,7 +12,7 @@ import { UI_SCROLL } from '@/lib/constants';
 import { SourceBadge } from '@/components/SourceBadge';
 import { MinimizeIcon } from '@/components/icons';
 
-export interface FullscreenStudioProps {
+export interface FocusModeViewProps {
   readonly open: boolean;
   readonly isRecording: boolean;
   readonly elapsedSeconds: number;
@@ -28,7 +29,7 @@ function isNearBottom(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= UI_SCROLL.autoScrollThreshold;
 }
 
-export function FullscreenStudio({
+export function FocusModeView({
   open,
   isRecording,
   elapsedSeconds,
@@ -39,7 +40,7 @@ export function FullscreenStudio({
   speakerLabel,
   micLabel,
   onExit,
-}: FullscreenStudioProps) {
+}: FocusModeViewProps) {
   const exitButtonRef = useRef<HTMLButtonElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const translationRef = useRef<HTMLDivElement>(null);
@@ -93,8 +94,8 @@ export function FullscreenStudio({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Full screen transcription"
-      data-testid="fullscreen-studio"
+      aria-label="Focus mode"
+      data-testid="focus-mode-view"
       className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-[var(--sn-bg)] px-3 py-3 text-[var(--sn-ink)] sm:px-5 sm:py-4"
       onClick={(event) => event.stopPropagation()}
     >
@@ -102,7 +103,7 @@ export function FullscreenStudio({
         <span
           role="timer"
           aria-label="Recording duration"
-          data-testid="fullscreen-timer"
+          data-testid="focus-mode-timer"
           className={`sn-chip !px-3 !py-1 font-mono text-base tabular-nums ${
             isRecording ? 'sn-chip-danger' : ''
           }`}
@@ -115,8 +116,8 @@ export function FullscreenStudio({
           type="button"
           onClick={onExit}
           className="sn-btn sn-btn-ghost sn-btn-icon"
-          title="Exit full screen (Esc)"
-          aria-label="Exit full screen"
+          title="Exit focus mode (Esc)"
+          aria-label="Exit focus mode"
         >
           <MinimizeIcon size={18} />
         </button>

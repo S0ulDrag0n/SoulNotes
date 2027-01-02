@@ -15,7 +15,7 @@ import { useSpeakerIdentity } from '@/hooks/useSpeakerIdentity';
 import { useMicLabel } from '@/hooks/useMicLabel';
 import { useSessionChat } from '@/hooks/useSessionChat';
 import { useCallDetection } from '@/hooks/useCallDetection';
-import { useFullscreenMode } from '@/hooks/useFullscreenMode';
+import { useFocusMode } from '@/hooks/useFocusMode';
 import { useRecordingTimer } from '@/hooks/useRecordingTimer';
 import { loadSpeakerIdentity } from '@/lib/speaker/identity-service';
 import { newSessionId, sessionMessagesToLive } from '@/lib/session-db';
@@ -44,7 +44,7 @@ import { TranslationPanel } from '@/components/TranslationPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { SessionHistoryPanel } from '@/components/SessionHistoryPanel';
 import { SessionChatPanel } from '@/components/SessionChatPanel';
-import { FullscreenStudio } from '@/components/FullscreenStudio';
+import { FocusModeView } from '@/components/FocusModeView';
 import { SpeakerPanel } from '@/components/SpeakerPanel';
 import { WorkspaceDrawer } from '@/components/WorkspaceDrawer';
 import { ClockIcon, MaximizeIcon, MessageIcon, UsersIcon } from '@/components/icons';
@@ -81,9 +81,9 @@ export default function Home() {
 
   // Desktop call detection (prompt only; never records by itself).
   const callDetection = useCallDetection(isRecording);
-  // Shared recording clock (CapturePanel + full-screen presentation overlay).
+  // Shared recording clock (CapturePanel + focus-mode overlay).
   const recordingElapsedSeconds = useRecordingTimer(isRecording);
-  const fullscreen = useFullscreenMode();
+  const focusMode = useFocusMode();
 
   // ---------------------------------------------------------------------
   // Hooks
@@ -719,13 +719,13 @@ export default function Home() {
               </button>
               <button
                 type="button"
-                onClick={() => void fullscreen.enter()}
+                onClick={focusMode.enter}
                 className="sn-btn sn-btn-ghost sn-btn-sm"
-                title="Full screen: transcript, timer and translation only"
-                aria-label="Enter full screen"
+                title="Focus mode: transcript, timer and translation only"
+                aria-label="Enter focus mode"
               >
                 <MaximizeIcon size={14} />
-                Full screen
+                Focus
               </button>
             </div>
           </div>
@@ -850,8 +850,8 @@ export default function Home() {
         ) : null}
       </WorkspaceDrawer>
 
-      <FullscreenStudio
-        open={fullscreen.isFullscreen}
+      <FocusModeView
+        open={focusMode.isFocusMode}
         isRecording={isRecording}
         elapsedSeconds={recordingElapsedSeconds}
         isTranscribing={isTranscribing}
@@ -860,7 +860,7 @@ export default function Home() {
         translationMessages={translationMessages}
         speakerLabel={speaker.speakerLabel}
         micLabel={micLabel}
-        onExit={() => void fullscreen.exit()}
+        onExit={focusMode.exit}
       />
     </div>
   );
