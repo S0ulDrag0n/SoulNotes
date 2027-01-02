@@ -15,6 +15,8 @@ import { useSpeakerIdentity } from '@/hooks/useSpeakerIdentity';
 import { useMicLabel } from '@/hooks/useMicLabel';
 import { useSessionChat } from '@/hooks/useSessionChat';
 import { useCallDetection } from '@/hooks/useCallDetection';
+import { useFullscreenMode } from '@/hooks/useFullscreenMode';
+import { useRecordingTimer } from '@/hooks/useRecordingTimer';
 import { loadSpeakerIdentity } from '@/lib/speaker/identity-service';
 import { newSessionId, sessionMessagesToLive } from '@/lib/session-db';
 import { isSupportedTranscriptFile } from '@/lib/transcript-import';
@@ -42,9 +44,10 @@ import { TranslationPanel } from '@/components/TranslationPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { SessionHistoryPanel } from '@/components/SessionHistoryPanel';
 import { SessionChatPanel } from '@/components/SessionChatPanel';
+import { FullscreenStudio } from '@/components/FullscreenStudio';
 import { SpeakerPanel } from '@/components/SpeakerPanel';
 import { WorkspaceDrawer } from '@/components/WorkspaceDrawer';
-import { ClockIcon, MessageIcon, UsersIcon } from '@/components/icons';
+import { ClockIcon, MaximizeIcon, MessageIcon, UsersIcon } from '@/components/icons';
 
 export default function Home() {
   // Platform detection
@@ -78,6 +81,9 @@ export default function Home() {
 
   // Desktop call detection (prompt only; never records by itself).
   const callDetection = useCallDetection(isRecording);
+  // Shared recording clock (CapturePanel + full-screen presentation overlay).
+  const recordingElapsedSeconds = useRecordingTimer(isRecording);
+  const fullscreen = useFullscreenMode();
 
   // ---------------------------------------------------------------------
   // Hooks
@@ -711,6 +717,16 @@ export default function Home() {
                   {speaker.enabled ? 'On' : 'Off'}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => void fullscreen.enter()}
+                className="sn-btn sn-btn-ghost sn-btn-sm"
+                title="Full screen: transcript, timer and translation only"
+                aria-label="Enter full screen"
+              >
+                <MaximizeIcon size={14} />
+                Full screen
+              </button>
             </div>
           </div>
         </header>
@@ -737,6 +753,7 @@ export default function Home() {
             onCallDismiss={callDetection.dismiss}
             onRefreshDevices={() => void refreshAudioDevices()}
             isRefreshingDevices={isRefreshingDevices}
+            recordingElapsedSeconds={recordingElapsedSeconds}
           />
         </section>
 
@@ -832,6 +849,19 @@ export default function Home() {
           />
         ) : null}
       </WorkspaceDrawer>
+
+      <FullscreenStudio
+        open={fullscreen.isFullscreen}
+        isRecording={isRecording}
+        elapsedSeconds={recordingElapsedSeconds}
+        isTranscribing={isTranscribing}
+        transcriptMessages={transcriptMessages}
+        isTranslating={isTranslating}
+        translationMessages={translationMessages}
+        speakerLabel={speaker.speakerLabel}
+        micLabel={micLabel}
+        onExit={() => void fullscreen.exit()}
+      />
     </div>
   );
 }

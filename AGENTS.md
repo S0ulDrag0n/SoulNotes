@@ -256,6 +256,20 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   2048 default (transcript correction passes an explicit `numPredict: 2048`
   override on web too). The configured llama-swap model exposes
   `n_ctx: 131072`, so a full lecture transcript + long summary fit.
+- **Full-screen presentation mode (2027-01-02):** header **Full screen** button
+  (next to Speakers) calls `useFullscreenMode` — desktop uses Tauri
+  `getCurrentWindow().setFullscreen(true)` (`core:window:allow-set-fullscreen`
+  in `src-tauri/capabilities/default.json`), web uses the Fullscreen API and
+  syncs `fullscreenchange` so Esc exits. `FullscreenStudio` is portalled to
+  `document.body` (`z-[100]`, above the app header, like `WorkspaceDrawer`) and
+  shows ONLY the recording timer (`role="timer"`), the live transcript, and the
+  translation, plus a small Exit full screen icon button (Esc also exits; body
+  scroll locks while open). The timer is shared from the page
+  (`useRecordingTimer(isRecording)` in `page.tsx`, passed to `CapturePanel` via
+  `recordingElapsedSeconds` and to the overlay) so entering full screen
+  mid-recording keeps the true elapsed time; CapturePanel keeps its own hook
+  fallback for unit tests. The page stays mounted underneath, so capture,
+  translation, and autosave continue.
 - **Desktop call detection prompt:** `useCallDetection` listens to the Rust
   `call-activity` event on desktop, shows a **"{Zoom} is using your
   microphone"** banner in `CapturePanel` with Start recording / Dismiss
@@ -404,7 +418,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-30)
 
-- `npx vitest run`: 130 files, 1295 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 132 files, 1303 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

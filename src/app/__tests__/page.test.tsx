@@ -66,6 +66,8 @@ const h = vi.hoisted(() => ({
     rename: vi.fn(async (_id: string, _name: string) => {}),
     remove: vi.fn(async (_id: string) => {}),
   },
+  fullscreenEnter: vi.fn(async () => {}),
+  fullscreenExit: vi.fn(async () => {}),
 }));
 
 vi.mock('@/utils/platform', () => ({ isDesktopMode: () => h.isDesktop }));
@@ -150,6 +152,14 @@ vi.mock('@/hooks/useSpeakerIdentity', () => ({
 vi.mock('@/hooks/useCallDetection', () => ({
   useCallDetection: () => ({ apps: [], dismiss: vi.fn(), enabled: true }),
 }));
+vi.mock('@/hooks/useFullscreenMode', () => ({
+  useFullscreenMode: () => ({
+    isFullscreen: false,
+    enter: h.fullscreenEnter,
+    exit: h.fullscreenExit,
+    toggle: vi.fn(),
+  }),
+}));
 vi.mock('@/components/SpeakerPanel', () => ({
   SpeakerPanel: () => <div data-testid="speaker-panel" />,
 }));
@@ -211,6 +221,10 @@ beforeEach(() => {
   h.clearHistory.mockResolvedValue(undefined);
   h.restoreTranslation.mockReset();
   h.restoreSummary.mockReset();
+  h.fullscreenEnter.mockReset();
+  h.fullscreenEnter.mockResolvedValue(undefined);
+  h.fullscreenExit.mockReset();
+  h.fullscreenExit.mockResolvedValue(undefined);
   h.historyProps = null;
   h.historySessions = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -478,6 +492,12 @@ describe('Home (Live Transcribe page)', () => {
     });
     expect(h.removeSession).toHaveBeenCalledWith('s-active');
     expect(h.clearTranscript).toHaveBeenCalled();
+  });
+
+  it('has a Full screen button that enters the presentation mode', () => {
+    render(<Home />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enter full screen' }));
+    expect(h.fullscreenEnter).toHaveBeenCalledTimes(1);
   });
 
   it('history and speaker tools open in a drawer instead of adding to the page', () => {

@@ -45,6 +45,8 @@ interface CapturePanelProps {
   /** Rescan the audio device lists (desktop). */
   onRefreshDevices?: () => void;
   isRefreshingDevices?: boolean;
+  /** Shared recording elapsed time (page-level timer; fallback ticks locally). */
+  recordingElapsedSeconds?: number;
 }
 
 export function CapturePanel({
@@ -67,6 +69,7 @@ export function CapturePanel({
   onCallDismiss,
   onRefreshDevices,
   isRefreshingDevices = false,
+  recordingElapsedSeconds,
 }: CapturePanelProps) {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -84,7 +87,8 @@ export function CapturePanel({
   } = useTranscribeState();
 
   const selectedLanguage = toSourceLocale(sourceLanguage, chineseVariant);
-  const elapsedSeconds = useRecordingTimer(isRecording);
+  const internalElapsedSeconds = useRecordingTimer(isRecording);
+  const elapsedSeconds = recordingElapsedSeconds ?? internalElapsedSeconds;
 
   const showDegradedBanner =
     sttShowDegradedBanner && (sttOnFallback || sttDegraded);
