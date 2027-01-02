@@ -13,6 +13,21 @@ use tauri::{AppHandle, Manager};
 use crate::audio::AudioState;
 use crate::encryption::{decrypt_token, encrypt_token};
 
+/// Summary output token budget (mirrors `DEFAULT_SUMMARIZE_MAX_TOKENS` in
+/// `src/lib/constants.ts`). Overridable via `summarize_max_tokens` in config.yml
+/// and the desktop Settings modal; defaults to 8192 so long lectures finish.
+pub const DEFAULT_SUMMARIZE_MAX_TOKENS: u32 = 8192;
+pub const MIN_SUMMARIZE_MAX_TOKENS: u32 = 256;
+pub const MAX_SUMMARIZE_MAX_TOKENS: u32 = 32768;
+
+/// Parse/clamp a summary token budget (missing/zero → default).
+pub fn resolve_summarize_max_tokens(value: Option<u32>) -> u32 {
+    match value {
+        Some(v) if v > 0 => v.clamp(MIN_SUMMARIZE_MAX_TOKENS, MAX_SUMMARIZE_MAX_TOKENS),
+        _ => DEFAULT_SUMMARIZE_MAX_TOKENS,
+    }
+}
+
 pub const DEFAULT_TRANSLATE_PROMPT: &str = "You are a professional translator. Translate the following text from {source_language} to {target_language}.\n\n## TRANSLATION GUIDELINES\n\n### Accuracy\n- Translate meaning and intent, not just words\n- Preserve the original tone (formal, casual, technical, etc.)\n- Maintain speaker attribution if present (e.g., \"John:\", \"Speaker 1:\")\n\n### Technical Terms\n- Keep domain-specific technical terms in their original form if commonly used\n- Provide brief context in parentheses for unfamiliar terms: \"term (context)\"\n- Preserve acronyms unless there's a well-known translation\n\n### Structure\n- Maintain original paragraph breaks and formatting\n- Preserve bullet points, numbering, and indentation\n- Keep timestamps or time references in original format\n\n### Idioms & Cultural Context\n- Translate idioms to their closest equivalent in the target language\n- If no equivalent exists, provide a literal translation with context\n- Preserve cultural references with brief explanation if needed\n\n### Output Format\n- Output ONLY the translated text\n- Use clear paragraph breaks with blank lines between paragraphs\n- Do not add explanations, notes, or commentary\n\n## TEXT TO TRANSLATE:\n{text}";
 
 pub const DEFAULT_SUMMARIZE_PROMPT: &str = "Analyze the following transcribed content and create a comprehensive summary. First, identify the content type, then structure your response accordingly.\n\n## CONTENT TYPE DETECTION\nDetermine if this is:\n- MEETING: Multi-party discussion with decisions/action items\n- LECTURE: Educational presentation with concepts to learn\n- INTERVIEW: Q&A format between parties\n- PERSONAL: Single speaker notes, thoughts, or reminders\n- DISCUSSION: Multiple viewpoints on topics without formal decisions\n\n## OUTPUT FORMAT\n\n# [Appropriate Title Based on Content]\n\n## CONTENT TYPE: [Detected Type]\n\n## EXECUTIVE SUMMARY\n[2-3 sentence overview of the main purpose and outcome]\n\n## KEY INFORMATION\n\n### Main Topics Covered\n- [Topic with brief context]\n\n### Important Points\n- [Key point with attribution if identifiable]\n\n## ACTION ITEMS & COMMITMENTS\n- [ ] [Action item] - [Owner if identifiable] - [Due date if mentioned]\n- [ ] [Action item] - [Owner if identifiable] - [Due date if mentioned]\n\n## DECISIONS MADE\n- **Decision**: [What was decided]\n  - **Context**: [Why this decision was made]\n  - **Impact**: [Who/what is affected]\n\n## DEADLINES & TIME REFERENCES\n| When | What | Context |\n|------|------|--------|\n| [Date/Time] | [Event/Deadline] | [Additional context] |\n\n## SPEAKERS & CONTRIBUTIONS\n[If multiple speakers identified]\n- **[Speaker identifier]**: [Key points they made]\n\n## TECHNICAL TERMS & CONCEPTS\n- **[Term]**: [Definition or context from content]\n\n## OPEN QUESTIONS & FOLLOW-UPS\n- [ ] [Unresolved question requiring follow-up]\n- [ ] [Topic that needs further discussion]\n\n## PROACTIVE RECOMMENDATIONS\nBased on the content, consider:\n1. [Suggested next step]\n2. [Related topic to explore]\n3. [Potential risk or opportunity to address]\n\n## TONE & URGENCY\n- **Overall Tone**: [Formal/Casual/Technical/Collaborative/etc.]\n- **Urgency Level**: [High/Medium/Low] - [Reasoning]\n- **Emotional Indicators**: [Any notable emotional context]\n\n---\n\n## RULES:\n1. Adapt sections based on content type - omit irrelevant sections\n2. Extract ALL dates, times, and deadlines mentioned\n3. Preserve speaker attribution when identifiable\n4. Capture technical terms with their contextual meaning\n5. Be proactive - suggest follow-ups and highlight risks\n6. Use concrete, specific language - avoid vague statements\n7. If information is unclear, note it rather than guessing\n8. Maintain chronological order for events/deadlines\n9. Format action items as checkboxes for usability\n10. Output ONLY the summary - no meta-commentary\n\n## CONTENT TO ANALYZE:\n{text}";
@@ -58,6 +73,8 @@ pub struct AppConfig {
     pub openai_compatible_conversation_model: Option<String>,
     pub translate_prompt: Option<String>,
     pub summarize_prompt: Option<String>,
+    /// Output token budget for summaries (defaults to 8192 when unset).
+    pub summarize_max_tokens: Option<u32>,
     // Audio device settings - persisted for user convenience
     pub mic_device: Option<String>,
     pub system_audio_device: Option<String>,
@@ -89,6 +106,7 @@ impl Default for AppConfig {
             openai_compatible_conversation_model: None,
             translate_prompt: Some(DEFAULT_TRANSLATE_PROMPT.to_string()),
             summarize_prompt: Some(DEFAULT_SUMMARIZE_PROMPT.to_string()),
+            summarize_max_tokens: Some(DEFAULT_SUMMARIZE_MAX_TOKENS),
             mic_device: None,
             system_audio_device: None,
             capture_mode: None,
@@ -198,6 +216,9 @@ pub fn preserve_unmanaged_fields(incoming: &mut AppConfig, existing: &AppConfig)
     }
     if incoming.summarize_prompt.is_none() {
         incoming.summarize_prompt = existing.summarize_prompt.clone();
+    }
+    if incoming.summarize_max_tokens.is_none() {
+        incoming.summarize_max_tokens = existing.summarize_max_tokens;
     }
     if incoming.mic_device.is_none() {
         incoming.mic_device = existing.mic_device.clone();
@@ -427,5 +448,31 @@ stt_degraded_ui_banner: false
         };
         preserve_unmanaged_fields(&mut incoming, &existing);
         assert_eq!(incoming.capture_mode.as_deref(), Some("mic"));
+    }
+
+    #[test]
+    fn summarize_max_tokens_resolves_defaults_clamps_and_preserves() {
+        assert_eq!(resolve_summarize_max_tokens(None), DEFAULT_SUMMARIZE_MAX_TOKENS);
+        assert_eq!(resolve_summarize_max_tokens(Some(0)), DEFAULT_SUMMARIZE_MAX_TOKENS);
+        assert_eq!(resolve_summarize_max_tokens(Some(4096)), 4096);
+        assert_eq!(resolve_summarize_max_tokens(Some(10)), MIN_SUMMARIZE_MAX_TOKENS);
+        assert_eq!(resolve_summarize_max_tokens(Some(999999)), MAX_SUMMARIZE_MAX_TOKENS);
+
+        let parsed: AppConfig = serde_yaml::from_str("summarize_max_tokens: 4096\n").unwrap();
+        assert_eq!(parsed.summarize_max_tokens, Some(4096));
+
+        let existing = AppConfig {
+            summarize_max_tokens: Some(4096),
+            ..Default::default()
+        };
+        let mut incoming = AppConfig::default();
+        incoming.summarize_max_tokens = None;
+        preserve_unmanaged_fields(&mut incoming, &existing);
+        assert_eq!(incoming.summarize_max_tokens, Some(4096));
+
+        let mut explicit = AppConfig::default();
+        explicit.summarize_max_tokens = Some(12000);
+        preserve_unmanaged_fields(&mut explicit, &existing);
+        assert_eq!(explicit.summarize_max_tokens, Some(12000));
     }
 }

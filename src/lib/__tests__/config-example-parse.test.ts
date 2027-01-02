@@ -68,5 +68,6 @@ describe(`${EXAMPLE} parses cleanly through the real loader scalar rules`, () =>
     expect(value('tts_voice')).toBe('alloy');
     expect(value('stt_live_enabled')).toBe('true');
     expect(value('stt_live_ws_url')).toBeUndefined(); // built-in relay is the default
+    expect(value('summarize_max_tokens')).toBe('8192');
   });
 });

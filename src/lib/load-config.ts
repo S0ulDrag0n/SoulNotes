@@ -28,6 +28,8 @@ export type RawAppConfig = {
   // Prompts
   translate_prompt?: string;
   summarize_prompt?: string;
+  /** Output token budget for summaries (parsed as a string; clamped by resolveSummarizeMaxTokens). */
+  summarize_max_tokens?: string;
   // STT
   stt_backend?: string;
   // Audio server (audio.cpp) — STT + TTS
@@ -80,6 +82,7 @@ const KNOWN_CONFIG_KEYS: Record<string, keyof RawAppConfig> = {
   'openai_compatible_translate_model': 'openai_compatible_translate_model',
   'openai_compatible_summarize_model': 'openai_compatible_summarize_model',
   'openai_compatible_conversation_model': 'openai_compatible_conversation_model',
+  'summarize_max_tokens': 'summarize_max_tokens',
   'stt_backend': 'stt_backend',
   'stt_base_url': 'stt_base_url',
   'stt_transcribe_model': 'stt_transcribe_model',

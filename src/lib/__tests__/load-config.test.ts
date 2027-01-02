@@ -111,6 +111,14 @@ stt_base_url: "http://audio:10109"
     expect(config.stt_base_url).toBe('http://machine-local:10109')
   })
 
+  it('parses summarize_max_tokens and lets config.local.yml override it', () => {
+    files[configPathOf('config.yml')] = `summarize_max_tokens: 8192   # default`
+    expect(loadConfig().summarize_max_tokens).toBe('8192')
+
+    files[configPathOf('config.local.yml')] = `summarize_max_tokens: 4096`
+    expect(loadConfig().summarize_max_tokens).toBe('4096')
+  })
+
   it('unknown keys are ignored, known ones survive', () => {
     files[configPathOf('config.yml')] = `
 stt_base_url: "http://audio:10109"

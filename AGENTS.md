@@ -132,8 +132,9 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   (`c0cb804`), so there are no `ollama_*` config keys and no `LLM_PROVIDER`
   switch any more. Keys: `openai_compatible_base_url`, `openai_compatible_api_token`,
   `openai_compatible_translate_model`, `openai_compatible_summarize_model`,
-  `openai_compatible_conversation_model` (env mirrors `OPENAI_COMPATIBLE_*`); the
-  three model pins default to empty and MUST be set. Any conforming server works:
+  `openai_compatible_conversation_model` (env mirrors `OPENAI_COMPATIBLE_*`) and
+  `summarize_max_tokens` (summary output budget; default 8192, env
+  `SUMMARIZE_MAX_TOKENS`); the three model pins default to empty and MUST be set. Any conforming server works:
   llama.cpp, LM Studio, vLLM, text-generation-webui, OpenRouter, or Ollama through
   its own `/v1` port. On Sarva, this checkout's `config.yml` points at the
   llama-swap proxy `http://10.61.46.95:10101` (pins such as
@@ -241,11 +242,19 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   unchanged. `useRecordingTimer` (`src/hooks/useRecordingTimer.ts`) drives a
   `role="timer"` chip in `CapturePanel` while recording (mm:ss, h:mm:ss past
   an hour), resetting on stop.
-- **Long summaries not cut off (2027-01-02 feedback):** summaries now request
-  **8192** output tokens (`SUMMARIZE_NUM_PREDICT` in `src/lib/constants.ts`,
-  `SUMMARIZE_MAX_TOKENS` in `src-tauri/src/llm.rs`) instead of 2048, which
-  truncated a 30-minute lecture mid-sentence. Translate/conversation/correction
-  keep the 2048 default. The configured llama-swap model exposes
+- **Long summaries + configurable token budget (2027-01-02 feedback):**
+  summaries default to **8192** output tokens instead of 2048 (which truncated
+  a 30-minute lecture mid-sentence). Configurable via `summarize_max_tokens`
+  in `config.yml` (`config.example.yml` documents it), `SUMMARIZE_MAX_TOKENS`
+  env override, or the desktop **Settings → Summary Token Budget** field;
+  clamped 256–32768, invalid/zero falls back to 8192
+  (`resolveSummarizeMaxTokens` in `src/lib/constants.ts`, Rust
+  `resolve_summarize_max_tokens` in `config.rs`; `AppConfig.summarize_max_tokens`
+  is `Option<u32>`, preserved when Settings omits it). The web route flows it
+  through `buildLLMConfig(...).summarizeMaxTokens`; desktop `summarize_text`
+  reads the Rust config snapshot. Translate/conversation/correction keep the
+  2048 default (transcript correction passes an explicit `numPredict: 2048`
+  override on web too). The configured llama-swap model exposes
   `n_ctx: 131072`, so a full lecture transcript + long summary fit.
 - **Desktop call detection prompt:** `useCallDetection` listens to the Rust
   `call-activity` event on desktop, shows a **"{Zoom} is using your
@@ -395,7 +404,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-30)
 
-- `npx vitest run`: 130 files, 1292 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 130 files, 1295 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the
@@ -432,7 +441,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 - `node scripts/stt-live-smoke.mjs --app http://127.0.0.1:3499` (that same production
   standalone server, no config): live partials work **outside `next dev` too** — first
   delta 390ms, 34 deltas, 56/56 characters
-- `cargo test -p app --lib` (in `src-tauri/`): 62 passed (includes transcript-correction
+- `cargo test -p app --lib` (in `src-tauri/`): 63 passed (includes transcript-correction
   and session-chat prompt/parser tests and a live COM smoke of the call detector's
   mic-session enumeration)
 - Speaker labels (2026-12-30, real model in a real browser): on web `next dev`

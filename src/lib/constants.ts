@@ -225,10 +225,28 @@ export const LLM_OPTIONS = {
 /**
  * Output budget for summaries. The comprehensive summary prompt easily runs
  * past 2048 tokens on a 30-minute lecture, and the server was stopping the
- * reply mid-sentence at that old cap. Kept separate from translate/chat so
- * only summaries get the larger budget.
+ * reply mid-sentence at that old cap. Overridable via `summarize_max_tokens`
+ * in config.yml, `SUMMARIZE_MAX_TOKENS` env, or desktop Settings. Kept
+ * separate from translate/chat so only summaries get the larger budget.
  */
-export const SUMMARIZE_NUM_PREDICT = 8192;
+export const DEFAULT_SUMMARIZE_MAX_TOKENS = 8192;
+export const MIN_SUMMARIZE_MAX_TOKENS = 256;
+export const MAX_SUMMARIZE_MAX_TOKENS = 32768;
+
+/** Parse/clamp a summary token budget (invalid or missing → default). */
+export function resolveSummarizeMaxTokens(value: unknown): number {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_SUMMARIZE_MAX_TOKENS;
+  return Math.min(
+    MAX_SUMMARIZE_MAX_TOKENS,
+    Math.max(MIN_SUMMARIZE_MAX_TOKENS, Math.floor(parsed)),
+  );
+}
 
 /** API routes */
 export const API_ROUTES = {

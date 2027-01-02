@@ -22,6 +22,7 @@ describe('buildLLMConfig', () => {
     delete process.env.OPENAI_COMPATIBLE_TRANSLATE_MODEL
     delete process.env.OPENAI_COMPATIBLE_SUMMARIZE_MODEL
     delete process.env.OPENAI_COMPATIBLE_CONVERSATION_MODEL
+    delete process.env.SUMMARIZE_MAX_TOKENS
   })
 
   afterEach(() => {
@@ -74,6 +75,18 @@ describe('buildLLMConfig', () => {
     expect(config.translateModel).toBe('')
     expect(config.summarizeModel).toBe('')
     expect(config.conversationModel).toBe('')
+  })
+
+  it('resolves the summary token budget from config/env, clamps, and defaults to 8192', () => {
+    expect(buildLLMConfig({}).summarizeMaxTokens).toBe(8192)
+    expect(buildLLMConfig({ summarize_max_tokens: '4096' }).summarizeMaxTokens).toBe(4096)
+    expect(buildLLMConfig({ summarize_max_tokens: '   ' }).summarizeMaxTokens).toBe(8192)
+    expect(buildLLMConfig({ summarize_max_tokens: 'not-a-number' }).summarizeMaxTokens).toBe(8192)
+    expect(buildLLMConfig({ summarize_max_tokens: '10' }).summarizeMaxTokens).toBe(256)
+    expect(buildLLMConfig({ summarize_max_tokens: '999999' }).summarizeMaxTokens).toBe(32768)
+
+    process.env.SUMMARIZE_MAX_TOKENS = '2048'
+    expect(buildLLMConfig({ summarize_max_tokens: '4096' }).summarizeMaxTokens).toBe(2048)
   })
 
   it('should fall back to default base URL when not configured', () => {
@@ -378,6 +391,28 @@ describe('LLMClient auth header and request body', () => {
     const body = JSON.parse(mockFetch.mock.calls[0][1].body)
     expect(body.model).toBe('sum-model')
     expect(body.max_tokens).toBe(8192)
+  })
+
+  it('summarize honours a configured summary token budget and explicit overrides', async () => {
+    const client = new LLMClient({
+      baseUrl: 'http://localhost:8080',
+      translateModel: 'test-model',
+      summarizeModel: 'sum-model',
+      conversationModel: 'test-model',
+      summarizeMaxTokens: 4096,
+    })
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ choices: [{ message: { content: 'summary' } }] }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    await client.summarize([{ role: 'user', content: 'long lecture' }])
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).max_tokens).toBe(4096)
+
+    // Explicit override (transcript correction) wins over the summary budget.
+    await client.summarize([{ role: 'user', content: 'fix me' }], { numPredict: 2048 })
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body).max_tokens).toBe(2048)
   })
 
   it('should not include optional parameters when undefined', async () => {

@@ -10,6 +10,7 @@ import {
 } from '@/lib/transcript-correction';
 import { LLMClient, buildLLMConfig, ModelNotFoundError } from '@/lib/llm-client';
 import { loadConfig } from '@/lib/load-config';
+import { LLM_OPTIONS } from '@/lib/constants';
 
 interface TranscriptCorrectRequest {
   lines?: unknown;
@@ -36,9 +37,12 @@ export async function POST(req: Request) {
 
   try {
     await llm.assertModelAvailable(llmConfig.summarizeModel);
-    const response = await llm.summarize([
-      { role: 'user', content: buildTranscriptCorrectionPrompt(lines, language) },
-    ]);
+    // Correction output is small; keep the original 2048 budget regardless of
+    // the user's summary token budget.
+    const response = await llm.summarize(
+      [{ role: 'user', content: buildTranscriptCorrectionPrompt(lines, language) }],
+      { numPredict: LLM_OPTIONS.numPredict },
+    );
     const corrections = parseTranscriptCorrectionResponse(response.content, lines);
     return Response.json({ corrections });
   } catch (err) {

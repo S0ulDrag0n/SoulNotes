@@ -13,7 +13,11 @@ import { ChevronDownIcon, XIcon } from './icons';
 import {
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   DEFAULT_REALTIME_CONFIG,
+  DEFAULT_SUMMARIZE_MAX_TOKENS,
   DEFAULT_TTS_CONFIG,
+  MAX_SUMMARIZE_MAX_TOKENS,
+  MIN_SUMMARIZE_MAX_TOKENS,
+  resolveSummarizeMaxTokens,
 } from '@/lib/constants';
 
 interface ModelInfo {
@@ -28,6 +32,8 @@ interface Settings {
   openai_compatible_conversation_model: string;
   openai_compatible_translate_model: string;
   openai_compatible_summarize_model: string;
+  /** Max output tokens for summaries (default 8192, clamped 256-32768). */
+  summarize_max_tokens: number;
   stt_base_url: string;
   stt_transcribe_model: string;
   /** BCP-47 pinned transcription language — audio.cpp rejects bare `zh`. */
@@ -50,6 +56,7 @@ const DEFAULT_SETTINGS: Settings = {
   openai_compatible_conversation_model: '',
   openai_compatible_translate_model: '',
   openai_compatible_summarize_model: '',
+  summarize_max_tokens: DEFAULT_SUMMARIZE_MAX_TOKENS,
   stt_base_url: DEFAULT_REALTIME_CONFIG.baseUrl,
   stt_transcribe_model: DEFAULT_REALTIME_CONFIG.transcribeModel,
   stt_transcribe_language: DEFAULT_REALTIME_CONFIG.defaultLanguage,
@@ -233,6 +240,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         openai_compatible_conversation_model: config.openai_compatible_conversation_model || '',
         openai_compatible_translate_model: config.openai_compatible_translate_model || '',
         openai_compatible_summarize_model: config.openai_compatible_summarize_model || '',
+        summarize_max_tokens: resolveSummarizeMaxTokens(config.summarize_max_tokens),
         stt_base_url: config.stt_base_url || DEFAULT_SETTINGS.stt_base_url,
         stt_transcribe_model: config.stt_transcribe_model || DEFAULT_SETTINGS.stt_transcribe_model,
         stt_transcribe_language: config.stt_transcribe_language || DEFAULT_SETTINGS.stt_transcribe_language,
@@ -255,7 +263,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('save_config', { config: settings });
+      await invoke('save_config', {
+        config: {
+          ...settings,
+          summarize_max_tokens: resolveSummarizeMaxTokens(settings.summarize_max_tokens),
+        },
+      });
       // Apply the saved config to the live runtime stores (STT/TTS endpoint,
       // model, token, live-streaming toggle) without restarting the app.
       await bootstrapDesktopAudio({ seedLanguage: false });
@@ -450,6 +463,32 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           placeholder="model-name"
           disabled={false}
           isLoading={openaiModelState.isLoading}
+        />
+      </label>
+
+      <label className="block">
+        <span className="text-xs sn-muted">
+          Summary Token Budget{' '}
+          <span className="sn-faint">
+            (output tokens, {MIN_SUMMARIZE_MAX_TOKENS}-{MAX_SUMMARIZE_MAX_TOKENS}; default{' '}
+            {DEFAULT_SUMMARIZE_MAX_TOKENS}. Raise for long lectures, lower for faster/shorter
+            summaries or small-context models.)
+          </span>
+        </span>
+        <input
+          type="number"
+          min={MIN_SUMMARIZE_MAX_TOKENS}
+          max={MAX_SUMMARIZE_MAX_TOKENS}
+          step={256}
+          value={Number.isFinite(settings.summarize_max_tokens) ? settings.summarize_max_tokens : ''}
+          onChange={(e) =>
+            setSettings((prev) => ({
+              ...prev,
+              summarize_max_tokens: Number(e.target.value),
+            }))
+          }
+          className={inputClass}
+          placeholder={String(DEFAULT_SUMMARIZE_MAX_TOKENS)}
         />
       </label>
     </div>

@@ -30,6 +30,7 @@ export interface TauriAppConfig {
   openai_compatible_translate_model?: string;
   openai_compatible_summarize_model?: string;
   openai_compatible_conversation_model?: string;
+  summarize_max_tokens?: number | null;
   stt_base_url?: string;
   stt_transcribe_model?: string;
   stt_transcribe_language?: string;

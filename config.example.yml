@@ -93,6 +93,14 @@ openai_compatible_translate_model: null      # Set to model name served by your 
 openai_compatible_summarize_model: null      # Set to model name served by your endpoint
 openai_compatible_conversation_model: null   # Set to model name served by your endpoint
 
+# Summary output token budget (default 8192; clamped 256-32768).
+# The comprehensive summary prompt runs past 2048 tokens on a long lecture and
+# used to stop mid-sentence at that old cap. Raise it for very long transcripts
+# (if your model's context can hold it), or lower it for shorter/faster
+# summaries. Translate/chat/correction keep their own 2048 limit.
+# Env override: SUMMARIZE_MAX_TOKENS. Desktop Settings has the same field.
+summarize_max_tokens: 8192
+
 # Audio Device Settings (Tauri only - persists selected devices)
 # These are saved automatically when you select devices in the UI
 mic_device: null        # Microphone device name (e.g., "Microphone (USB)")

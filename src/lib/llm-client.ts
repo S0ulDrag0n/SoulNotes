@@ -9,8 +9,9 @@
 
 import {
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
+  DEFAULT_SUMMARIZE_MAX_TOKENS,
   LLM_OPTIONS,
-  SUMMARIZE_NUM_PREDICT,
+  resolveSummarizeMaxTokens,
 } from './constants';
 
 // ---------------------------------------------------------------------------
@@ -25,6 +26,8 @@ export interface LLMConfig {
   translateModel: string;
   summarizeModel: string;
   conversationModel: string;
+  /** Output token budget for summaries (default 8192, clamped). */
+  summarizeMaxTokens?: number;
 }
 
 export interface LLMMessage {
@@ -293,16 +296,19 @@ export class LLMClient {
   }
 
   /**
-   * Convenience: summarize using the configured summarize model
+   * Convenience: summarize using the configured summarize model.
+   * `options` can override the sampling/output budget (e.g. transcript
+   * correction keeps the smaller 2048 budget).
    */
-  async summarize(messages: LLMMessage[]): Promise<LLMResponse> {
+  async summarize(messages: LLMMessage[], options: LLMOptions = {}): Promise<LLMResponse> {
     if (!this.config.summarizeModel) {
       throw new Error('No summarize model configured (set openai_compatible_summarize_model)');
     }
     return this.chat(this.config.summarizeModel, messages, {
       temperature: LLM_OPTIONS.temperature,
       topP: LLM_OPTIONS.topP,
-      numPredict: SUMMARIZE_NUM_PREDICT,
+      numPredict: this.config.summarizeMaxTokens ?? DEFAULT_SUMMARIZE_MAX_TOKENS,
+      ...options,
     });
   }
 
@@ -331,6 +337,7 @@ type RawAppConfig = {
   openai_compatible_translate_model?: string;
   openai_compatible_summarize_model?: string;
   openai_compatible_conversation_model?: string;
+  summarize_max_tokens?: string | number;
 };
 
 /**
@@ -362,5 +369,12 @@ export function buildLLMConfig(raw: RawAppConfig): LLMConfig {
       process.env.OPENAI_COMPATIBLE_CONVERSATION_MODEL ??
       raw.openai_compatible_conversation_model ??
       DEFAULT_OPENAI_COMPATIBLE_CONFIG.conversationModel,
+
+    // Summary output budget: env override > config file > built-in 8192.
+    summarizeMaxTokens: resolveSummarizeMaxTokens(
+      process.env.SUMMARIZE_MAX_TOKENS?.trim()
+        ? process.env.SUMMARIZE_MAX_TOKENS
+        : raw.summarize_max_tokens,
+    ),
   };
 }
