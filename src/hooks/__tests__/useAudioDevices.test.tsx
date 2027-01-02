@@ -1,6 +1,6 @@
 // Vitest globals are available - no explicit imports needed
 import { renderHook, act } from '@testing-library/react';
-import { useAudioDevices } from '../useAudioDevices';
+import { AUDIO_DEVICE_POLL_INTERVAL_MS, useAudioDevices } from '../useAudioDevices';
 
 // ---------------------------------------------------------------------------
 // useAudioDevices is the desktop device-picker brain: load saved config,
@@ -150,6 +150,50 @@ describe('useAudioDevices', () => {
 
     // The pending edit one never fires.
     expect(h.saveDeviceSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('desktop: polls for newly connected devices and keeps a still-connected selection', async () => {
+    const { result } = renderHook(() => useAudioDevices());
+    await flush();
+    act(() => result.current.setSelectedMicDevice('micB'));
+
+    const newMic = { id: 'mic-usb', name: 'USB Headset' };
+    const newSpk = { id: 'spk-usb', name: 'USB Speakers' };
+    h.getAudioDevices.mockResolvedValue([micA, micB, newMic]);
+    h.getSystemAudioDevices.mockResolvedValue([spk1, spk2, newSpk]);
+
+    await act(async () => {
+      vi.advanceTimersByTime(AUDIO_DEVICE_POLL_INTERVAL_MS);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+
+    expect(h.getAudioDevices).toHaveBeenCalledTimes(2);
+    expect(result.current.micDevices).toEqual([micA, micB, newMic]);
+    expect(result.current.systemDevices).toEqual([spk1, spk2, newSpk]);
+    expect(result.current.selectedMicDevice).toBe('micB'); // user choice preserved
+    expect(result.current.selectedSystemDevice).toBe('spk1');
+  });
+
+  it('desktop: manual refresh rescans immediately and replaces a vanished selection', async () => {
+    const { result } = renderHook(() => useAudioDevices());
+    await flush();
+    act(() => {
+      result.current.setSelectedMicDevice('micB');
+      result.current.setSelectedSystemDevice('spk2');
+    });
+
+    h.getAudioDevices.mockResolvedValue([micA]);
+    h.getSystemAudioDevices.mockResolvedValue([]);
+
+    await act(async () => {
+      await result.current.refreshDevices();
+    });
+
+    expect(result.current.micDevices).toEqual([micA]);
+    expect(result.current.selectedMicDevice).toBe('micA');
+    expect(result.current.systemDevices).toEqual([]);
+    expect(result.current.selectedSystemDevice).toBe('');
+    expect(result.current.isRefreshing).toBe(false);
   });
 
   it('web: never touches the device backend and reports not-loading', async () => {

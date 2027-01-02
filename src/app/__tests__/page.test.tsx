@@ -178,6 +178,8 @@ vi.mock('@/components/SummaryPanel', () => ({ SummaryPanel: () => null }));
 // eslint-disable-next-line import/first
 import Home from '../page';
 // eslint-disable-next-line import/first
+import { __resetLanguageSeedForTests } from '@/lib/language-seed';
+// eslint-disable-next-line import/first
 import { useTranscribeState } from '@/stores/transcribeStore';
 // eslint-disable-next-line import/first
 import { useAppStoreInternal } from '@/stores/appStore';
@@ -190,6 +192,7 @@ function resetRecordingStore() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetLanguageSeedForTests();
   h.isDesktop = false;
   h.isTranscribing = false;
   h.isTranslating = false;

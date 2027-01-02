@@ -194,8 +194,21 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   delete. Edits go through `useMultiSourceTranscription.setTranscriptMessages`
   (imported override) so autosave/history and translation/summary refresh.
   `src/lib/session-export.ts` formats a saved session as one Markdown file
-  (metadata, transcript with timestamps/speakers/sources, translation,
-  summary); `SessionHistoryPanel` has **Export .md** wired to `saveToFile`.
+  (metadata, transcript lines via `formatTranscriptForSave` — the same full
+  date+time stamps/speaker/source format as Transcript → Save, plus
+  translation and summary); `SessionHistoryPanel` has **Export .md** wired to
+  `saveToFile`.
+- **History load preserves languages/translation/summary (2027-01-02
+  feedback):** boot-time language seeding (`/api/config` on web,
+  `bootstrapDesktopAudio` on desktop) could resolve AFTER the latest session
+  auto-restored, resetting the source language to the config default and
+  clearing the saved translation / regenerating the summary (then autosaving
+  the corrupted languages). `src/lib/language-seed.ts` locks seeding once
+  `restoreSessionToWorkspace` runs (both web config and desktop bootstrap
+  check it). `sessionMessagesToLive` also falls back to showing
+  `record.transcript` as one line when a legacy record has no saved messages.
+  Verified in the browser: a zh-CN→en session reloads with zh-CN/en selected,
+  saved translation restored, summary not regenerated, and IndexedDB unchanged.
 - **"This is me" microphone label:** `src/hooks/useMicLabel.ts`
   (localStorage `soulnotes_mic_label`) names lines with `source: 'mic'` in
   `TranscriptPanel`, `SessionHistoryPanel`, saved `transcript.md`, and session
@@ -219,6 +232,21 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
   `SessionChatPanel` lives in the **Ask** header drawer (`WorkspaceDrawer`,
   mounted from `page.tsx` so closing the drawer keeps the chat); source chips
   `[1] Title` load that session into the workspace. Chat history is in-memory.
+- **Audio device refresh + recording timer (2027-01-02 feedback):**
+  `useAudioDevices` now rescans desktop device lists every 3 s
+  (`AUDIO_DEVICE_POLL_INTERVAL_MS`) and exposes `refreshDevices`/`isRefreshing`
+  for a **Refresh** button in `AudioDeviceSelector` (also wired on
+  `/conversation`). Polling keeps a still-connected selection, falls back to
+  the first device when it vanishes, and skips state updates when the list is
+  unchanged. `useRecordingTimer` (`src/hooks/useRecordingTimer.ts`) drives a
+  `role="timer"` chip in `CapturePanel` while recording (mm:ss, h:mm:ss past
+  an hour), resetting on stop.
+- **Long summaries not cut off (2027-01-02 feedback):** summaries now request
+  **8192** output tokens (`SUMMARIZE_NUM_PREDICT` in `src/lib/constants.ts`,
+  `SUMMARIZE_MAX_TOKENS` in `src-tauri/src/llm.rs`) instead of 2048, which
+  truncated a 30-minute lecture mid-sentence. Translate/conversation/correction
+  keep the 2048 default. The configured llama-swap model exposes
+  `n_ctx: 131072`, so a full lecture transcript + long summary fit.
 - **Desktop call detection prompt:** `useCallDetection` listens to the Rust
   `call-activity` event on desktop, shows a **"{Zoom} is using your
   microphone"** banner in `CapturePanel` with Start recording / Dismiss
@@ -367,7 +395,7 @@ and wrapped as a Windows desktop app via Tauri (`src-tauri/`).
 
 ## Verified working (2026-12-30)
 
-- `npx vitest run`: 128 files, 1281 tests green (two consecutive runs; includes the audio-purge grep
+- `npx vitest run`: 130 files, 1292 tests green (two consecutive runs; includes the audio-purge grep
   gate covering `src/`, the config examples, README.md and AGENTS.md, the
   live-capture seam tests, the web `/live` relay suite, the config-template⇄loader
   parse gate, the OPEN-gate probe-URL pair (`audiocpp-open-gate.test.ts`) and the

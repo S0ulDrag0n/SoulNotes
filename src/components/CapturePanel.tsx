@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react';
 import { AudioDeviceSelector } from './AudioDeviceSelector';
 import { SttHealthBadge } from './SttHealthBadge';
+import { formatRecordingDuration, useRecordingTimer } from '@/hooks/useRecordingTimer';
 import { useAppState } from '@/stores/appStore';
 import { useTranscribeState } from '@/stores/transcribeStore';
 import { toSourceLocale } from '@/lib/constants';
@@ -41,6 +42,9 @@ interface CapturePanelProps {
   /** Desktop call detection: apps currently using a microphone (prompt only). */
   callDetectedApps?: string[];
   onCallDismiss?: () => void;
+  /** Rescan the audio device lists (desktop). */
+  onRefreshDevices?: () => void;
+  isRefreshingDevices?: boolean;
 }
 
 export function CapturePanel({
@@ -61,6 +65,8 @@ export function CapturePanel({
   fileError = null,
   callDetectedApps = [],
   onCallDismiss,
+  onRefreshDevices,
+  isRefreshingDevices = false,
 }: CapturePanelProps) {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -78,6 +84,7 @@ export function CapturePanel({
   } = useTranscribeState();
 
   const selectedLanguage = toSourceLocale(sourceLanguage, chineseVariant);
+  const elapsedSeconds = useRecordingTimer(isRecording);
 
   const showDegradedBanner =
     sttShowDegradedBanner && (sttOnFallback || sttDegraded);
@@ -138,11 +145,24 @@ export function CapturePanel({
               Choose the source language and start recording.
             </p>
           </div>
-          <SttHealthBadge
-            degraded={sttDegraded}
-            liveError={sttLastError}
-            onFallback={sttOnFallback}
-          />
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {isRecording && (
+              <span
+                role="timer"
+                aria-label="Recording duration"
+                data-testid="recording-timer"
+                className="sn-chip sn-chip-danger font-mono tabular-nums"
+              >
+                <span className="sn-live-dot" aria-hidden="true" />
+                {formatRecordingDuration(elapsedSeconds)}
+              </span>
+            )}
+            <SttHealthBadge
+              degraded={sttDegraded}
+              liveError={sttLastError}
+              onFallback={sttOnFallback}
+            />
+          </div>
         </div>
         {showDegradedBanner && (
           <div
@@ -241,6 +261,8 @@ export function CapturePanel({
           onMicDeviceChange={setMicDevice}
           onSystemDeviceChange={setSystemDevice}
           onCaptureModeChange={setCaptureMode}
+          onRefreshDevices={onRefreshDevices}
+          isRefreshing={isRefreshingDevices}
         />
 
         <div className="flex flex-wrap gap-3 pt-1">

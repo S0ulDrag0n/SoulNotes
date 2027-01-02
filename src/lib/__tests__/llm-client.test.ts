@@ -360,6 +360,26 @@ describe('LLMClient auth header and request body', () => {
     expect(body.stream).toBe(false)
   })
 
+  it('summarize requests the long-form output budget (8192 tokens)', async () => {
+    const client = new LLMClient({
+      baseUrl: 'http://localhost:8080',
+      translateModel: 'test-model',
+      summarizeModel: 'sum-model',
+      conversationModel: 'test-model',
+    })
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ choices: [{ message: { content: 'summary' } }] }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    await client.summarize([{ role: 'user', content: 'long lecture transcript' }])
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body)
+    expect(body.model).toBe('sum-model')
+    expect(body.max_tokens).toBe(8192)
+  })
+
   it('should not include optional parameters when undefined', async () => {
     const config: LLMConfig = {
       baseUrl: 'http://localhost:8080',

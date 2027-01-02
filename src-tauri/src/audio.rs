@@ -250,7 +250,7 @@ pub fn get_system_audio_devices() -> Result<Vec<(String, String)>, String> {
                 .get(index as usize)
                 .cloned()
                 .unwrap_or_else(|| format!("Speaker {}", index + 1));
-            log::info!("WASAPI: Found device '{}' - ID: {}", friendly_name, device_id);
+            log::debug!("WASAPI: Found device '{}' - ID: {}", friendly_name, device_id);
             devices.push((device_id, friendly_name));
         }
         Ok(devices)

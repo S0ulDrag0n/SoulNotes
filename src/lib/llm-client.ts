@@ -10,6 +10,7 @@
 import {
   DEFAULT_OPENAI_COMPATIBLE_CONFIG,
   LLM_OPTIONS,
+  SUMMARIZE_NUM_PREDICT,
 } from './constants';
 
 // ---------------------------------------------------------------------------
@@ -301,7 +302,7 @@ export class LLMClient {
     return this.chat(this.config.summarizeModel, messages, {
       temperature: LLM_OPTIONS.temperature,
       topP: LLM_OPTIONS.topP,
-      numPredict: LLM_OPTIONS.numPredict,
+      numPredict: SUMMARIZE_NUM_PREDICT,
     });
   }
 

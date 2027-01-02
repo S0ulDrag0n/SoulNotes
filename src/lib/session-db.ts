@@ -277,6 +277,19 @@ export function buildSessionRecord(
 
 /** Convert a saved record back into live TranscriptMessage rows. */
 export function sessionMessagesToLive(record: TranscriptSessionRecord): TranscriptMessage[] {
+  if (record.transcriptMessages.length === 0 && record.transcript.trim()) {
+    // Older/partial records may only have the joined transcript text; show it
+    // instead of loading an empty transcript panel.
+    return [
+      {
+        id: `loaded-${record.id}`,
+        text: record.transcript.trim(),
+        timestamp: new Date(record.createdAt),
+        ...(record.kind === 'live' ? {} : { source: 'file' as const }),
+        isStreaming: false,
+      },
+    ];
+  }
   return record.transcriptMessages.map((m) => {
     const live: TranscriptMessage = {
       id: m.id,

@@ -32,6 +32,8 @@ import { useAppStoreInternal } from '@/stores/appStore';
 import { DEFAULT_REALTIME_CONFIG, DEFAULT_TTS_CONFIG } from '../constants';
 // eslint-disable-next-line import/first
 import type { TauriAppConfig } from '../tauri';
+// eslint-disable-next-line import/first
+import { __resetLanguageSeedForTests, lockLanguageSeed } from '../language-seed';
 
 const resetStore = () => useAppStoreInternal.getState().resetToDefaults();
 
@@ -45,6 +47,7 @@ describe('bootstrapDesktopAudio', () => {
   beforeEach(() => {
     resetStore();
     __resetDesktopBootstrapForTests();
+    __resetLanguageSeedForTests();
     setTranscriptTransport(null);
     setDesktopOriginFetch(null);
   });
@@ -53,6 +56,7 @@ describe('bootstrapDesktopAudio', () => {
     setTranscriptTransport(null);
     setDesktopOriginFetch(null);
     __resetDesktopBootstrapForTests();
+    __resetLanguageSeedForTests();
     useAppStoreInternal.getState().resetToDefaults();
   });
 
@@ -101,6 +105,16 @@ describe('bootstrapDesktopAudio', () => {
     expect(ttsConfig.model).toBe(DEFAULT_TTS_CONFIG.model);
     expect(ttsConfig.voice).toBe(DEFAULT_TTS_CONFIG.voice);
     expect(sourceLanguage).toBe('en');
+  });
+
+  it('does not seed the source language over a session restored from history', async () => {
+    useAppStoreInternal.getState().setSourceLanguage('zh', 'simplified');
+    useAppStoreInternal.getState().setTargetLanguage('en');
+    lockLanguageSeed();
+    await bootstrap({ stt_transcribe_language: 'en' });
+    expect(useAppStoreInternal.getState().sourceLanguage).toBe('zh');
+    expect(useAppStoreInternal.getState().chineseVariant).toBe('simplified');
+    expect(useAppStoreInternal.getState().targetLanguage).toBe('en');
   });
 
   it('TTS origin defaults to the (possibly overridden) STT origin', async () => {

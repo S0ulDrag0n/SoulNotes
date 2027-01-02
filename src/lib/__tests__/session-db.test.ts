@@ -215,6 +215,30 @@ describe('session-db', () => {
     expect(live[1]).toMatchObject({ speakerId: 'voice-2', speakerUncertain: true });
   });
 
+  it('loads a text-only session (no saved messages) as a single transcript line', async () => {
+    const { sessionMessagesToLive } = await freshModule();
+    const live = sessionMessagesToLive({
+      id: 'legacy',
+      title: 'Legacy',
+      kind: 'live',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      sourceLanguage: 'en',
+      targetLanguage: 'en',
+      transcript: '  older transcript text  ',
+      transcriptMessages: [],
+      translation: '',
+      translationMessages: [],
+      summary: '',
+    });
+    expect(live).toHaveLength(1);
+    expect(live[0]).toMatchObject({
+      text: 'older transcript text',
+      isStreaming: false,
+    });
+    expect(live[0].source).toBeUndefined();
+  });
+
   it('keeps label-only speakers (imported transcripts) across save and load', async () => {
     const { buildSessionRecord, sessionMessagesToLive } = await freshModule();
     const record = buildSessionRecord({

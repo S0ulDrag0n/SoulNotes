@@ -26,6 +26,7 @@ import { createDesktopTranscriptTransport, desktopOriginFetch } from '@/lib/stt/
 import { buildSttFallbackConfig } from '@/lib/stt/failover';
 import { installDesktopLiveChannel } from '@/lib/stt/live-desktop';
 import { useAppStoreInternal } from '@/stores/appStore';
+import { isLanguageSeedLocked } from './language-seed';
 
 function trimmed(value: string | undefined | null): string | undefined {
   const t = (value ?? '').trim();
@@ -109,7 +110,11 @@ export async function bootstrapDesktopAudio(
     sttDegradedUiBanner: config.stt_degraded_ui_banner !== false,
   });
 
-  if (options.seedLanguage !== false && trimmed(config.stt_transcribe_language)) {
+  if (
+    options.seedLanguage !== false &&
+    !isLanguageSeedLocked() &&
+    trimmed(config.stt_transcribe_language)
+  ) {
     // Mirror the web /api/config wiring so the source-language selector starts
     // on the configured language on both runtimes — via fromSourceLocale, so
     // a configured 'zh-CN' lands as (zh, simplified).

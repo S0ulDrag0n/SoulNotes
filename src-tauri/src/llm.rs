@@ -13,6 +13,11 @@ use crate::audio::AudioState;
 use crate::config::{AppConfig, DEFAULT_SUMMARIZE_PROMPT, DEFAULT_TRANSLATE_PROMPT};
 use crate::sse;
 
+/// Output budget for summaries (mirrors `SUMMARIZE_NUM_PREDICT` in
+/// `src/lib/constants.ts`): the comprehensive prompt runs past 2048 tokens on
+/// a 30-minute lecture and used to stop mid-sentence.
+pub const SUMMARIZE_MAX_TOKENS: u32 = 8192;
+
 fn language_labels() -> &'static [(&'static str, &'static str)] {
     &[
         ("en", "English"),
@@ -255,7 +260,7 @@ pub async fn summarize_text(app: AppHandle, text: String) -> Result<String, Stri
     let messages = vec![serde_json::json!({"role": "user", "content": prompt})];
 
     let client = reqwest::Client::new();
-    let response = chat_completion(&client, &endpoint, messages, false, 0.1, 2048).await?;
+    let response = chat_completion(&client, &endpoint, messages, false, 0.1, SUMMARIZE_MAX_TOKENS).await?;
     let json_response: serde_json::Value = response
         .json()
         .await

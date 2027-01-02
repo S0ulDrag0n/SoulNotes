@@ -17,7 +17,8 @@ export default function ConversationPage() {
   const isDesktop = useIsDesktopMode();
   
   // Get audio devices for desktop mode
-  const { micDevices } = useAudioDevices();
+  const { micDevices, refreshDevices: refreshAudioDevices, isRefreshing: isRefreshingDevices } =
+    useAudioDevices();
   const { selectedMicDevice, setMicDevice } = useConversationState();
   
   const {
@@ -147,6 +148,8 @@ export default function ConversationPage() {
                   onSystemDeviceChange={() => {}}
                   onCaptureModeChange={() => {}}
                   microphoneOnly={true}
+                  onRefreshDevices={() => void refreshAudioDevices()}
+                  isRefreshing={isRefreshingDevices}
                 />
               </div>
             )}

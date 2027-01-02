@@ -222,6 +222,14 @@ export const LLM_OPTIONS = {
   topP: 0.9,
 } as const;
 
+/**
+ * Output budget for summaries. The comprehensive summary prompt easily runs
+ * past 2048 tokens on a 30-minute lecture, and the server was stopping the
+ * reply mid-sentence at that old cap. Kept separate from translate/chat so
+ * only summaries get the larger budget.
+ */
+export const SUMMARIZE_NUM_PREDICT = 8192;
+
 /** API routes */
 export const API_ROUTES = {
   config: '/api/config',

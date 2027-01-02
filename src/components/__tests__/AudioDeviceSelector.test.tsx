@@ -81,6 +81,20 @@ describe('AudioDeviceSelector', () => {
     expect(screen.getByText('No devices found')).toBeInTheDocument();
   });
 
+  it('refresh button rescans devices and shows a busy state', () => {
+    const onRefreshDevices = vi.fn();
+    const { rerender, props } = renderSelector({ onRefreshDevices, isRefreshing: false });
+    const button = screen.getByRole('button', { name: 'Refresh audio devices' });
+    fireEvent.click(button);
+    expect(onRefreshDevices).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AudioDeviceSelector {...props} onRefreshDevices={onRefreshDevices} isRefreshing={true} />,
+    );
+    expect(screen.getByRole('button', { name: 'Refresh audio devices' })).toBeDisabled();
+    expect(screen.getByText('Refreshing…')).toBeInTheDocument();
+  });
+
   it('microphoneOnly mode renders just the mic picker (no mode buttons)', () => {
     const { props } = renderSelector({ microphoneOnly: true, captureMode: 'dual' });
 

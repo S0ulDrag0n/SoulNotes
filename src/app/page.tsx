@@ -19,6 +19,7 @@ import { loadSpeakerIdentity } from '@/lib/speaker/identity-service';
 import { newSessionId, sessionMessagesToLive } from '@/lib/session-db';
 import { isSupportedTranscriptFile } from '@/lib/transcript-import';
 import { formatSessionMarkdown, sessionMarkdownFilename } from '@/lib/session-export';
+import { isLanguageSeedLocked, lockLanguageSeed } from '@/lib/language-seed';
 import type { SessionKind, TranscriptSessionRecord } from '@/types/session';
 import { useAudioDevices, CaptureMode } from '@/hooks/useAudioDevices';
 import { useTauriAudioCapture } from '@/hooks/useTauriAudioCapture';
@@ -86,6 +87,8 @@ export default function Home() {
   const {
     micDevices,
     systemDevices,
+    refreshDevices: refreshAudioDevices,
+    isRefreshing: isRefreshingDevices,
   } = useAudioDevices();
   
   // Use refs to ensure we always have the latest values in callbacks
@@ -359,7 +362,9 @@ export default function Home() {
         // locale (zh-CN) to the store's (zh, variant) pair so the dropdown
         // can actually DISPLAY it (a raw 'zh-CN' matches no option and the
         // browser silently falls back to showing "English").
-        if (data.sttTranscribeLanguage) {
+        // Do not clobber a restored history session's languages when the
+        // config fetch resolves after the auto-reopen effect.
+        if (data.sttTranscribeLanguage && !isLanguageSeedLocked()) {
           const seed = fromSourceLocale(String(data.sttTranscribeLanguage));
           setSourceLanguage(seed.language, seed.chineseVariant);
         }
@@ -537,6 +542,9 @@ export default function Home() {
     if (isRecording) return;
     activeSessionIdRef.current = session.id;
     activeSessionKindRef.current = session.kind;
+    // The session's own languages must win over any boot-time config seed
+    // that resolves later (web /api/config or desktop get_config).
+    lockLanguageSeed();
     const seed = fromSourceLocale(session.sourceLanguage);
     setSourceLanguage(seed.language, seed.chineseVariant);
     setTargetLanguage(session.targetLanguage);
@@ -727,6 +735,8 @@ export default function Home() {
             fileError={fileError}
             callDetectedApps={callDetection.apps}
             onCallDismiss={callDetection.dismiss}
+            onRefreshDevices={() => void refreshAudioDevices()}
+            isRefreshingDevices={isRefreshingDevices}
           />
         </section>
 

@@ -46,15 +46,24 @@ describe('formatSessionMarkdown', () => {
     expect(md).toContain('- Type: Live recording');
     expect(md).toContain('- Languages: en → es');
     expect(md).toContain('## Transcript');
-    expect(md).toContain('[Alice] [Mic] Hello world');
-    expect(md).toContain('[Bob] [Speaker] Hola');
+    // Same per-line format as the Transcript panel Save (full datetime stamp).
+    const date = new Date('2026-12-19T10:00:01.000Z');
+    const stamp = date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+    expect(md).toMatch(new RegExp(`${stamp} .*\\[Alice\\] \\[Mic\\] Hello world`));
+    expect(md).toMatch(/\[Bob\] \[Speaker\] Hola/);
+    // No bare [HH:MM:SS] timestamps from the old export format.
+    expect(md).not.toMatch(/\[\d{2}:\d{2}:\d{2}\]/);
     expect(md).toContain('## Translation\n\nHola mundo');
     expect(md).toContain('## Summary\n\nA short greeting.');
   });
 
   it('uses the current voice name over a saved snapshot and labels mic as "This is me"', () => {
     const md = formatSessionMarkdown(session(), { micLabel: 'Andy' });
-    expect(md).toContain('[Andy] [Mic] Hello world');
+    expect(md).toMatch(/\[Andy\] \[Mic\] Hello world/);
     expect(md).not.toContain('Speaker A');
   });
 

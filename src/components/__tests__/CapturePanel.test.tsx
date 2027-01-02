@@ -175,6 +175,40 @@ describe('CapturePanel', () => {
     });
   });
 
+  describe('recording timer', () => {
+    it('shows elapsed duration while recording and hides/resets it when stopped', () => {
+      vi.useFakeTimers();
+      try {
+        const store = renderHook(() => useTranscribeState());
+        renderPanel();
+        expect(screen.queryByTestId('recording-timer')).not.toBeInTheDocument();
+
+        act(() => store.result.current.setRecording(true));
+        expect(screen.getByTestId('recording-timer')).toHaveAttribute('role', 'timer');
+        expect(screen.getByTestId('recording-timer')).toHaveTextContent('00:00');
+
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+        expect(screen.getByTestId('recording-timer')).toHaveTextContent('00:01');
+
+        act(() => {
+          vi.advanceTimersByTime(61000);
+        });
+        expect(screen.getByTestId('recording-timer')).toHaveTextContent('01:02');
+
+        act(() => store.result.current.setRecording(false));
+        expect(screen.queryByTestId('recording-timer')).not.toBeInTheDocument();
+
+        // A new recording starts from 00:00 again.
+        act(() => store.result.current.setRecording(true));
+        expect(screen.getByTestId('recording-timer')).toHaveTextContent('00:00');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('call detection prompt', () => {
     it('shows the detected app, starts recording, and can be dismissed', () => {
       const onStartRecording = vi.fn();

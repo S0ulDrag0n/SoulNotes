@@ -1,5 +1,9 @@
-// One-file Markdown export for a saved transcription session.
+// One-file Markdown export for a saved transcription session. The transcript
+// lines reuse `formatTranscriptForSave` (the live Transcript → Save format:
+// date + time + speaker + source tags) so the history export and the
+// individual transcript save match.
 
+import { formatTranscriptForSave } from '@/utils/text';
 import type { SessionKind, TranscriptSessionRecord } from '@/types/session';
 
 export interface SessionMarkdownOptions {
@@ -28,19 +32,6 @@ function formatDate(iso: string): string {
   });
 }
 
-function formatMessageTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-
-function sourceTag(source: string | undefined): string {
-  if (source === 'mic') return '[Mic] ';
-  if (source === 'system') return '[Speaker] ';
-  if (source === 'file') return '[File] ';
-  return '';
-}
-
 function resolveSpeaker(
   message: TranscriptSessionRecord['transcriptMessages'][number],
   options: SessionMarkdownOptions,
@@ -65,22 +56,18 @@ export function formatSessionMarkdown(
   }
 
   const transcriptLines = session.transcriptMessages.length > 0
-    ? session.transcriptMessages.map((message) => {
-        const speaker = resolveSpeaker(message, options);
-        const time = formatMessageTime(message.timestamp);
-        const prefix = [
-          time ? `[${time}]` : '',
-          speaker ? `[${speaker}]` : '',
-          sourceTag(message.source).trim(),
-        ]
-          .filter(Boolean)
-          .join(' ');
-        return `${prefix} ${message.text}`.trim();
-      })
+    ? formatTranscriptForSave(
+        session.transcriptMessages.map((message) => ({
+          text: message.text,
+          timestamp: new Date(message.timestamp),
+          ...(message.source ? { source: message.source } : {}),
+          speakerName: resolveSpeaker(message, options),
+        })),
+      ).split('\n')
     : session.transcript.trim()
       ? [session.transcript.trim()]
       : [];
-  if (transcriptLines.length > 0) {
+  if (transcriptLines.length > 0 && transcriptLines[0] !== '') {
     lines.push('', '## Transcript', '', ...transcriptLines);
   }
 
